@@ -277,9 +277,9 @@ table.matchs tr.d td:nth-child(3) { color: var(--ko); }
 .badge-classement { display: inline-block; min-width: 2.6rem; text-align: center; padding: 0.15rem 0.45rem; border-radius: 6px; font-weight: 700; font-size: 0.95rem; color: #fff; background: #7b8494; }
 .badge-classement.grand { font-size: 1.6rem; min-width: 4rem; padding: 0.2rem 0.6rem; margin: 0.2rem 0; }
 .niveau-N { background: #b8322f; }
-.niveau-R { background: #2c7a4b; }
-.niveau-D { background: #2f6fd6; }
-.niveau-P { background: #8a6d3b; }
+.niveau-R { background: #2f6fd6; }
+.niveau-D { background: #2c8a4f; }
+.niveau-P { background: #e0b100; color: #2b2300; }
 .niveau-NC { background: #7b8494; }
 .petit { font-size: 0.8rem; }
 .grille-joueur { display: grid; grid-template-columns: 1fr minmax(300px, 380px); gap: 1rem; align-items: start; }
