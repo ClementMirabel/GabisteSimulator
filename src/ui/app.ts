@@ -18,7 +18,7 @@ import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
 import { DISCIPLINES, SEUILS_COTE, classementDeCote, probaVictoire, type Discipline } from "../moteur/niveau.ts";
 import {
   avancerJour, avancerJusquAuTournoi, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
-  lectureForme, lireFil, modifiable, etatSelection, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, rencontreAVenir, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
+  lectureForme, lireFil, modifiable, etatSelection, planDisponible, choisirPlan, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, rencontreAVenir, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   AU_CHOIX, partenairesPossibles, projeterForme, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
 import { CATALOGUE, chargeDe, typeSeance, type FamilleSeance, type SeanceProgrammee } from "../moteur/seances.ts";
@@ -29,6 +29,7 @@ import { classementsMembre } from "../moteur/effectif.ts";
 import { CODES_IC, DIVISIONS, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
 import { charger, effacer, enregistrer, exporter, importer } from "./sauvegarde.ts";
 import { PROFILS, type Profil } from "../moteur/profils.ts";
+import { PLANS, type ChoixPlan } from "../moteur/plans.ts";
 import { boutonTelephone, notifications, panneauTelephone, type EtatTelephone } from "./telephone.ts";
 import { SEUIL_PLAN, peutDemanderPlan, tauxPresence, SUIVI_INITIAL, DELAI_PLAN } from "../moteur/entraineur.ts";
 import { AFFINITE_SOUTIEN, CONFIANCE_SOUTIEN, MARGE_NIVEAU, MATCHS_SOUTIEN, PRESENCE_SOUTIEN, SEMAINES_TRIMESTRE, TAUX_VICTOIRES_SOUTIEN } from "../moteur/selection.ts";
@@ -1243,6 +1244,22 @@ function carteMatch(m: MatchJoue, joue: boolean, j: JourneeTournoi, genre: Genre
   </div>`;
 }
 
+/** le plan de match, avant un match qui compte : un indice sur l'adversaire, trois tactiques, ou passer */
+function blocPlan(p: Partie, j: JourneeTournoi): string {
+  const dispo = planDisponible(p);
+  if (dispo) return `<div class="plan-match">
+    <div><b>Plan de match</b> <span class="discret">· un seul par journée</span></div>
+    <div class="discret">« ${esc(dispo.indice)} »</div>
+    <div class="choix-plan">${PLANS.map(x => `<button data-action="plan" data-choix="${x.id}" title="${esc(x.detail)}">${esc(x.libelle)}</button>`).join("")}
+      <button class="lien-bouton" data-action="plan" data-choix="passer">Passer</button></div>
+  </div>`;
+  const plan = j.plan;
+  const prochain = prochainMatchDuJoueur(p);
+  if (plan && plan.choix !== "passer" && prochain && j.resultat.matchs.filter(m => m.a.joueur || m.b.joueur).indexOf(prochain) === plan.match)
+    return `<div class="plan-match choisi">Plan : <b>${esc(PLANS.find(x => x.id === plan.choix)!.libelle)}</b></div>`;
+  return "";
+}
+
 function ecranJournee(p: Partie, j: JourneeTournoi): string {
   const t = tournoiDe(p, j.tournoiId)!;
   const r = j.resultat;
@@ -1300,6 +1317,7 @@ function ecranJournee(p: Partie, j: JourneeTournoi): string {
       <div class="adversaire">${adv.noms.map(n => esc(nomComplet(n))).join(" / ")}</div>
       <div class="discret">${adv.noms.map((_, k) => `${classementDeCote(adv.cotes[k], genre, j.discipline)} · ${adv.cotes[k]} pts · ${esc(adv.clubs[k] ?? "")}`).join("<br>")}</div>
       <div class="discret">Chances estimées : <b>${chances} %</b></div>
+      ${blocPlan(p, j)}
       <div class="boutons"><button class="principal" data-action="jouer">Jouer le match</button><button data-action="terminer-journee">Jouer tous mes matchs</button></div>
     </div>`;
   })() : `<div class="prochain-match fini">
@@ -1311,7 +1329,10 @@ function ecranJournee(p: Partie, j: JourneeTournoi): string {
     const gagne = (dernier.vainqueur === "a") === dernier.a.joueur;
     const adv = dernier.a.joueur ? dernier.b : dernier.a;
     const score = dernier.sets.map(x => (dernier.a.joueur ? `${x.a}-${x.b}` : `${x.b}-${x.a}`)).join(" ");
-    return `<div class="dernier-match ${gagne ? "gagne" : "perdu"}"><b>${gagne ? "Victoire" : "Défaite"}</b> ${score}<br>contre ${adv.noms.map(n => esc(nomTableau(n))).join(" / ")} · forme ${Math.round(dernier.formeJoueur ?? 0)} · <b>${signe(dernier.pointsJoueur ?? 0)} pts</b></div>`;
+    const rang = r.matchs.filter(m => m.a.joueur || m.b.joueur).indexOf(dernier);
+    const plan = j.plan && j.plan.match === rang && j.plan.choix !== "passer"
+      ? `<br><span class="discret">Plan « ${esc(PLANS.find(x => x.id === j.plan!.choix)!.libelle.toLowerCase())} » : ${j.plan.reussi ? "il a fonctionné 👌" : j.plan.adapte ? "bien vu, mais ça n'a pas suffi" : "ça l'a plutôt arrangé"}</span>` : "";
+    return `<div class="dernier-match ${gagne ? "gagne" : "perdu"}"><b>${gagne ? "Victoire" : "Défaite"}</b> ${score}<br>contre ${adv.noms.map(n => esc(nomTableau(n))).join(" / ")} · forme ${Math.round(dernier.formeJoueur ?? 0)} · <b>${signe(dernier.pointsJoueur ?? 0)} pts</b>${plan}</div>`;
   })() : "";
 
   return `<div class="journee">
@@ -1596,6 +1617,7 @@ function surClic(ev: Event) {
     case "jour": return avancer(p, avancerJour);
     case "jusquau": phaseJournee = null; return avancer(p, avancerJusquAuTournoi);
     case "jouer": phaseJournee = null; return agir(() => jouerProchainMatch(p));
+    case "plan": return agir(() => choisirPlan(p, el.dataset.choix as ChoixPlan | "passer"));
     case "jouer-ic": return agir(() => jouerProchainMatchIC(p));
     case "match-ic": return agir(() => jouerMatchSuivantIC(p));
     case "aller-ic": return agir(() => allerAMonMatchIC(p));

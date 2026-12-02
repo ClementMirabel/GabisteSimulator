@@ -83,6 +83,8 @@ export interface JoueurInscrit {
   club?: string;
   /** synergie de la paire en double et en mixte, en points de cote (habitude de jouer ensemble) */
   synergie?: number;
+  /** bonus (ou malus) de niveau pour certains de ses matchs, par rang (0 = son premier match) : plan de match */
+  bonusMatchs?: Record<number, number>;
 }
 
 export interface SetJoue { a: number; b: number }
@@ -407,7 +409,8 @@ function jouer(ctx: Contexte, tour: string, a: Participant, b: Participant): Mat
     const fatigue = ctx.chargeDuJour * facteurRecuperation(joueur.attributs.recuperation);
     formeJoueur = lireForme(ajouterCharge(ctx.etatDuJour, fatigue)).forme;
     const moi = niveauJoueur(joueur.attributs, joueur.genre, formeJoueur)[cfg.discipline].cote;
-    return joueur.partenaire ? (moi + joueur.partenaire.niveau) / 2 + (joueur.synergie ?? 0) : moi;
+    const bonus = joueur.bonusMatchs?.[ctx.matchs.filter(m => m.a.joueur || m.b.joueur).length] ?? 0;
+    return (joueur.partenaire ? (moi + joueur.partenaire.niveau) / 2 + (joueur.synergie ?? 0) : moi) + bonus;
   };
   const probaA = probaVictoire(niveauDe(a), niveauDe(b), cfg.discipline);
   const { vainqueur, sets } = tirerMatch(ctx.h, probaA);

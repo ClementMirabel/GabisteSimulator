@@ -58,12 +58,13 @@ import {
 import { effetDuMatch, succesDebloques, versMatchDuJoueur, type MatchDuJoueur } from "./succes.ts";
 import { ATTRIBUTS, INFOS_ATTRIBUTS, type Attribut } from "./attributs.ts";
 import { blessuresDesMembres, estBlesseLe, membresBlessesLe, risqueDuJour, tirerBlessure, type Blessure, type BlessureMembre } from "./blessures.ts";
+import { INDICES, effetPlan, styleAdversaire, type ChoixPlan, type StyleAdversaire } from "./plans.ts";
 import { ageDeDepart, attributsDuProfil, enPartiels, parametresDuJoueur, periodesPartiels, type Profil } from "./profils.ts";
 import {
   CODES_IC, ID_JOUEUR, bilanInterclubs, composer, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type BilanEquipeIC, type CodeMatchIC, type Interclubs,
   type PouleIC, type RencontreIC,
 } from "./interclubs.ts";
-import { TAILLES_SOIREE, composerTableau, genererInscrit, simulerTableau, type Inscrit, type JoueurInscrit, type MatchJoue, type ResultatTournoi } from "./tournoi.ts";
+import { TAILLES_SOIREE, composerTableau, genererInscrit, simulerTableau, type ConfigTableau, type Inscrit, type JoueurInscrit, type MatchJoue, type ResultatTournoi } from "./tournoi.ts";
 
 /** le programme d'un jour précis, qui remplace la semaine type ce jour-là */
 export interface JourProgramme {
@@ -168,6 +169,10 @@ export interface JourneeTournoi {
   resultat: ResultatTournoi;
   /** nombre de matchs du tableau déjà joués (dans l'ordre de `resultat.matchs`) */
   revele: number;
+  /** de quoi rejouer le tableau à l'identique (plan de match) : état du hasard, configuration, joueur */
+  rejeu?: { hasard: number; cfg: ConfigTableau; joueur: JoueurInscrit };
+  /** plan de match choisi dans la journée (un au plus) */
+  plan?: { match: number; style: StyleAdversaire; choix: ChoixPlan | "passer"; reussi: boolean; adapte: boolean };
 }
 
 /** journée d'interclubs du joueur : simulée le matin, dévoilée match par match */
@@ -658,13 +663,18 @@ function preparerJournee(p: Partie, date: string): Partie {
     forme: p.etat.forme, cote: p.cotes[d],
     ...(tirage.partenaire ? { partenaire: tirage.partenaire, synergie: tirage.partenaire.synergie ?? 0 } : {}),
   };
-  const resultat = simulerTableau(h, {
+  const cfg: ConfigTableau = {
     nom: tirage.nom, discipline: d, genre: p.joueur.genre, series: t.series,
     inscrits: tirage.inscrits, format: t.soiree ? "poule-unique" : "poules", competition: t.competition, jours: 1,
-  }, joueur, tirage.adversaires);
+  };
+  const hasardAvant = h.etat();
+  const resultat = simulerTableau(h, cfg, joueur, tirage.adversaires);
   // les matchs qui précèdent le premier match du joueur sont déjà joués quand il entre sur le terrain
   const premier = resultat.matchs.findIndex(estMatchDuJoueur);
-  return { ...p, hasard: h.etat(), journee: { date, tournoiId: t.id, discipline: d, tirage, resultat, revele: Math.max(0, premier) } };
+  return {
+    ...p, hasard: h.etat(),
+    journee: { date, tournoiId: t.id, discipline: d, tirage, resultat, revele: Math.max(0, premier), rejeu: { hasard: hasardAvant, cfg, joueur } },
+  };
 }
 
 const estMatchDuJoueur = (m: MatchJoue) => m.a.joueur || m.b.joueur;
@@ -1696,4 +1706,40 @@ function proposerVoyage(p: Partie, date: string): Partie {
   const membre = voyageurs[Math.floor(aleaDeCle(`${p.graine}|${date}|voyageur`) * voyageurs.length)];
   const d = t.disciplines.find(x => etatInscription(p, t, x) === "ouverte" && x === "simple") ?? t.disciplines.find(x => etatInscription(p, t, x) === "ouverte")!;
   return recevoir(p, [messageVoyage(membre, p.joueur.nom, t, NOMS_DISCIPLINES[d], date)]);
+}
+
+// ---------------------------------------------------------------- plan de match
+
+/**
+ * le prochain match du joueur appelle-t-il un plan de match ? une demi-finale,
+ * une finale, ou un adversaire contre qui il a moins de 40 % de chances ; un
+ * seul plan par journée
+ */
+export function planDisponible(p: Partie): { style: StyleAdversaire; indice: string; adversaires: string[] } | null {
+  const j = p.journee;
+  if (!j?.rejeu || j.plan) return null;
+  const m = prochainMatchDuJoueur(p);
+  if (!m) return null;
+  const chances = m.a.joueur ? m.probaA : 1 - m.probaA;
+  if (!["demi-finale", "finale"].includes(m.tour) && chances >= 0.4) return null;
+  const adv = m.a.joueur ? m.b : m.a;
+  const style = styleAdversaire(adv.noms);
+  return { style, indice: INDICES[style], adversaires: adv.noms };
+}
+
+/**
+ * le joueur choisit son plan (ou passe) : le tableau est rejoué à l'identique
+ * jusqu'à ce match, qui bénéficie du bonus (ou subit le malus) du plan
+ */
+export function choisirPlan(p: Partie, choix: ChoixPlan | "passer"): Partie {
+  const j = p.journee;
+  const dispo = planDisponible(p);
+  if (!j || !dispo) throw new Error("Pas de plan de match pour ce match.");
+  const m = prochainMatchDuJoueur(p)!;
+  const rang = j.resultat.matchs.filter(estMatchDuJoueur).indexOf(m);
+  if (choix === "passer") return { ...p, journee: { ...j, plan: { match: rang, style: dispo.style, choix, reussi: false, adapte: false } } };
+  const effet = effetPlan(dispo.style, choix, p.etat.attributs.lectureJeu, aleaDeCle(`${p.graine}|${j.date}|${rang}|plan`));
+  const joueur = { ...j.rejeu!.joueur, bonusMatchs: { [rang]: effet.bonus } };
+  const resultat = simulerTableau(creerHasard(j.rejeu!.hasard), j.rejeu!.cfg, joueur, j.tirage.adversaires);
+  return { ...p, journee: { ...j, resultat, plan: { match: rang, style: dispo.style, choix, reussi: effet.reussi, adapte: effet.adapte } } };
 }

@@ -595,3 +595,9 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .seance.blesse { background: var(--ko-doux); color: var(--ko); }
 .etat-blesse { font-size: 0.78rem; color: var(--ko); white-space: nowrap; }
 .entete .date { white-space: nowrap; }
+
+/* ---------------------------------------------------------------- plan de match */
+.plan-match { margin: 0.6rem 0; padding: 0.6rem 0.7rem; border: 1px dashed var(--accent); border-radius: 8px; background: var(--accent-doux); display: grid; gap: 0.4rem; }
+.plan-match.choisi { border-style: solid; }
+.choix-plan { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.choix-plan button:not(.lien-bouton) { font-size: 0.85rem; }
