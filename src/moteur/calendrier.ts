@@ -31,6 +31,8 @@ export interface Tournoi {
   capacite: Partial<Record<Discipline, number>>;
   /** gros tournoi : il se remplit à l'approche de la date */
   gros: boolean;
+  /** joueurs du club (GAB38) inscrits au tournoi */
+  joueursClub: number;
   /** pour un gros tournoi, date à laquelle chaque tableau est complet */
   complet: Partial<Record<Discipline, string>>;
 }
@@ -188,6 +190,8 @@ function genererTournoi(h: Hasard, date: string, n: number): Tournoi {
   return {
     id: `${date}-${n}`, nom: nomDuTournoi(h, ville, date), ville, distance: Math.round(distanceKm(GRENOBLE, lieu)),
     date, competition: "tournoi", series, disciplines, inscrits, capacite, gros, complet,
+    // les joueurs du club vont surtout aux tournois proches
+    joueursClub: distanceKm(GRENOBLE, lieu) < 25 ? entier(h, 3, 25) : distanceKm(GRENOBLE, lieu) < 70 ? entier(h, 0, 8) : entier(h, 0, 3),
   };
 }
 

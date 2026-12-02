@@ -1,0 +1,92 @@
+/**
+ * L'effectif du club (GAB38), généré à partir de la répartition réelle des
+ * niveaux (nombre de joueurs par sexe, catégorie et meilleur classement,
+ * saison 2026-2027) mais avec des noms fictifs.
+ */
+import { CLASSEMENTS, rangClassement, type Classement } from "./classements.ts";
+import type { Genre } from "./club.ts";
+import type { Cotes } from "./cote.ts";
+import { choisir, entier, gaussienne, type Hasard } from "./hasard.ts";
+import { DISCIPLINES, classementDeCote, type Discipline } from "./niveau.ts";
+import { coteDansSerie, nomAleatoire } from "./tournoi.ts";
+
+export interface MembreClub {
+  id: string;
+  nom: string;
+  genre: Genre;
+  categorie: string;
+  jeune: boolean;
+  /** cotes officielles par discipline */
+  cotes: Cotes;
+  /** niveau réel par discipline (cote de niveau), qui s'écarte un peu de la cote */
+  niveau: Cotes;
+  /** équipe d'interclubs (1 = la première), null si aucune */
+  equipe: number | null;
+}
+
+/** [sexe, jeune, meilleur classement, nombre de joueurs] : répartition réelle du club, sans les noms */
+const REPARTITION: readonly [Genre, boolean, Classement, number][] = [
+  ["homme", false, "N1", 4], ["homme", false, "N2", 10], ["homme", false, "N3", 10], ["homme", false, "R4", 6],
+  ["homme", false, "R5", 5], ["homme", false, "R6", 6], ["homme", false, "D7", 7], ["homme", false, "D8", 2],
+  ["homme", false, "D9", 18], ["homme", false, "P10", 12], ["homme", false, "P11", 25], ["homme", false, "P12", 96],
+  ["homme", true, "N2", 1], ["homme", true, "N3", 1], ["homme", true, "R4", 1], ["homme", true, "R5", 1],
+  ["homme", true, "R6", 2], ["homme", true, "D7", 3], ["homme", true, "D8", 3], ["homme", true, "D9", 4],
+  ["homme", true, "P10", 4], ["homme", true, "P11", 9], ["homme", true, "P12", 49],
+  ["femme", false, "N1", 4], ["femme", false, "N2", 4], ["femme", false, "N3", 11], ["femme", false, "R4", 5],
+  ["femme", false, "R5", 2], ["femme", false, "R6", 4], ["femme", false, "D7", 2], ["femme", false, "D8", 5],
+  ["femme", false, "D9", 7], ["femme", false, "P10", 6], ["femme", false, "P11", 12], ["femme", false, "P12", 39],
+  ["femme", true, "N2", 1], ["femme", true, "N3", 1], ["femme", true, "R5", 1], ["femme", true, "R6", 1],
+  ["femme", true, "D7", 1], ["femme", true, "D8", 1], ["femme", true, "D9", 2], ["femme", true, "P11", 4], ["femme", true, "P12", 18],
+];
+
+const CATEGORIES_JEUNES = ["Benjamin", "Minime", "Cadet", "Junior"];
+
+export function genererEffectif(h: Hasard): MembreClub[] {
+  const membres: MembreClub[] = [];
+  for (const [genre, jeune, meilleur, nombre] of REPARTITION) {
+    for (let i = 0; i < nombre; i++) {
+      // la meilleure discipline au meilleur classement, les autres d'une à deux séries en dessous
+      const fort = choisir(h, DISCIPLINES);
+      const cotes = {} as Cotes, niveau = {} as Cotes;
+      for (const d of DISCIPLINES) {
+        const rang = d === fort ? rangClassement(meilleur) : Math.max(rangClassement("P12"), rangClassement(meilleur) - entier(h, 0, 2));
+        const cote = coteDansSerie(h, CLASSEMENTS[rang], genre, d);
+        cotes[d] = cote;
+        niveau[d] = Math.max(400, Math.round(cote + gaussienne(h, 0, 100)));
+      }
+      membres.push({
+        id: `m${membres.length + 1}`,
+        nom: nomAleatoire(h, genre),
+        genre,
+        categorie: jeune ? choisir(h, CATEGORIES_JEUNES) : h.suivant() < 0.2 ? "Vétéran" : "Senior",
+        jeune,
+        cotes, niveau,
+        equipe: null,
+      });
+    }
+  }
+  return membres;
+}
+
+export const classementsMembre = (m: { cotes: Cotes; genre: Genre }): Record<Discipline, Classement> =>
+  Object.fromEntries(DISCIPLINES.map(d => [d, classementDeCote(m.cotes[d], m.genre, d)])) as Record<Discipline, Classement>;
+
+/** valeur d'un joueur pour les interclubs : moyenne de ses deux meilleures cotes */
+export function valeurIC(m: { cotes: Cotes }): number {
+  const [a, b] = DISCIPLINES.map(d => m.cotes[d]).sort((x, y) => y - x);
+  return (a + b) / 2;
+}
+
+/** joueurs par équipe d'interclubs : 6 hommes et 5 femmes */
+export const EFFECTIF_EQUIPE: Record<Genre, number> = { homme: 6, femme: 5 };
+export const NOMBRE_EQUIPES = 6;
+
+/** répartit les meilleurs joueurs du club dans les équipes, par valeur décroissante */
+export function composerEquipes(effectif: MembreClub[]): MembreClub[] {
+  const equipes = new Map<string, number>();
+  for (const genre of ["homme", "femme"] as Genre[]) {
+    const tri = effectif.filter(m => m.genre === genre).sort((a, b) => valeurIC(b) - valeurIC(a));
+    tri.slice(0, NOMBRE_EQUIPES * EFFECTIF_EQUIPE[genre]).forEach((m, i) => equipes.set(m.id, Math.floor(i / EFFECTIF_EQUIPE[genre]) + 1));
+  }
+  return effectif.map(m => ({ ...m, equipe: equipes.get(m.id) ?? null }));
+}

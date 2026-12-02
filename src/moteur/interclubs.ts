@@ -1,0 +1,277 @@
+/**
+ * Interclubs simulés : les 6 équipes du GAB dans leurs divisions réelles
+ * (saison 2026-2027), dans des poules d'équipes fictives, sur le calendrier
+ * réel des journées. Chaque rencontre se joue en 8 matchs (SH1, SH2, SD1,
+ * SD2, DH1, DD1, DX1, DX2) ; chaque joueur joue au plus 2 matchs, jamais deux
+ * dans la même discipline. Victoire 3 points, nul 2, défaite 1.
+ */
+import type { Classement } from "./classements.ts";
+import type { Genre } from "./club.ts";
+import { pointsMatchDouble, pointsMatchSimple, type Cotes } from "./cote.ts";
+import type { MembreClub } from "./effectif.ts";
+import { choisir, entier, gaussienne, type Hasard } from "./hasard.ts";
+import { DISCIPLINES, probaVictoire, type Discipline } from "./niveau.ts";
+import { coteDansSerie, nomAleatoire, sigleClub, tirerMatch, type SetJoue } from "./tournoi.ts";
+
+export type CodeMatchIC = "SH1" | "SH2" | "SD1" | "SD2" | "DH1" | "DD1" | "DX1" | "DX2";
+export const CODES_IC: readonly CodeMatchIC[] = ["SH1", "SH2", "SD1", "SD2", "DH1", "DD1", "DX1", "DX2"];
+
+const DISCIPLINE_DU_CODE: Record<CodeMatchIC, Discipline> = {
+  SH1: "simple", SH2: "simple", SD1: "simple", SD2: "simple", DH1: "double", DD1: "double", DX1: "mixte", DX2: "mixte",
+};
+
+/** un joueur d'une équipe adverse (ceux du GAB sont des membres de l'effectif) */
+export interface JoueurAdverse {
+  id: string;
+  nom: string;
+  genre: Genre;
+  cotes: Cotes;
+  niveau: Cotes;
+}
+
+export interface EquipeIC {
+  id: string;
+  nom: string;
+  sigle: string;
+  /** numéro d'équipe du GAB, null pour une équipe adverse */
+  gab: number | null;
+  joueurs: JoueurAdverse[];
+}
+
+export interface MatchIC {
+  code: CodeMatchIC;
+  /** identifiants des joueurs de chaque camp (domicile, extérieur) */
+  joueurs: [string[], string[]];
+  noms: [string[], string[]];
+  cotes: [number[], number[]];
+  sets: SetJoue[];
+  /** 0 = domicile, 1 = extérieur */
+  vainqueur: 0 | 1;
+}
+
+export interface RencontreIC {
+  id: string;
+  date: string;
+  journee: number;
+  domicile: string;
+  exterieur: string;
+  jouee: boolean;
+  score?: [number, number];
+  matchs?: MatchIC[];
+}
+
+export interface PouleIC {
+  equipeGab: number;
+  division: string;
+  libelle: string;
+  equipes: EquipeIC[];
+  rencontres: RencontreIC[];
+}
+
+export interface Interclubs {
+  poules: PouleIC[];
+}
+
+interface Division {
+  equipe: number;
+  division: string;
+  libelle: string;
+  nombre: number;
+  dates: string[];
+  /** séries des joueurs des équipes adverses, de la plus forte à la plus faible */
+  series: Classement[];
+  villes: string[];
+}
+
+const VILLES_REGION = ["Voiron", "Échirolles", "Meylan", "Crolles", "Vienne", "Bourgoin-Jallieu", "Villefontaine", "Chambéry",
+  "Annecy", "Valence", "Romans-sur-Isère", "Lyon", "Saint-Étienne", "Aix-les-Bains", "Albertville", "Gap", "Montélimar",
+  "Bourg-en-Bresse", "Villeurbanne", "Thonon-les-Bains", "Annemasse", "Roanne"];
+const VILLES_NATIONALES = ["Marseille", "Toulouse", "Nice", "Montpellier", "Clermont-Ferrand", "Dijon", "Nîmes", "Avignon",
+  "Lyon", "Saint-Étienne", "Aix-en-Provence", "Perpignan", "Toulon"];
+
+/** département de chaque ville, pour le sigle des clubs */
+const DEPARTEMENTS: Record<string, string> = {
+  "Voiron": "38", "Échirolles": "38", "Meylan": "38", "Crolles": "38", "Vienne": "38", "Bourgoin-Jallieu": "38", "Villefontaine": "38",
+  "Chambéry": "73", "Aix-les-Bains": "73", "Albertville": "73", "Annecy": "74", "Thonon-les-Bains": "74", "Annemasse": "74",
+  "Valence": "26", "Romans-sur-Isère": "26", "Montélimar": "26", "Lyon": "69", "Villeurbanne": "69", "Saint-Étienne": "42",
+  "Roanne": "42", "Gap": "05", "Bourg-en-Bresse": "01", "Marseille": "13", "Aix-en-Provence": "13", "Toulouse": "31",
+  "Nice": "06", "Montpellier": "34", "Clermont-Ferrand": "63", "Dijon": "21", "Nîmes": "30", "Avignon": "84", "Perpignan": "66", "Toulon": "83",
+};
+
+const SAMEDIS_N2 = ["2026-09-19", "2026-10-03", "2026-11-07", "2026-11-28", "2026-12-19", "2027-01-16", "2027-01-30", "2027-03-20", "2027-04-03", "2027-04-17"];
+const DIMANCHES_REGION = ["2026-10-04", "2026-11-08", "2026-11-29", "2026-12-20", "2027-01-31", "2027-03-21", "2027-04-04"];
+
+/** divisions et calendriers réels des équipes du GAB (saison 2026-2027) */
+export const DIVISIONS: readonly Division[] = [
+  { equipe: 1, division: "N2", libelle: "Interclubs nationaux N2 · poule 4", nombre: 6, dates: SAMEDIS_N2, series: ["N2", "N3", "N3", "R4"], villes: VILLES_NATIONALES },
+  { equipe: 2, division: "PN", libelle: "Interclubs régionaux AURA · Pré-Nationale B", nombre: 8, dates: DIMANCHES_REGION, series: ["N3", "R4", "R4", "R5"], villes: VILLES_REGION },
+  { equipe: 3, division: "R1", libelle: "Interclubs régionaux AURA · Régionale 1 A", nombre: 8, dates: DIMANCHES_REGION, series: ["R4", "R5", "R5", "R6"], villes: VILLES_REGION },
+  { equipe: 4, division: "R2", libelle: "Interclubs régionaux AURA · Régionale 2 B", nombre: 8, dates: DIMANCHES_REGION, series: ["R5", "R6", "R6", "D7"], villes: VILLES_REGION },
+  { equipe: 5, division: "R3", libelle: "Interclubs régionaux AURA · Régionale 3 D", nombre: 6, dates: ["2026-10-04", "2026-11-08", "2026-12-20", "2027-01-31", "2027-04-04"], series: ["R6", "D7", "D7", "D8"], villes: VILLES_REGION },
+  { equipe: 6, division: "PR", libelle: "Interclubs Comité 38 · Pré-Régionale PR2 · poule B", nombre: 4, dates: ["2026-10-04", "2026-11-08", "2026-12-20"], series: ["D7", "D8", "D8", "D9"], villes: VILLES_REGION.slice(0, 11) },
+];
+
+function equipeAdverse(h: Hasard, div: Division, ville: string, n: number): EquipeIC {
+  // le niveau d'une équipe varie d'une série autour de celui de la division
+  const decalage = entier(h, -1, 1);
+  const serie = (i: number) => {
+    const base = div.series[Math.min(div.series.length - 1, i)];
+    const ordre = ["N1", "N2", "N3", "R4", "R5", "R6", "D7", "D8", "D9", "P10"];
+    return ordre[Math.max(0, Math.min(ordre.length - 1, ordre.indexOf(base) - decalage))] as Classement;
+  };
+  const joueurs: JoueurAdverse[] = [];
+  for (const [genre, nombre] of [["homme", 6], ["femme", 5]] as [Genre, number][]) {
+    for (let i = 0; i < nombre; i++) {
+      const cotes = {} as Cotes, niveau = {} as Cotes;
+      for (const d of DISCIPLINES) {
+        cotes[d] = coteDansSerie(h, serie(i), genre, d);
+        niveau[d] = Math.max(400, Math.round(cotes[d] + gaussienne(h, 0, 100)));
+      }
+      joueurs.push({ id: `a${div.equipe}-${n}-${joueurs.length}`, nom: nomAleatoire(h, genre), genre, cotes, niveau });
+    }
+  }
+  const forme = choisir(h, ["{v} Badminton", "BC {v}", "Volant {v}", "Badminton Club {v}", "Plumes de {v}"]);
+  return { id: `e${div.equipe}-${n}`, nom: forme.replace("{v}", ville), sigle: sigleClub(h, DEPARTEMENTS[ville]), gab: null, joueurs };
+}
+
+/** rencontres aller-retour d'une poule (méthode du cercle), regroupées par date */
+function calendrierPoule(div: Division, equipes: EquipeIC[]): RencontreIC[] {
+  const n = equipes.length;
+  const ordre = [...equipes.map(e => e.id)];
+  const tours: [string, string][][] = [];
+  for (let r = 0; r < n - 1; r++) {
+    const tour: [string, string][] = [];
+    for (let i = 0; i < n / 2; i++) {
+      const a = ordre[i], b = ordre[n - 1 - i];
+      tour.push(r % 2 === 0 ? [a, b] : [b, a]);
+    }
+    tours.push(tour);
+    ordre.splice(1, 0, ordre.pop()!);
+  }
+  const allerRetour = [...tours, ...tours.map(t => t.map(([a, b]) => [b, a] as [string, string]))];
+  const parDate = allerRetour.length / div.dates.length;
+  return allerRetour.flatMap((tour, k) => tour.map(([domicile, exterieur], i) => ({
+    id: `${div.equipe}-${k + 1}-${i}`, date: div.dates[Math.floor(k / parDate)], journee: k + 1, domicile, exterieur, jouee: false,
+  })));
+}
+
+export function genererInterclubs(h: Hasard): Interclubs {
+  return {
+    poules: DIVISIONS.map(div => {
+      const gab: EquipeIC = { id: `gab-${div.equipe}`, nom: `Grenoble Alpes Badminton ${div.equipe}`, sigle: "GAB38", gab: div.equipe, joueurs: [] };
+      // tirage des villes adverses (mélange de Fisher-Yates)
+      const melange = [...div.villes];
+      for (let i = melange.length - 1; i > 0; i--) { const j = entier(h, 0, i); [melange[i], melange[j]] = [melange[j], melange[i]]; }
+      const villes = melange.slice(0, div.nombre - 1);
+      const equipes = [gab, ...villes.map((v, i) => equipeAdverse(h, div, v, i))];
+      return { equipeGab: div.equipe, division: div.division, libelle: div.libelle, equipes, rencontres: calendrierPoule(div, equipes) };
+    }),
+  };
+}
+
+/** un joueur tel qu'il apparaît dans une composition */
+interface Aligne { id: string; nom: string; genre: Genre; cotes: Cotes; niveau: Cotes }
+
+/** composition d'une équipe pour une rencontre : 8 matchs, 2 matchs au plus par joueur, jamais deux dans la même discipline */
+export function composer(joueurs: Aligne[]): Record<CodeMatchIC, Aligne[]> {
+  const nb = new Map<string, number>();
+  const libre = (j: Aligne, deja: Aligne[]) => (nb.get(j.id) ?? 0) < 2 && !deja.includes(j);
+  const prendre = (liste: Aligne[]) => { for (const j of liste) nb.set(j.id, (nb.get(j.id) ?? 0) + 1); return liste; };
+  const par = (genre: Genre, d: Discipline) => joueurs.filter(j => j.genre === genre).sort((a, b) => b.cotes[d] - a.cotes[d]);
+  const hommesS = par("homme", "simple"), femmesS = par("femme", "simple");
+  const c = {} as Record<CodeMatchIC, Aligne[]>;
+  c.SH1 = prendre(hommesS.slice(0, 1)); c.SH2 = prendre(hommesS.slice(1, 2));
+  c.SD1 = prendre(femmesS.slice(0, 1)); c.SD2 = prendre(femmesS.slice(1, 2));
+  c.DH1 = prendre(par("homme", "double").filter(j => libre(j, [])).slice(0, 2));
+  c.DD1 = prendre(par("femme", "double").filter(j => libre(j, [])).slice(0, 2));
+  const mixtes: Aligne[] = [];
+  for (const code of ["DX1", "DX2"] as const) {
+    const h = par("homme", "mixte").find(j => libre(j, mixtes));
+    const f = par("femme", "mixte").find(j => libre(j, mixtes));
+    const paire = [h, f].filter((x): x is Aligne => !!x);
+    mixtes.push(...paire);
+    c[code] = prendre(paire);
+  }
+  return c;
+}
+
+const moyenne = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+
+/**
+ * joue les rencontres d'interclubs d'une date ; renvoie les interclubs mis à
+ * jour et les points de cote gagnés ou perdus par les joueurs du GAB
+ */
+export function jouerRencontres(
+  h: Hasard, ic: Interclubs, effectif: MembreClub[], date: string,
+): { interclubs: Interclubs; points: Map<string, Partial<Cotes>>; jouees: { poule: PouleIC; rencontre: RencontreIC }[] } {
+  const points = new Map<string, Partial<Cotes>>();
+  const jouees: { poule: PouleIC; rencontre: RencontreIC }[] = [];
+  const ajouter = (id: string, d: Discipline, v: number) => {
+    const p = points.get(id) ?? {};
+    p[d] = (p[d] ?? 0) + v;
+    points.set(id, p);
+  };
+  const poules = ic.poules.map(poule => {
+    if (!poule.rencontres.some(r => r.date === date && !r.jouee)) return poule;
+    const joueursDe = (id: string): Aligne[] => {
+      const e = poule.equipes.find(x => x.id === id)!;
+      return e.gab != null ? effectif.filter(m => m.equipe === e.gab) : e.joueurs;
+    };
+    const rencontres = poule.rencontres.map(r => {
+      if (r.date !== date || r.jouee) return r;
+      const compo = [composer(joueursDe(r.domicile)), composer(joueursDe(r.exterieur))];
+      const gab = [poule.equipes.find(e => e.id === r.domicile)!.gab != null, poule.equipes.find(e => e.id === r.exterieur)!.gab != null];
+      const matchs: MatchIC[] = [];
+      for (const code of CODES_IC) {
+        const [a, b] = [compo[0][code], compo[1][code]];
+        if (!a.length || !b.length) continue;
+        const d = DISCIPLINE_DU_CODE[code];
+        const p = probaVictoire(moyenne(a.map(j => j.niveau[d])) + gaussienne(h, 0, 50), moyenne(b.map(j => j.niveau[d])) + gaussienne(h, 0, 50), d);
+        const { vainqueur, sets } = tirerMatch(h, p);
+        const v: 0 | 1 = vainqueur === "a" ? 0 : 1;
+        matchs.push({
+          code, joueurs: [a.map(j => j.id), b.map(j => j.id)], noms: [a.map(j => j.nom), b.map(j => j.nom)],
+          cotes: [a.map(j => j.cotes[d]), b.map(j => j.cotes[d])], sets, vainqueur: v,
+        });
+        // points de cote des joueurs du GAB (interclubs : coefficient 1)
+        [a, b].forEach((camp, k) => {
+          if (!gab[k]) return;
+          const adv = k === 0 ? b : a, gagne = v === k;
+          if (d === "simple") ajouter(camp[0].id, d, pointsMatchSimple(camp[0].cotes[d], adv[0].cotes[d], gagne));
+          else if (camp.length === 2 && adv.length === 2) {
+            const pts = pointsMatchDouble([camp[0].cotes[d], camp[1].cotes[d]], [adv[0].cotes[d], adv[1].cotes[d]], gagne);
+            ajouter(camp[0].id, d, pts[0]); ajouter(camp[1].id, d, pts[1]);
+          }
+        });
+      }
+      const score: [number, number] = [matchs.filter(m => m.vainqueur === 0).length, matchs.filter(m => m.vainqueur === 1).length];
+      const jouee: RencontreIC = { ...r, jouee: true, score, matchs };
+      jouees.push({ poule, rencontre: jouee });
+      return jouee;
+    });
+    return { ...poule, rencontres };
+  });
+  return { interclubs: { poules }, points, jouees };
+}
+
+export interface LigneClassementIC {
+  equipe: EquipeIC;
+  joues: number; victoires: number; nuls: number; defaites: number;
+  points: number; matchsGagnes: number; matchsPerdus: number;
+}
+
+/** classement d'une poule : points (victoire 3, nul 2, défaite 1), puis écart de matchs */
+export function classementPoule(poule: PouleIC): LigneClassementIC[] {
+  const lignes = new Map(poule.equipes.map(e => [e.id, { equipe: e, joues: 0, victoires: 0, nuls: 0, defaites: 0, points: 0, matchsGagnes: 0, matchsPerdus: 0 }]));
+  for (const r of poule.rencontres.filter(x => x.jouee && x.score)) {
+    const [sa, sb] = r.score!;
+    for (const [id, pour, contre] of [[r.domicile, sa, sb], [r.exterieur, sb, sa]] as [string, number, number][]) {
+      const l = lignes.get(id)!;
+      l.joues++; l.matchsGagnes += pour; l.matchsPerdus += contre;
+      if (pour > contre) { l.victoires++; l.points += 3; } else if (pour === contre) { l.nuls++; l.points += 2; } else { l.defaites++; l.points += 1; }
+    }
+  }
+  return [...lignes.values()].sort((a, b) => b.points - a.points || (b.matchsGagnes - b.matchsPerdus) - (a.matchsGagnes - a.matchsPerdus));
+}
+
+export const nomEquipe = (poule: PouleIC, id: string) => poule.equipes.find(e => e.id === id)?.nom ?? id;

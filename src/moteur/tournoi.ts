@@ -62,6 +62,10 @@ export interface Participant {
   /** forme du jour d'un adversaire, en points de cote */
   formeDuJour: number;
   joueur: boolean;
+  /** sigle du club de chaque joueur (GAB38 pour le joueur et son partenaire) */
+  clubs: string[];
+  /** numéro de tête de série, pour les mieux classés du tableau */
+  tete?: number;
 }
 
 export interface JoueurInscrit {
@@ -74,12 +78,16 @@ export interface JoueurInscrit {
   cote: number;
   /** partenaire en double et en mixte */
   partenaire?: { nom: string; cote: number; niveau: number };
+  /** sigle du club du joueur */
+  club?: string;
 }
 
 export interface SetJoue { a: number; b: number }
 
 export interface MatchJoue {
   tour: string;
+  /** tour de poule (1, 2, 3…), pour les matchs de poule */
+  ronde?: number;
   /** 0 = premier jour */
   jour: number;
   a: Participant;
@@ -117,13 +125,22 @@ export interface ResultatTournoi {
 
 // ---------------------------------------------------------------- inscrits
 
-const PRENOMS_H = ["Lucas", "Hugo", "Théo", "Nathan", "Louis", "Arthur", "Jules", "Mathis", "Tom", "Enzo", "Maxime", "Antoine",
+export const PRENOMS_H = ["Lucas", "Hugo", "Théo", "Nathan", "Louis", "Arthur", "Jules", "Mathis", "Tom", "Enzo", "Maxime", "Antoine",
   "Paul", "Romain", "Quentin", "Julien", "Thomas", "Alexandre", "Baptiste", "Clément", "Victor", "Adrien", "Bastien", "Florian"];
-const PRENOMS_F = ["Emma", "Léa", "Chloé", "Manon", "Camille", "Inès", "Jade", "Louise", "Sarah", "Clara", "Lucie", "Julie",
+export const PRENOMS_F = ["Emma", "Léa", "Chloé", "Manon", "Camille", "Inès", "Jade", "Louise", "Sarah", "Clara", "Lucie", "Julie",
   "Marie", "Pauline", "Laura", "Océane", "Anaïs", "Margaux", "Charlotte", "Elise", "Mathilde", "Zoé", "Lisa", "Noémie"];
-const NOMS = ["Martin", "Bernard", "Dubois", "Durand", "Lefèvre", "Moreau", "Laurent", "Simon", "Michel", "Garcia", "David",
+export const NOMS = ["Martin", "Bernard", "Dubois", "Durand", "Lefèvre", "Moreau", "Laurent", "Simon", "Michel", "Garcia", "David",
   "Bertrand", "Roux", "Vincent", "Fournier", "Morel", "Girard", "André", "Mercier", "Blanc", "Guérin", "Boyer", "Garnier",
   "Chevalier", "Faure", "Robin", "Clément", "Gauthier", "Perrin", "Morin", "Masson", "Henry", "Rousseau", "Mathieu"];
+
+/** sigle de club fictif : quelques lettres et le numéro du département (38, 73, 74, 69, 26, 42, 05) */
+export function sigleClub(h: Hasard, departement?: string): string {
+  const lettres = "ABCDEFGHJLMNOPRSTUV";
+  const n = entier(h, 2, 3);
+  let sigle = "";
+  for (let i = 0; i < n; i++) sigle += lettres[entier(h, 0, lettres.length - 1)];
+  return `${sigle}B${departement ?? choisir(h, ["38", "38", "38", "73", "74", "69", "26", "42", "05"])}`;
+}
 
 /** écart type entre cote officielle et niveau réel des adversaires (sous-cotés, sur-cotés) */
 const ECART_NIVEAU = 120;
@@ -133,7 +150,7 @@ const ECART_FORME_DU_JOUR = 50;
 const sexe = (g: Genre) => (g === "homme" ? "H" : "F");
 
 /** cote officielle tirée au hasard dans une série (entre son seuil et celui de la série au-dessus) */
-function coteDansSerie(h: Hasard, serie: Classement, genre: Genre, d: Discipline): number {
+export function coteDansSerie(h: Hasard, serie: Classement, genre: Genre, d: Discipline): number {
   const seuils = SEUILS_COTE[sexe(genre)][d];
   const bas = serie === "NC" ? COTE_MIN : seuils[serie];
   const iSuivante = CLASSEMENTS.indexOf(serie) + 1;
@@ -157,11 +174,16 @@ function tirerSerie(h: Hasard, series: readonly Classement[]): Classement {
   return series[series.length - 1];
 }
 
+/** prénom et nom tirés au hasard */
+export const nomAleatoire = (h: Hasard, genre: Genre): string =>
+  `${choisir(h, genre === "homme" ? PRENOMS_H : PRENOMS_F)} ${choisir(h, NOMS)}`;
+
 /** un adversaire avant le tournoi : noms, cotes officielles, niveau réel (moyenne pour une paire) */
 export interface Inscrit {
   noms: string[];
   cotes: number[];
   niveau: number;
+  clubs: string[];
 }
 
 /** un inscrit (joueur ou paire) d'une série tirée parmi `series`, selon leur poids dans la population */
@@ -170,6 +192,9 @@ export function genererInscrit(h: Hasard, discipline: Discipline, genre: Genre, 
   const genres: Genre[] = discipline === "mixte" ? ["homme", "femme"] : [genre, genre];
   const serie = tirerSerie(h, series);
   const noms: string[] = [], cotes: number[] = [], niveaux: number[] = [];
+  // une paire vient le plus souvent du même club
+  const club = sigleClub(h);
+  const clubs = Array.from({ length: nb }, (_, i) => (i > 0 && h.suivant() < 0.3 ? sigleClub(h) : club));
   for (let i = 0; i < nb; i++) {
     const g = genres[i];
     noms.push(`${choisir(h, g === "homme" ? PRENOMS_H : PRENOMS_F)} ${choisir(h, NOMS)}`);
@@ -177,7 +202,7 @@ export function genererInscrit(h: Hasard, discipline: Discipline, genre: Genre, 
     cotes.push(cote);
     niveaux.push(Math.max(COTE_MIN, cote + gaussienne(h, 0, ECART_NIVEAU)));
   }
-  return { noms, cotes, niveau: niveaux.reduce((a, b) => a + b, 0) / nb };
+  return { noms, cotes, niveau: niveaux.reduce((a, b) => a + b, 0) / nb, clubs };
 }
 
 const enParticipant = (h: Hasard, x: Inscrit, id: number): Participant =>
@@ -235,16 +260,17 @@ function probaSet(p: number): number {
   return (bas + haut) / 2;
 }
 
-/** score d'un set gagné ; plus le set est déséquilibré, moins le perdant marque */
+/** score d'un set (en 15 points) ; plus le set est déséquilibré, moins le perdant marque */
 function scoreSet(h: Hasard, ps: number): [number, number] {
-  const perdant = Math.max(0, Math.round(gaussienne(h, 18 - 25 * Math.abs(ps - 0.5), 3)));
-  if (perdant <= 19) return [21, perdant];
-  if (perdant >= 29) return [30, 29];
-  return [perdant + 2, perdant];  // prolongation : 2 points d'écart
+  // sets en 15 points : à 14-14, il faut 2 points d'écart, et point décisif à 20-20
+  const perdant = Math.max(0, Math.round(gaussienne(h, 12.9 - 18 * Math.abs(ps - 0.5), 2.2)));
+  if (perdant <= 13) return [15, perdant];
+  if (perdant >= 20) return [21, 20];
+  return [perdant + 2, perdant];
 }
 
 /** déroulé d'un match ; `p` = probabilité que A gagne */
-function tirerMatch(h: Hasard, p: number): { vainqueur: "a" | "b"; sets: SetJoue[] } {
+export function tirerMatch(h: Hasard, p: number): { vainqueur: "a" | "b"; sets: SetJoue[] } {
   const ps = probaSet(p);
   const sets: SetJoue[] = [];
   let a = 0, b = 0;
@@ -255,8 +281,8 @@ function tirerMatch(h: Hasard, p: number): { vainqueur: "a" | "b"; sets: SetJoue
   return { vainqueur: a === 2 ? "a" : "b", sets };
 }
 
-/** secondes par point joué, pauses comprises (un 21-15 21-15 dure une demi-heure) */
-const SECONDES_PAR_POINT = 25;
+/** secondes par point joué, pauses comprises (un 15-11 15-11 dure moins d'une demi-heure) */
+export const SECONDES_PAR_POINT = 32;
 const INTENSITE_MATCH = 8;
 
 // ---------------------------------------------------------------- tableau
@@ -329,6 +355,26 @@ function jouer(ctx: Contexte, tour: string, a: Participant, b: Participant): Mat
 }
 
 const gagnant = (m: MatchJoue) => (m.vainqueur === "a" ? m.a : m.b);
+
+/**
+ * tours d'une poule (méthode du cercle) : chacun joue au plus une fois par
+ * tour ; avec un nombre impair de joueurs, l'un d'eux est exempt à chaque tour
+ */
+function rondesDePoule(poule: Participant[]): [Participant, Participant][][] {
+  const liste: (Participant | null)[] = poule.length % 2 ? [...poule, null] : [...poule];
+  const n = liste.length;
+  const rondes: [Participant, Participant][][] = [];
+  for (let r = 0; r < n - 1; r++) {
+    const ronde: [Participant, Participant][] = [];
+    for (let i = 0; i < n / 2; i++) {
+      const x = liste[i], y = liste[n - 1 - i];
+      if (x && y) ronde.push([x, y]);
+    }
+    rondes.push(ronde);
+    liste.splice(1, 0, liste.pop()!);  // rotation, le premier reste fixe
+  }
+  return rondes;
+}
 
 /** classement d'une poule : victoires, puis différence de sets, puis différence de points */
 function classerPoule(poule: Participant[], matchs: MatchJoue[]): Participant[] {
@@ -417,10 +463,13 @@ export function simulerTableau(h: Hasard, cfg: ConfigTableau, joueur: JoueurInsc
     noms: joueur.partenaire ? [joueur.nom, joueur.partenaire.nom] : [joueur.nom],
     cotes: joueur.partenaire ? [joueur.cote, joueur.partenaire.cote] : [joueur.cote],
     niveau: 0, formeDuJour: 0, joueur: true,
+    clubs: joueur.partenaire ? [joueur.club ?? "GAB38", joueur.club ?? "GAB38"] : [joueur.club ?? "GAB38"],
   };
   const participants = [moi, ...(adversaires ?? Array.from({ length: inscrits - 1 }, () => genererInscrit(h, cfg.discipline, cfg.genre, cfg.series)))
     .map((x, i) => enParticipant(h, x, i + 1))];
   const tetes = [...participants].sort((x, y) => coteOfficielle(y) - coteOfficielle(x));
+  const nbTetes = cfg.format === "elimination" ? Math.min(4, Math.floor(inscrits / 4)) : cfg.format === "poule-unique" ? 0 : nombrePoules(inscrits);
+  tetes.slice(0, nbTetes > 1 ? nbTetes : 0).forEach((x, i) => { x.tete = i + 1; });
   const ctx: Contexte = {
     h, cfg, joueur, matchs: [], jour: 0, etatDuJour: joueur.forme, chargeDuJour: 0, chargesParJour: [],
   };
@@ -440,12 +489,18 @@ export function simulerTableau(h: Hasard, cfg: ConfigTableau, joueur: JoueurInsc
       const rang = Math.floor(i / nbPoules), pos = i % nbPoules;
       poules[rang % 2 === 0 ? pos : nbPoules - 1 - pos].push(p);
     });
-    const classements = poules.map((poule, ip) => {
-      const debut = ctx.matchs.length;
-      for (let i = 0; i < poule.length; i++)
-        for (let j = i + 1; j < poule.length; j++) jouer(ctx, `poule ${String.fromCharCode(65 + ip)}`, poule[i], poule[j]);
-      return classerPoule(poule, ctx.matchs.slice(debut));
-    });
+    const rondesParPoule = poules.map(rondesDePoule);
+    const matchsParPoule: MatchJoue[][] = poules.map(() => []);
+    const nbRondes = Math.max(...rondesParPoule.map(r => r.length));
+    for (let r = 0; r < nbRondes; r++)
+      rondesParPoule.forEach((rondes, ip) => {
+        for (const [x, y] of rondes[r] ?? []) {
+          const m = jouer(ctx, `poule ${String.fromCharCode(65 + ip)}`, x, y);
+          m.ronde = r + 1;
+          matchsParPoule[ip].push(m);
+        }
+      });
+    const classements = poules.map((poule, ip) => classerPoule(poule, matchsParPoule[ip]));
     if (nbPoules === 1) {
       vainqueur = classements[0][0];
       stade = vainqueur.joueur ? "vainqueur" : "poule";
