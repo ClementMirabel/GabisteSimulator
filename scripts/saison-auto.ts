@@ -48,7 +48,7 @@ const col = (x: string, n: number) => x.padStart(n);
 const GRAINES = Array.from({ length: 20 }, (_, i) => i + 1);
 
 console.log("\nFin de saison du D7 générique (20 saisons par stratégie) : cotes moyennes et classements les plus fréquents\n");
-console.log(col("", 26) + ["simple", "double", "mixte", "tournois", "V/D", "R6 atteint", "R5 atteint"].map(h => col(h, 12)).join(""));
+console.log(col("", 26) + ["simple", "double", "mixte", "tournois", "V/D", "R6 atteint", "R5 atteint"].map(h => col(h, 12)).join("") + "  équipe en fin de saison (nombre de saisons)");
 for (const s of STRATEGIES) {
   const parties = GRAINES.map(g => jouerSaison(s, g));
   const moy = (f: (p: Partie) => number) => parties.reduce((a, p) => a + f(p), 0) / parties.length;
@@ -64,7 +64,8 @@ for (const s of STRATEGIES) {
     moy(p => new Set(p.resultats.map(r => r.date)).size).toFixed(0),
     `${v.toFixed(0)}/${d.toFixed(0)}`,
     `${Math.round(part("R6") * 100)} %`, `${Math.round(part("R5") * 100)} %`,
-  ].map(x => col(x, 12)).join(""));
+  ].map(x => col(x, 12)).join("") + "  " + [1, 2, 3, 4, 5, 6, null].map(n => [n, parties.filter(p => p.equipe === n).length] as const)
+    .filter(([, k]) => k).map(([n, k]) => `${n == null ? "aucune" : `éq. ${n}`} : ${k}`).join(", "));
 }
 
 const exemple = jouerSaison(STRATEGIES[3], 7);

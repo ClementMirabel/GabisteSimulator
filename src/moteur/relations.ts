@@ -19,6 +19,8 @@ export interface Relation {
   /** séances partagées et matchs joués ensemble */
   seances: number;
   matchs: number;
+  /** matchs gagnés ensemble en tournoi */
+  victoires?: number;
   /** défaites consécutives en tournoi avec ce partenaire */
   serieDefaites?: number;
   dernierContact?: string;
@@ -80,11 +82,11 @@ export function rencontresDeSeance(
 
 /** ajoute de l'affinité ; renvoie aussi les membres qui viennent de passer le seuil de partenaire */
 export function renforcer(
-  relations: Relations, gains: { id: string; gain: number; matchs?: number; serieDefaites?: number }[], date: string, seance = true,
+  relations: Relations, gains: { id: string; gain: number; matchs?: number; victoires?: number; serieDefaites?: number }[], date: string, seance = true,
 ): { relations: Relations; nouveauxPartenaires: string[]; partenairesPerdus: string[] } {
   const suite = { ...relations };
   const nouveauxPartenaires: string[] = [], partenairesPerdus: string[] = [];
-  for (const { id, gain, matchs, serieDefaites } of gains) {
+  for (const { id, gain, matchs, victoires, serieDefaites } of gains) {
     const avant = suite[id] ?? { affinite: 0, seances: 0, matchs: 0 };
     const affinite = Math.max(0, Math.min(100, avant.affinite + gain));
     if (avant.affinite < SEUIL_PARTENAIRE && affinite >= SEUIL_PARTENAIRE) nouveauxPartenaires.push(id);
@@ -92,6 +94,7 @@ export function renforcer(
     suite[id] = {
       ...avant, affinite, seances: avant.seances + (seance ? 1 : 0), matchs: avant.matchs + (matchs ?? 0), dernierContact: date,
       ...(serieDefaites != null ? { serieDefaites } : {}),
+      ...(victoires != null ? { victoires: (avant.victoires ?? 0) + victoires } : {}),
     };
   }
   return { relations: suite, nouveauxPartenaires, partenairesPerdus };

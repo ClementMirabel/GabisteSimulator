@@ -319,3 +319,54 @@ export const TEXTE_PROPOSITION_VERRE = "Qui est chaud pour un verre après la s�
 export const REPONSES_VERRE_OUI = ["Chaud 🍻", "Je viens !", "Ok pour moi 🙌", "Go, à toute !", "J'arrive après la douche 😄"];
 export const REPONSES_VERRE_NON = ["Pas ce soir, je suis crevé·e 😴", "Désolé, je bosse tôt demain", "Une prochaine fois !"];
 export const choisirReponse = (cle: string, liste: readonly string[]) => choisirTexte(cle, liste);
+
+// ---------------------------------------------------------------- interclubs
+
+export const filEquipe = (equipe: number, division: string) => ({ fil: `equipe-${equipe}`, titreFil: `GAB ${equipe} · ${division} 🏸`, canal: "whatsapp" as const });
+
+/** le partenaire de l'équipe du dessus a parlé du joueur au capitaine */
+export function messageSoutienPartenaire(m: MembreClub, nomJoueur: string, equipe: number, date: string): Message {
+  const cle = `${date}|${m.id}|soutien`;
+  return message({
+    date, canal: "whatsapp", fil: m.id, titreFil: m.nom, de: m.nom, heure: heureDe(cle, 18, 22),
+    texte: choisirTexte(cle, [
+      `${prenomDe(nomJoueur)}, j'ai parlé de toi au capitaine de l'équipe ${equipe}. Je lui ai dit qu'on jouait super bien ensemble 😉`,
+      `Je t'ai recommandé·e pour l'équipe ${equipe}, le capi devrait te contacter 🤞`,
+    ]),
+  }, cle);
+}
+
+/** l'entraîneur recommande le joueur au capitaine */
+export function messageSoutienEntraineur(nomJoueur: string, equipe: number, date: string): Message {
+  const cle = `${date}|entraineur|soutien`;
+  return message({
+    date, ...FIL_ENTRAINEUR, de: ENTRAINEUR, heure: heureDe(cle, 18, 22),
+    texte: `${prenomDe(nomJoueur)}, j'ai glissé ton nom au capitaine de l'équipe ${equipe}. Ton investissement aux séances se voit, tu mérites ta chance.`,
+  }, cle);
+}
+
+const RAISONS_SELECTION: Record<string, (detail: string) => string> = {
+  classement: detail => `ta cote ${detail} est au-dessus de celle de nos titulaires depuis un bon moment (on regarde aussi la saison passée)`,
+  partenaire: detail => `${detail} m'a dit beaucoup de bien de toi`,
+  entraineur: () => "Nicolas me dit que tu ne rates pas une séance et que tu progresses bien",
+};
+
+/** le capitaine annonce la sélection */
+export function messageSelection(capitaine: MembreClub, nomJoueur: string, equipe: number, division: string, voie: string, detail: string, date: string): Message {
+  const cle = `${date}|selection|${equipe}`;
+  return message({
+    date, canal: "whatsapp", fil: capitaine.id, titreFil: capitaine.nom, de: capitaine.nom, heure: heureDe(cle, 19, 22),
+    texte: `Salut ${prenomDe(nomJoueur)} ! Je suis capitaine de l'équipe ${equipe} (${division}). ${RAISONS_SELECTION[voie](detail)[0].toUpperCase()}${RAISONS_SELECTION[voie](detail).slice(1)} : on aimerait que tu rejoignes l'équipe ! Je t'ajoute au groupe 🙌`,
+  }, cle);
+}
+
+/** la composition annoncée la veille d'une rencontre */
+export function messageComposition(capitaine: MembreClub, equipe: number, division: string, codes: string[], adversaire: string, date: string): Message {
+  const cle = `${date}|compo|${equipe}`;
+  return message({
+    date, ...filEquipe(equipe, division), de: capitaine.nom, heure: heureDe(cle, 18, 21),
+    texte: codes.length
+      ? `Compo de demain contre ${adversaire} : tu joues ${codes.join(" et ")}. Rendez-vous 1 h avant au gymnase 💪`
+      : `Compo de demain contre ${adversaire} : tu es remplaçant·e cette fois, mais viens encourager l'équipe 📣`,
+  }, cle);
+}

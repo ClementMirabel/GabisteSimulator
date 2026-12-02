@@ -170,7 +170,10 @@ export function genererInterclubs(h: Hasard): Interclubs {
 }
 
 /** un joueur tel qu'il apparaît dans une composition */
-interface Aligne { id: string; nom: string; genre: Genre; cotes: Cotes; niveau: Cotes }
+export interface Aligne { id: string; nom: string; genre: Genre; cotes: Cotes; niveau: Cotes }
+
+/** identifiant du joueur dans les compositions */
+export const ID_JOUEUR = "joueur";
 
 /** composition d'une équipe pour une rencontre : 8 matchs, 2 matchs au plus par joueur, jamais deux dans la même discipline */
 export function composer(joueurs: Aligne[]): Record<CodeMatchIC, Aligne[]> {
@@ -202,7 +205,7 @@ const moyenne = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs
  * jour et les points de cote gagnés ou perdus par les joueurs du GAB
  */
 export function jouerRencontres(
-  h: Hasard, ic: Interclubs, effectif: MembreClub[], date: string,
+  h: Hasard, ic: Interclubs, effectif: MembreClub[], date: string, joueur?: { equipe: number; aligne: Aligne },
 ): { interclubs: Interclubs; points: Map<string, Partial<Cotes>>; jouees: { poule: PouleIC; rencontre: RencontreIC }[] } {
   const points = new Map<string, Partial<Cotes>>();
   const jouees: { poule: PouleIC; rencontre: RencontreIC }[] = [];
@@ -215,7 +218,9 @@ export function jouerRencontres(
     if (!poule.rencontres.some(r => r.date === date && !r.jouee)) return poule;
     const joueursDe = (id: string): Aligne[] => {
       const e = poule.equipes.find(x => x.id === id)!;
-      return e.gab != null ? effectif.filter(m => m.equipe === e.gab) : e.joueurs;
+      if (e.gab == null) return e.joueurs;
+      const membres: Aligne[] = effectif.filter(m => m.equipe === e.gab);
+      return joueur?.equipe === e.gab ? [...membres, joueur.aligne] : membres;
     };
     const rencontres = poule.rencontres.map(r => {
       if (r.date !== date || r.jouee) return r;

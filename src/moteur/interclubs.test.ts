@@ -64,7 +64,10 @@ describe("saison d'interclubs", () => {
       const cl = classementPoule(poule);
       expect(cl.every(l => l.joues === 2 * (poule.equipes.length - 1))).toBe(true);
     }
-    expect(p.journal.filter(e => e.type === "interclubs").length).toBe(10 + 14 * 3 + 10 + 6);
+    const rencontresDuClub = p.journal.filter(e => e.type === "interclubs" && !e.texte.startsWith("Tes matchs"));
+    expect(rencontresDuClub.length).toBe(10 + 14 * 3 + 10 + 6);
+    // le joueur, pris en équipe 6, y joue ses matchs
+    expect(p.journal.some(e => e.texte.startsWith("Tes matchs"))).toBe(true);
     // les cotes des joueurs du club bougent avec leurs matchs d'interclubs
     const initial = composerEquipes(genererEffectif(creerHasard(1)));
     expect(initial).toBeDefined();

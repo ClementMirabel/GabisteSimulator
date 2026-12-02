@@ -558,3 +558,11 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .ligne-entraineur { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.6rem; margin: 0.4rem 0 0.6rem; }
 .grille-entrainement > div > .carte + .carte { margin-top: 1rem; }
 .barre.ok > span { background: var(--ok); }
+
+/* ---------------------------------------------------------------- sélection en interclubs */
+.selection h2 { margin-top: 0; }
+.voies { list-style: none; padding: 0; margin: 0.6rem 0; display: grid; gap: 0.7rem; }
+.voie { display: grid; grid-template-columns: 1.6rem 1fr; gap: 0.5rem; align-items: start; }
+.voie .coche { display: grid; place-items: center; width: 1.4rem; height: 1.4rem; border-radius: 50%; background: var(--neutre-doux); color: var(--discret); font-weight: 700; }
+.voie.ok .coche { background: var(--ok-doux); color: var(--ok); }
+.voie .barre { margin: 0.3rem 0; max-width: 18rem; }

@@ -18,7 +18,7 @@ import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
 import { DISCIPLINES, SEUILS_COTE, classementDeCote, type Discipline } from "../moteur/niveau.ts";
 import {
   avancerJour, avancerJusquAuTournoi, avancerSemaine, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
-  lectureForme, lireFil, modifiable, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
+  lectureForme, lireFil, modifiable, etatSelection, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   AU_CHOIX, partenairesPossibles, projeterForme, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
 import { CATALOGUE, chargeDe, typeSeance, type FamilleSeance, type SeanceProgrammee } from "../moteur/seances.ts";
@@ -30,6 +30,7 @@ import { CODES_IC, DIVISIONS, classementPoule as classementPouleIC, nomEquipe, t
 import { charger, effacer, enregistrer, exporter, importer } from "./sauvegarde.ts";
 import { boutonTelephone, notifications, panneauTelephone, type EtatTelephone } from "./telephone.ts";
 import { SEUIL_PLAN, peutDemanderPlan, tauxPresence, SUIVI_INITIAL, DELAI_PLAN } from "../moteur/entraineur.ts";
+import { AFFINITE_SOUTIEN, CONFIANCE_SOUTIEN, MARGE_NIVEAU, MATCHS_SOUTIEN, PRESENCE_SOUTIEN, SEMAINES_TRIMESTRE, TAUX_VICTOIRES_SOUTIEN } from "../moteur/selection.ts";
 import type { Canal, Message } from "../moteur/messages.ts";
 
 type Onglet = "accueil" | "entrainement" | "tournois" | "club";
@@ -96,6 +97,8 @@ function sauver(p: Partie) {
   const recus = (p.messages ?? []).slice(partie ? (partie.messages ?? []).length : 0);
   // à l'arrivée au club, seul le mail du président s'annonce
   if (recus.length) nouveauxMessages = partie ? recus : recus.slice(0, 1);
+  // une sélection en interclubs : l'onglet Interclubs montre la nouvelle équipe
+  if (p.equipe != null && p.equipe !== partie?.equipe) equipeIC = p.equipe;
   partie = p;
   enregistrer(p);
   rendre();
@@ -320,7 +323,8 @@ function blocObjectif(p: Partie): string {
     const meilleure = DISCIPLINES.map(d => ({ d, manque: seuils[d][cible] - p.cotes[d] })).sort((a, b) => a.manque - b.manque)[0];
     detail = `Au plus près en ${NOMS_DISCIPLINES[meilleure.d].toLowerCase()} : ${p.cotes[meilleure.d]} pts, ${cible} à ${seuils[meilleure.d][cible]} (encore ${Math.max(0, meilleure.manque)} pts).`;
   } else {
-    detail = "La sélection en équipe d'interclubs arrive dans une prochaine version.";
+    const e = etatSelection(p);
+    detail = `${p.equipe == null ? "Pas encore d'équipe" : `Tu es en équipe ${p.equipe}`}${e ? ` ; prochaine marche : l'équipe ${e.visee} (voir Club → Interclubs).` : "."}`;
   }
   return `<section class="carte objectif">
     <h2>Objectif en cours</h2>
@@ -1036,8 +1040,14 @@ function ongletInterclubsClub(p: Partie): string {
               ${DISCIPLINES.map(d => `<td><span class="badge-classement niveau-${niveauClassement(cl[d])}">${cl[d]}</span> <span class="discret num">${m.cotes[d]}</span></td>`).join("")}
               <td class="num">${b ? `${b.v} V / ${b.j - b.v} D` : "–"}</td></tr>`;
           }).join("")}
+          ${p.equipe === equipeIC ? (() => {
+            const b = bilan.get("joueur");
+            return `<tr class="moi"><td><b>${esc(p.joueur.nom)}</b> <span class="discret">${p.joueur.genre === "homme" ? "H" : "F"} · toi</span></td>
+              ${DISCIPLINES.map(d => `<td><span class="badge-classement niveau-${niveauClassement(p.classements[d])}">${p.classements[d]}</span> <span class="discret num">${p.cotes[d]}</span></td>`).join("")}
+              <td class="num">${b ? `${b.v} V / ${b.j - b.v} D` : "–"}</td></tr>`;
+          })() : ""}
         </table>
-        ${p.equipe === equipeIC ? `<p>Tu fais partie de cette équipe.</p>` : `<p class="discret">Tu ne fais pas encore partie d'une équipe d'interclubs : la sélection arrive dans une prochaine version.</p>`}
+        ${p.equipe === equipeIC ? `<p>Tu fais partie de cette équipe : la composition suit les cotes, tu joues si tu es parmi les mieux classés.</p>` : ""}
       </section>
     </div>
     <section class="carte">
@@ -1073,7 +1083,48 @@ function detailRencontre(poule: PouleIC, r: PouleIC["rencontres"][number]): stri
 function ongletClub(p: Partie): string {
   const noms = { joueurs: "Joueurs du club", relations: "Relations", interclubs: "Interclubs" };
   return `<div class="sous-onglets">${(["joueurs", "relations", "interclubs"] as const).map(o => `<button class="${o === sousOngletClub ? "actif" : ""}" data-action="sous-onglet-club" data-valeur="${o}">${noms[o]}</button>`).join("")}</div>
-  ${sousOngletClub === "joueurs" ? ongletJoueursClub(p) : sousOngletClub === "relations" ? ongletRelationsClub(p) : ongletInterclubsClub(p)}`;
+  ${sousOngletClub === "joueurs" ? ongletJoueursClub(p) : sousOngletClub === "relations" ? ongletRelationsClub(p) : blocSelection(p) + ongletInterclubsClub(p)}`;
+}
+
+/** une voie de sélection : remplie ou non, avec son détail */
+const voie = (ok: boolean, titre: string, detail: string, jauge = "") =>
+  `<li class="voie ${ok ? "ok" : ""}"><span class="coche" aria-hidden="true">${ok ? "✓" : "○"}</span><div><b>${titre}</b>${jauge}<div class="discret">${detail}</div></div></li>`;
+
+/** ta place en interclubs : ton équipe, et les trois voies vers celle du dessus */
+function blocSelection(p: Partie): string {
+  const actuelle = p.equipe == null ? "Tu n'as pas encore d'équipe d'interclubs."
+    : `Tu joues en <b>équipe ${p.equipe}</b> (${esc(p.interclubs.poules.find(x => x.equipeGab === p.equipe)?.division ?? "")}).`;
+  const e = etatSelection(p);
+  if (!e) return `<section class="carte selection"><h2>Ta place en interclubs</h2><p>${actuelle} C'est la meilleure équipe du club : place au Top 12 !</p></section>`;
+  const s2 = p.joueur.genre === "homme" ? "SH2" : "SD2";
+  const ligne = (d: "simple" | "mixte", code: string) => {
+    const t = e.titulaires[d];
+    if (!t) return "";
+    const ok = p.cotes[d] > t.cote;
+    return `<div>${NOMS_DISCIPLINES[d]} : ta cote <b>${p.cotes[d]}</b> ${ok ? "&gt;" : "&lt;"} ${t.cote} (${esc(t.nom)}, titulaire ${code})${ok ? " ✓" : ""}</div>`;
+  };
+  const relation = e.partenaire ? (p.relations ?? {})[e.partenaire.id] : undefined;
+  const meilleurAmi = p.effectif.filter(m => m.equipe === e.visee && (p.relations ?? {})[m.id])
+    .sort((a, b) => (p.relations![b.id].affinite) - (p.relations![a.id].affinite))[0];
+  const coach = p.entraineur ?? SUIVI_INITIAL;
+  const presence = tauxPresence(coach);
+  return `<section class="carte selection">
+    <h2>Ta place en interclubs</h2>
+    <p>${actuelle} Prochaine marche : <b>équipe ${e.visee}</b> (${esc(e.division)}). Une seule de ces trois voies suffit.</p>
+    <ul class="voies">
+      ${voie(e.auDessus.oui && e.semaines >= SEMAINES_TRIMESTRE, "Le classement : un trimestre au-dessus d'un titulaire",
+        `${ligne("simple", s2)}${ligne("mixte", "DX2")}${e.auDessus.oui ? `Au-dessus depuis ${e.semaines} semaine${e.semaines > 1 ? "s" : ""} sur ${SEMAINES_TRIMESTRE}${p.equipe == null && p.historiqueCotes.length <= 2 ? " (ton classement de la saison passée compte)" : ""}.` : "Il faut passer au-dessus de l'un des deux, puis y rester treize semaines."}`,
+        barre(e.semaines, SEMAINES_TRIMESTRE))}
+      ${voie(!!e.partenaire && e.proche, "Un partenaire de l'équipe qui te soutient",
+        e.partenaire ? `${esc(e.partenaire.nom)} parle de toi au capitaine (affinité ${Math.round(relation!.affinite)}${relation!.matchs ? `, ${relation!.victoires ?? 0} victoires en ${relation!.matchs} matchs ensemble` : ""}).`
+        : meilleurAmi ? `Ton meilleur contact dans l'équipe : ${esc(meilleurAmi.nom)}, affinité ${Math.round(p.relations![meilleurAmi.id].affinite)} sur ${AFFINITE_SOUTIEN}. Ou bien ${MATCHS_SOUTIEN} matchs ensemble avec ${Math.round(TAUX_VICTOIRES_SOUTIEN * 100)} % de victoires.`
+        : "Personne de cette équipe ne te connaît encore : croise-les aux séances, joue des tournois avec eux.")}
+      ${voie(e.entraineur && e.proche, "La recommandation de l'entraîneur",
+        `Confiance ${Math.round(coach.confiance)} sur ${CONFIANCE_SOUTIEN} · présence ${presence == null ? "—" : `${Math.round(presence * 100)} %`} sur ${Math.round(PRESENCE_SOUTIEN * 100)} %.`)}
+    </ul>
+    <p class="discret">${e.proche ? "✓ Ton niveau est assez proche de celui des titulaires pour qu'un soutien suffise."
+      : `Pour les deux dernières voies, le capitaine veut un niveau proche : ta meilleure cote à moins de ${MARGE_NIVEAU} points du titulaire le moins bien coté de ton genre, dans la même discipline.`}</p>
+  </section>`;
 }
 
 // ---------------------------------------------------------------- fenêtre de bilan
@@ -1363,7 +1414,10 @@ function surClic(ev: Event) {
     case "onglet": onglet = el.dataset.onglet as Onglet; message = null; return rendre();
     case "mois": mois = el.dataset.mois!; return rendre();
     case "phase": phaseJournee = el.dataset.phase!; return rendre();
-    case "sous-onglet-club": sousOngletClub = el.dataset.valeur as "joueurs" | "relations" | "interclubs"; return rendre();
+    case "sous-onglet-club":
+      sousOngletClub = el.dataset.valeur as "joueurs" | "relations" | "interclubs";
+      if (sousOngletClub === "interclubs" && p.equipe != null) equipeIC = p.equipe;
+      return rendre();
     case "club-genre": filtresClub.genre = el.dataset.valeur as "tous" | Genre; filtresClub.limite = 50; return rendre();
     case "club-categorie": filtresClub.categorie = el.dataset.valeur as "tous" | "adultes" | "jeunes"; filtresClub.limite = 50; return rendre();
     case "club-tri": filtresClub.tri = el.dataset.valeur as Discipline; return rendre();

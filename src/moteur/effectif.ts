@@ -25,6 +25,8 @@ export interface MembreClub {
   equipe: number | null;
   /** créneaux du club suivis (voir relations.ts) */
   creneaux?: string[];
+  /** capitaine de son équipe d'interclubs */
+  capitaine?: boolean;
 }
 
 /** [sexe, jeune, meilleur classement, nombre de joueurs] : répartition réelle du club, sans les noms */
@@ -93,6 +95,7 @@ export function effectifReel(h: Hasard, membres: readonly MembreReel[] = DONNEES
       jeune: m.anonyme ? false : m.jeune,
       cotes, niveau,
       equipe: m.anonyme ? null : m.equipe,
+      ...(!m.anonyme && m.capitaine ? { capitaine: true } : {}),
     };
   });
 }
