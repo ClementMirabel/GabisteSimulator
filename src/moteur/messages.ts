@@ -13,7 +13,7 @@ export type Canal = "mail" | "sms" | "whatsapp";
 
 /** ce que déclenche la réponse du joueur à un message */
 export type ActionMessage =
-  | { type: "retour-seance"; theme: string; themeSouhaite: string }
+  | { type: "retour-seance"; theme: string; themeSouhaite: string; qualite?: number }
   | { type: "plan"; plan: PlanEntrainement }
   | { type: "rejoindre"; groupe: string }
   | { type: "sortie"; groupe: string; date: string }
@@ -222,22 +222,39 @@ export function reponseDe(base: Pick<Message, "fil" | "titreFil" | "canal">, de:
 export const FIL_ENTRAINEUR = { fil: "entraineur", titreFil: ENTRAINEUR, canal: "sms" as const };
 
 /** après une séance encadrée, l'entraîneur demande un retour */
-export function demandeRetour(nomJoueur: string, theme: string, themeSouhaite: string, date: string): Message {
+export function demandeRetour(nomJoueur: string, theme: string, themeSouhaite: string, date: string, qualite = 1): Message {
   const cle = `${date}|retour`;
+  // l'entraîneur laisse deviner comment la séance s'est passée : un retour sincère compte davantage
+  const ressenti = qualite >= 1.1 ? choisirTexte(`${cle}|bonne`, ["Je trouve qu'on a bien bossé ce soir.", "Bonne énergie ce soir, ça faisait plaisir."])
+    : qualite <= 0.9 ? choisirTexte(`${cle}|ratee`, ["Pas simple ce soir avec le monde qu'il y avait, les exercices ont un peu traîné.", "J'ai eu l'impression que ça ne prenait pas trop ce soir."])
+    : "";
   return message({
     date, ...FIL_ENTRAINEUR, de: ENTRAINEUR, heure: heureDe(cle, 21, 23),
-    texte: choisirTexte(cle, [
+    texte: `${choisirTexte(cle, [
       `Salut ${prenomDe(nomJoueur)}, la séance « ${theme} » de ce soir, ça t'a plu ?`,
       `Petit retour sur la séance « ${theme} » ? J'essaie d'adapter le contenu au groupe.`,
       `Alors, ce « ${theme} » ? Trop dur, trop facile ? Dis-moi 🙂`,
-    ]),
+    ])}${ressenti ? ` ${ressenti}` : ""}`,
     choix: [
       { id: "top", libelle: "Top, merci ! 👍" },
       { id: "facile", libelle: "Un peu trop facile" },
       { id: "dur", libelle: "Un peu dur pour moi" },
       ...(themeSouhaite !== theme ? [{ id: "theme", libelle: `J'aimerais travailler : ${themeSouhaite.toLowerCase()}` }] : []),
     ],
-    action: { type: "retour-seance", theme, themeSouhaite },
+    action: { type: "retour-seance", theme, themeSouhaite, qualite },
+  }, cle);
+}
+
+/** un membre que le joueur connaît déjà l'accueille à son arrivée et lui propose de rejouer ensemble */
+export function messageConnaissance(m: MembreClub, genreJoueur: Genre, nomJoueur: string, date: string): Message {
+  const discipline = m.genre === genreJoueur ? "double" : "mixte";
+  const cle = `${date}|${m.id}|connaissance`;
+  return message({
+    date, canal: "whatsapp", fil: m.id, titreFil: m.nom, de: m.nom, heure: heureDe(cle, 11, 20),
+    texte: choisirTexte(cle, [
+      `Hey ${prenomDe(nomJoueur)} ! J'ai vu que tu arrivais au GAB, trop bien 😄 On s'était bien entendus en ${discipline} au tournoi l'an dernier, on remet ça cette saison ?`,
+      `Salut ! Content de te voir au club. Si tu cherches quelqu'un pour le ${discipline} en tournoi, je suis ${accord(m.genre, "partant", "partante")}, comme la saison dernière 🏸`,
+    ]),
   }, cle);
 }
 

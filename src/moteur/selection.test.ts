@@ -131,7 +131,8 @@ describe("sélection en interclubs", () => {
 
   it("« semaine suivante » s'arrête le matin d'une rencontre pour la jouer", () => {
     let p = jusquA(partie(), "2026-09-28");  // la semaine de la première rencontre (dimanche 4 octobre)
-    p = avancerJusquAuLundi(p);
+    // on relance après chaque arrêt sur un événement majeur, jusqu'au matin de la rencontre
+    for (let i = 0; i < 10 && !p.journeeIC && p.date <= "2026-10-04"; i++) p = avancerJusquAuLundi(p);
     expect(p.journeeIC?.date).toBe("2026-10-04");
     expect(avancerJusquAuLundi(p)).toBe(p);
   });

@@ -38,7 +38,7 @@ describe("téléphone", () => {
     const habitues = p.effectif.filter(m => m.creneaux?.includes("mardi"));
     p = { ...p, relations: Object.fromEntries(habitues.map(m => [m.id, { affinite: 39, seances: 10, matchs: 0 }])) };
     p = avancerSemaine(p);
-    const whatsapp = p.messages!.filter(m => m.canal === "whatsapp" && habitues.some(h => h.id === m.fil));
+    const whatsapp = p.messages!.filter(m => m.canal === "whatsapp" && !m.id.includes("connaissance") && habitues.some(h => h.id === m.fil));
     expect(whatsapp.length).toBeGreaterThan(0);
     for (const m of whatsapp) expect(p.relations[m.fil].affinite).toBeGreaterThanOrEqual(40);
   });

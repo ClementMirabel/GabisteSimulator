@@ -58,11 +58,13 @@ describe("affinité", () => {
 });
 
 describe("partenaires en tournoi", () => {
-  it("personne n'est partant au début ; un membre devient proposable dès le seuil d'affinité", () => {
+  it("au début, seule la connaissance de départ est partante ; un autre membre devient proposable dès le seuil d'affinité", () => {
     const p = partie();
     const t = tournoiDouble(p);
-    expect(partenairesPossibles(p, t, "double")).toHaveLength(0);
-    const ami = p.effectif.find(m => m.genre === "homme" && classementsMembre(m).double === "D7")!;
+    const connus = Object.keys(p.relations);
+    expect(partenairesPossibles(p, t, "double").every(m => connus.includes(m.id))).toBe(true);
+    expect(partenairesPossibles(p, t, "double").length).toBeLessThanOrEqual(1);
+    const ami = p.effectif.find(m => m.genre === "homme" && classementsMembre(m).double === "D7" && !connus.includes(m.id))!;
     expect(partenairesPossibles(lier(p, ami.id), t, "double").map(m => m.id)).toContain(ami.id);
     expect(() => inscrire(p, t.id, ["double"], { double: ami.id })).toThrow(/partenaire/);
   });

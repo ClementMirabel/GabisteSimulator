@@ -28,9 +28,13 @@ export interface SuiviEntraineur {
 }
 
 export const SUIVI_INITIAL: SuiviEntraineur = { confiance: 30, presences: 0, absences: 0, retours: 0 };
-export const GAIN_PRESENCE = 1.5;
+export const GAIN_PRESENCE = 5;
+/** la confiance s'érode chaque semaine : il faut l'entretenir */
+export const EROSION_HEBDO = 2;
+/** chaque gain rapporte moins quand la confiance est déjà haute (plus rien à 100) */
+const rendement = (confiance: number) => Math.max(0, 1 - confiance / 100);
 export const PERTE_ABSENCE = 4;
-export const GAIN_RETOUR = 2;
+export const GAIN_RETOUR = 5;
 /** confiance à partir de laquelle l'entraîneur prépare un plan d'entraînement */
 export const SEUIL_PLAN = 50;
 /** délai entre deux plans */
@@ -49,13 +53,32 @@ export const tauxPresence = (s: SuiviEntraineur): number | null =>
 
 export function noterSeance(s: SuiviEntraineur, presente: boolean): SuiviEntraineur {
   return presente
-    ? { ...s, presences: s.presences + 1, absencesDeSuite: 0, confiance: borner(s.confiance + GAIN_PRESENCE) }
+    ? { ...s, presences: s.presences + 1, absencesDeSuite: 0, confiance: borner(s.confiance + GAIN_PRESENCE * rendement(s.confiance)) }
     : { ...s, absences: s.absences + 1, absencesDeSuite: (s.absencesDeSuite ?? 0) + 1, confiance: borner(s.confiance - PERTE_ABSENCE) };
 }
 
-export function donnerRetour(s: SuiviEntraineur, date: string, themeSouhaite?: string): SuiviEntraineur {
+/**
+ * gain de confiance d'un retour : sincère après une bonne séance (« top »),
+ * constructif après une séance ratée (« trop facile », « trop dur ») ; la
+ * flatterie après une séance ratée rapporte peu, une demande de thème
+ * toujours un peu
+ */
+export function gainRetour(choix: string, qualite: number): number {
+  if (choix === "theme") return GAIN_RETOUR;
+  const bonne = qualite >= 1.1, ratee = qualite <= 0.9;
+  if (choix === "top") return bonne ? 9 : ratee ? 1.5 : 5;
+  return ratee ? 9 : bonne ? 2 : 5;
+}
+
+/** l'entraîneur laisse deviner comment s'est passée la séance */
+export const ressentiSeance = (qualite: number): "bonne" | "moyenne" | "ratee" => (qualite >= 1.1 ? "bonne" : qualite <= 0.9 ? "ratee" : "moyenne");
+
+/** la confiance s'érode un peu chaque semaine */
+export const eroder = (s: SuiviEntraineur): SuiviEntraineur => ({ ...s, confiance: borner(s.confiance - EROSION_HEBDO) });
+
+export function donnerRetour(s: SuiviEntraineur, date: string, themeSouhaite?: string, gain = GAIN_RETOUR): SuiviEntraineur {
   return {
-    ...s, retours: s.retours + 1, confiance: borner(s.confiance + GAIN_RETOUR),
+    ...s, retours: s.retours + 1, confiance: borner(s.confiance + gain * rendement(s.confiance)),
     ...(themeSouhaite ? { souhait: { theme: themeSouhaite, jusquau: plusJours(date, DUREE_SOUHAIT) } } : {}),
   };
 }

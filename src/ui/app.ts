@@ -1443,7 +1443,8 @@ function blocEntraineur(p: Partie): string {
     <div class="ligne-entraineur"><span>Confiance</span>${barre(s.confiance, 100, s.confiance >= SEUIL_PLAN ? "ok" : "")}<b>${Math.round(s.confiance)}</b></div>
     <p class="discret">Présence aux séances encadrées : <b>${taux == null ? "pas encore de séance" : `${Math.round(taux * 100)} %`}</b>${taux == null ? "" : ` (${s.presences} sur ${s.presences + s.absences})`}
       · ${s.retours} retour${s.retours > 1 ? "s" : ""} donné${s.retours > 1 ? "s" : ""}${s.souhait && s.souhait.jusquau >= p.date ? ` · thème demandé : <b>${esc(s.souhait.theme.toLowerCase())}</b> jusqu'au ${dateCourte(s.souhait.jusquau).replace(/\.$/, "")}` : ""}.</p>
-    <p class="discret">Plus il te fait confiance, plus tu tires de ses séances (de −10 % à +10 %). À partir de ${SEUIL_PLAN}, il te prépare un plan autour de tes tournois.</p>
+    <p class="discret">Plus il te fait confiance, plus tu tires de ses séances (de −10 % à +10 %). À partir de ${SEUIL_PLAN}, il te prépare un plan autour de tes tournois.
+      La confiance s'érode chaque semaine : viens régulièrement, et réponds-lui franchement (après une séance ratée, un retour constructif vaut mieux qu'un « top »).</p>
     <button data-action="tel-plan" ${actions.plan.possible ? "" : "disabled"} title="${esc(actions.plan.possible ? "Lui demander un plan pour les quatre prochaines semaines" : actions.plan.raison)}">📋 Demander un plan d'entraînement</button>
   </section>`;
 }

@@ -35,7 +35,7 @@ import { DONNEES_CLUB } from "./donnees.ts";
 import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
-  messageInvitationVerre, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
+  messageConnaissance, messageInvitationVerre, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
   filEquipe, messageComposition, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
 } from "./messages.ts";
 import {
@@ -43,7 +43,7 @@ import {
   type SuiviSelection, type VoieSelection,
 } from "./selection.ts";
 import {
-  CHANCE_THEME_SOUHAITE, SUIVI_INITIAL, donnerRetour, effetConfiance, noterSeance, peutDemanderPlan, proposerPlan, tauxPresence, themePourProgresser,
+  CHANCE_THEME_SOUHAITE, SUIVI_INITIAL, donnerRetour, effetConfiance, eroder, gainRetour, noterSeance, peutDemanderPlan, proposerPlan, tauxPresence, themePourProgresser,
   type PlanEntrainement, type SuiviEntraineur,
 } from "./entraineur.ts";
 import {
@@ -288,6 +288,7 @@ export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
   let forme = ETAT_FORME_REPOS;
   for (let j = 0; j < 42; j++) forme = avancerJourForme(forme, j % 7 === 2 ? 450 : 0);
   const classements = classementsDe(cotes, options.genre);
+  const connaissances = connaissancesDeDepart(effectif, cotes, options.genre);
   return {
     version: 8,
     graine,
@@ -303,8 +304,13 @@ export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
     journal: [{ date: DEBUT_SAISON, type: "saison", texte: `${options.nom} rejoint le GAB, classé ${formatClassements(classements)}.` }],
     hasard: h.etat(),
     journee: null,
-    effectif, interclubs, relations: {},
-    messages: messagesBienvenue(options.nom, options.genre, DEBUT_SAISON, formatClassements(classements), effectif),
+    effectif, interclubs,
+    // deux connaissances du mardi, rencontrées en tournoi la saison passée : partenaires possibles dès le départ
+    relations: Object.fromEntries(connaissances.map(m => [m.id, { affinite: AFFINITE_CONNAISSANCE, seances: 0, matchs: 0 }])),
+    messages: [
+      ...messagesBienvenue(options.nom, options.genre, DEBUT_SAISON, formatClassements(classements), effectif),
+      ...connaissances.map(m => messageConnaissance(m, options.genre, options.nom, DEBUT_SAISON)),
+    ],
     entraineur: SUIVI_INITIAL, social: VIE_INITIALE,
     // à son arrivée, le joueur a déjà joué toute la saison passée à ce niveau : les capitaines en tiennent compte
     selection: selectionALArrivee(effectif, cotes, options.genre),
@@ -861,7 +867,9 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
     };
   }
   partie = { ...partie, date: lendemain };
-  return jourSemaine(lendemain) === 1 ? effectuerTirages({ ...partie, relations: estomper(partie.relations ?? {}) }) : partie;
+  return jourSemaine(lendemain) === 1
+    ? effectuerTirages({ ...partie, relations: estomper(partie.relations ?? {}), entraineur: eroder(partie.entraineur ?? SUIVI_INITIAL) })
+    : partie;
 }
 
 /**
@@ -1016,8 +1024,8 @@ function vieDuJour(p: Partie, date: string, seances: SeanceProgrammee[]): Partie
       if (!present && suivi.absencesDeSuite === 2) recus.push(messageAbsences(p.joueur.nom, date));
       const enAttente = (p.messages ?? []).some(m => m.action?.type === "retour-seance" && !m.reponse && !reponseExpiree(m, date));
       if (present && !enAttente && aleaDeCle(`${p.graine}|${date}|${c.id}|retour`) < 0.3) {
-        const theme = seancesDuJour(p, date).find(sp => sp.theme)?.theme?.nom;
-        if (theme) recus.push(demandeRetour(p.joueur.nom, theme, themePourProgresser(p.etat.attributs), date));
+        const seance = seancesDuJour(p, date).find(sp => sp.theme);
+        if (seance?.theme) recus.push(demandeRetour(p.joueur.nom, seance.theme.nom, themePourProgresser(p.etat.attributs), date, seance.variation ?? 1));
       }
     }
   }
@@ -1113,7 +1121,7 @@ export function repondre(p: Partie, id: string, choixId: string): Partie {
   const oui = choixId === "oui";
   switch (a?.type) {
     case "retour-seance":
-      q = { ...q, entraineur: donnerRetour(q.entraineur ?? SUIVI_INITIAL, p.date, choixId === "theme" ? a.themeSouhaite : undefined) };
+      q = { ...q, entraineur: donnerRetour(q.entraineur ?? SUIVI_INITIAL, p.date, choixId === "theme" ? a.themeSouhaite : undefined, gainRetour(choixId, a.qualite ?? 1)) };
       suite.push(reponseDe(base, ENTRAINEUR, TEXTES_RETOUR[choixId](a.themeSouhaite), p.date, apres, `${id}|reponse`));
       break;
     case "plan":
@@ -1419,3 +1427,14 @@ export function avancerJusquAuLundi(p: Partie): Partie {
 /** une rencontre de l'équipe du joueur est-elle à venir ? */
 export const rencontreAVenir = (p: Partie): boolean =>
   p.equipe != null && !!p.interclubs?.poules.find(x => x.equipeGab === p.equipe)?.rencontres.some(r => !r.jouee && r.date >= p.date);
+
+/** affinité avec les connaissances de départ : juste au-dessus du seuil de partenaire */
+export const AFFINITE_CONNAISSANCE = SEUIL_PARTENAIRE + 2;
+
+/** deux adultes du mardi du niveau du joueur : un pour le double (même genre), un pour le mixte */
+function connaissancesDeDepart(effectif: MembreClub[], cotes: Cotes, genre: Genre): MembreClub[] {
+  const proche = (d: Discipline, g: Genre) => effectif
+    .filter(m => !m.jeune && m.genre === g && m.creneaux?.includes("mardi"))
+    .sort((a, b) => Math.abs(a.cotes[d] - cotes[d]) - Math.abs(b.cotes[d] - cotes[d]))[0];
+  return [proche("double", genre), proche("mixte", genre === "homme" ? "femme" : "homme")].filter((m): m is MembreClub => !!m);
+}

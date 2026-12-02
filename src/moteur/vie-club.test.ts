@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { jourSemaine, plusJours } from "./calendrier";
-import { SEUIL_PLAN, SUIVI_INITIAL, effetConfiance, noterSeance, proposerPlan, tauxPresence } from "./entraineur";
+import { SEUIL_PLAN, SUIVI_INITIAL, effetConfiance, eroder, gainRetour, noterSeance, proposerPlan, tauxPresence } from "./entraineur";
 import { ATTRIBUTS, attributsUniformes } from "./attributs";
 import {
   avancerJourAuto, avancerSemaine, definirJour, demanderPlan, nouvellePartie, peutProposerVerre, proposerVerre, repondre, reponseExpiree, type Partie,
@@ -70,6 +70,42 @@ describe("entraîneur", () => {
     expect(plan.exceptions["2026-10-16"]).toEqual({ creneaux: [], perso: [] });
     expect(plan.exceptions["2026-10-19"].perso[0].id).toBe("recup-active");
     expect(plan.lignes.some(l => l.includes("Tournoi test"))).toBe(true);
+  });
+});
+
+describe("entraîneur moins mécanique", () => {
+  it("la confiance s'érode chaque semaine et chaque gain rapporte moins quand elle est haute", () => {
+    expect(eroder({ ...SUIVI_INITIAL, confiance: 50 }).confiance).toBeLessThan(50);
+    const gainBas = noterSeance({ ...SUIVI_INITIAL, confiance: 20 }, true).confiance - 20;
+    const gainHaut = noterSeance({ ...SUIVI_INITIAL, confiance: 80 }, true).confiance - 80;
+    expect(gainHaut).toBeLessThan(gainBas);
+  });
+
+  it("un retour sincère compte plus que la flatterie après une séance ratée", () => {
+    expect(gainRetour("top", 1.2)).toBeGreaterThan(gainRetour("facile", 1.2));
+    expect(gainRetour("dur", 0.8)).toBeGreaterThan(gainRetour("top", 0.8));
+    expect(gainRetour("theme", 0.8)).toBe(gainRetour("theme", 1.2));
+  });
+
+  it("présent à chaque mardi sans jamais répondre, on plafonne sous la recommandation", () => {
+    let p = partie();
+    while (!p.terminee) p = avancerSemaine(p);
+    expect(p.entraineur!.confiance).toBeGreaterThan(SEUIL_PLAN);
+    expect(p.entraineur!.confiance).toBeLessThan(65);
+  });
+});
+
+describe("partenaires dès le départ", () => {
+  it("deux connaissances du mardi, une pour le double et une pour le mixte, écrivent à l'arrivée", () => {
+    const p = partie();
+    const connus = Object.keys(p.relations).map(id => p.effectif.find(m => m.id === id)!);
+    expect(connus).toHaveLength(2);
+    expect(connus.map(m => m.genre).sort()).toEqual(["femme", "homme"]);
+    for (const m of connus) {
+      expect(m.creneaux).toContain("mardi");
+      expect(p.relations[m.id].affinite).toBeGreaterThanOrEqual(40);
+      expect(p.messages!.some(x => x.fil === m.id && x.canal === "whatsapp")).toBe(true);
+    }
   });
 });
 
