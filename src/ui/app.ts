@@ -8,7 +8,7 @@
  */
 import { ATTRIBUTS, INFOS_ATTRIBUTS, attributsUniformes, type FamilleAttribut } from "../moteur/attributs.ts";
 import {
-  DEBUT_SAISON, FIN_SAISON, GRENOBLE, VILLES, clotureInscriptions, dateDuTableau, libelleTournoi, ouvertureInscriptions, plageSeries, plusJours,
+  GRENOBLE, VILLES, debutSaison, finSaison, libelleSaison, clotureInscriptions, dateDuTableau, libelleTournoi, ouvertureInscriptions, plageSeries, plusJours,
   remplissage,
   type Tournoi,
 } from "../moteur/calendrier.ts";
@@ -18,7 +18,7 @@ import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
 import { DISCIPLINES, SEUILS_COTE, classementDeCote, probaVictoire, type Discipline } from "../moteur/niveau.ts";
 import {
   avancerJour, avancerJusquAuTournoi, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
-  lectureForme, lireFil, modifiable, etatSelection, avancerJusquAuLundi, rencontreAVenir, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
+  lectureForme, lireFil, modifiable, etatSelection, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, rencontreAVenir, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   AU_CHOIX, partenairesPossibles, projeterForme, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
 import { CATALOGUE, chargeDe, typeSeance, type FamilleSeance, type SeanceProgrammee } from "../moteur/seances.ts";
@@ -81,6 +81,9 @@ const NOMS_FAMILLES_SEANCES: Record<FamilleSeance, string> = {
 const NOMS_FAMILLES_ATTRIBUTS: Record<FamilleAttribut, string> = { technique: "Technique", frappes: "Frappes", physique: "Physique", mental: "Mental" };
 const JOURS_SEMAINE_TYPE = [1, 2, 3, 4, 5, 6, 0];
 const signe = (n: number) => `${n >= 0 ? "+" : ""}${n}`;
+/** bornes de la saison en cours de la partie */
+const debutDe = (p: Partie) => debutSaison(p.saison ?? 0);
+const finDe = (p: Partie) => finSaison(p.saison ?? 0);
 
 /** nom court d'une séance pour les calendriers */
 function nomCourt(sp: SeanceProgrammee): string {
@@ -163,7 +166,8 @@ function ficheJoueur(p: Partie): string {
 /** classement actuel : une carte par discipline */
 function blocClassement(p: Partie): string {
   const seuils = SEUILS_COTE[p.joueur.genre === "homme" ? "H" : "F"];
-  const debut = p.historiqueCotes[0]?.cotes ?? p.cotes;
+  // écart depuis le début de la saison en cours
+  const debut = p.historiqueCotes.find(x => x.date >= debutDe(p))?.cotes ?? p.cotes;
   return `<section class="carte classements">
     <h2>Classement actuel</h2>
     <div class="trois">
@@ -192,11 +196,12 @@ const ongletsDiscipline = (action: string, actuelle: Discipline) =>
 /** journal de suivi : courbe de la cote sur la saison, avec les seuils de classement */
 function blocSuivi(p: Partie): string {
   const d = disciplineSuivi;
-  const points = p.historiqueCotes.map(x => ({ date: x.date, cote: x.cotes[d] }));
+  const points = p.historiqueCotes.filter(x => x.date >= debutDe(p) && x.date <= finDe(p)).map(x => ({ date: x.date, cote: x.cotes[d] }));
+  if (!points.length) points.push({ date: p.date, cote: p.cotes[d] });
   const seuils = SEUILS_COTE[p.joueur.genre === "homme" ? "H" : "F"][d];
   const L = 960, H = 260, g = 40, dr = 72, h = 14, b = 26;
-  const jours = (x: string) => (jourDe(x).getTime() - jourDe(DEBUT_SAISON).getTime()) / 86400000;
-  const total = jours(FIN_SAISON);
+  const jours = (x: string) => (jourDe(x).getTime() - jourDe(debutDe(p)).getTime()) / 86400000;
+  const total = jours(finDe(p));
   const cotes = points.map(x => x.cote);
   // l'axe montre la plage parcourue et le seuil du classement suivant, pour voir l'objectif
   const suivant = CLASSEMENTS[CLASSEMENTS.indexOf(p.classements[d]) + 1] as Exclude<Classement, "NC"> | undefined;
@@ -208,10 +213,10 @@ function blocSuivi(p: Partie): string {
     .filter(([, v]) => v >= bas && v <= haut)
     .map(([c, v]) => `<g class="seuil"><line x1="${g}" x2="${L - dr}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"></line><text x="${L - dr + 6}" y="${(Y(v) + 3.5).toFixed(1)}">${c} · ${v}</text></g>`).join("");
   const moisReperes: string[] = [];
-  for (let m = 8; m < 18; m++) {
-    const a = 2026 + Math.floor(m / 12), mm = (m % 12) + 1;
+  for (let m = 7; m < 18; m++) {
+    const a = 2026 + (p.saison ?? 0) + Math.floor(m / 12), mm = (m % 12) + 1;
     const date = `${a}-${String(mm).padStart(2, "0")}-01`;
-    if (date < DEBUT_SAISON || date > FIN_SAISON) continue;
+    if (date < debutDe(p) || date > finDe(p)) continue;
     moisReperes.push(`<text class="mois" x="${X(date).toFixed(1)}" y="${H - 8}">${MOIS_COURTS[mm - 1]}</text>`);
   }
   const chemin = points.map((x, i) => `${i ? "L" : "M"}${X(x.date).toFixed(1)},${Y(x.cote).toFixed(1)}`).join(" ");
@@ -242,9 +247,9 @@ function blocSuivi(p: Partie): string {
 /** résultats de la saison, par discipline, avec le détail des matchs */
 function blocResultatsSaison(p: Partie): string {
   const d = disciplineResultats;
-  const rs = p.resultats.filter(r => r.discipline === d).slice().reverse();
+  const rs = p.resultats.filter(r => r.discipline === d && r.date >= debutDe(p)).slice().reverse();
   return `<section class="carte resultats-saison">
-    <div class="titre-bloc"><h2>Résultats 2026-2027</h2>${ongletsDiscipline("resultats", d)}</div>
+    <div class="titre-bloc"><h2>Résultats ${libelleSaison(p.saison ?? 0)}</h2>${ongletsDiscipline("resultats", d)}</div>
     ${rs.length ? `<div class="entete-resultats"><span>Date</span><span>Événement</span><span>Tableau</span><span class="num">Points</span></div>
     ${rs.map(r => `<details class="ligne-resultat">
       <summary><span>${dateCourte(r.date)}</span><span>${esc(r.tournoi)}</span><span>${esc(r.tableau)} <span class="discret">· ${stadeLisible(r.stade)}</span></span><span class="num ${r.points >= 0 ? "plus" : "moins"}">${signe(r.points)}</span></summary>
@@ -275,9 +280,9 @@ function blocSucces(p: Partie): string {
 /** ratio victoires / défaites par discipline */
 function blocRatio(p: Partie): string {
   return `<section class="carte ratio">
-    <h2>Ratio victoires / défaites</h2>
+    <h2>Ratio victoires / défaites · ${libelleSaison(p.saison ?? 0)}</h2>
     ${DISCIPLINES.map(d => {
-      const rs = p.resultats.filter(r => r.discipline === d);
+      const rs = p.resultats.filter(r => r.discipline === d && r.date >= debutDe(p));
       const v = rs.reduce((s, r) => s + r.victoires, 0), dft = rs.reduce((s, r) => s + r.defaites, 0), n = v + dft;
       return `<div class="ligne-ratio">
         <span>${NOMS_DISCIPLINES[d]}</span>
@@ -363,7 +368,7 @@ function navigationMois(p: Partie): string {
   const [a, mm] = m.split("-").map(Number);
   const precedent = mm === 1 ? `${a - 1}-12` : `${a}-${String(mm - 1).padStart(2, "0")}`;
   const suivant = mm === 12 ? `${a + 1}-01` : `${a}-${String(mm + 1).padStart(2, "0")}`;
-  const ok = (x: string) => x >= DEBUT_SAISON.slice(0, 7) && x <= FIN_SAISON.slice(0, 7);
+  const ok = (x: string) => x >= debutDe(p).slice(0, 7) && x <= finDe(p).slice(0, 7);
   return `<div class="nav-mois">
     <button data-action="mois" data-mois="${precedent}" ${ok(precedent) ? "" : "disabled"} aria-label="Mois précédent">‹</button>
     <b>${MOIS[mm - 1]} ${a}</b>
@@ -380,7 +385,7 @@ function calendrierMois(p: Partie, cliquable: boolean): string {
   const cases: string[] = [];
   for (let d = debut; d.slice(0, 7) <= m || jourDe(d).getUTCDay() !== 1; d = plusJours(d, 1)) {
     const dansMois = d.slice(0, 7) === m;
-    const dansSaison = d >= DEBUT_SAISON && d <= FIN_SAISON;
+    const dansSaison = d >= debutDe(p) && d <= finDe(p);
     if (!dansMois || !dansSaison) { cases.push(`<div class="case vide"></div>`); continue; }
     const plan = planDuJour(p, d);
     const actif = cliquable && !plan.passe;
@@ -553,7 +558,7 @@ function barresCharge(p: Partie, passe: PointForme[], futur: PointForme[]): stri
 }
 
 function blocFormeEtCharge(p: Partie): string {
-  const debut = (() => { const d = plusJours(p.date, -42); return d < DEBUT_SAISON ? DEBUT_SAISON : d; })();
+  const debut = (() => { const d = plusJours(p.date, -42); return d < debutDe(p) ? debutDe(p) : d; })();
   const passe = (p.historiqueForme ?? []).filter(x => x.date >= debut && x.date < p.date);
   const futur = projeterForme(p, 56);
   // ce que la projection annonce pour les tournois inscrits
@@ -781,7 +786,7 @@ const interrupteur = (action: string, actif: boolean, libelle: string, valeur = 
 function barreFiltres(p: Partie): string {
   const niveaux = niveauxActifs(p);
   const moisSaison: string[] = [];
-  for (let m = DEBUT_SAISON.slice(0, 7); m <= FIN_SAISON.slice(0, 7);) {
+  for (let m = debutDe(p).slice(0, 7); m <= finDe(p).slice(0, 7);) {
     moisSaison.push(m);
     const [a, mm] = m.split("-").map(Number);
     m = mm === 12 ? `${a + 1}-01` : `${a}-${String(mm + 1).padStart(2, "0")}`;
@@ -1083,7 +1088,7 @@ function detailRencontre(poule: PouleIC, r: PouleIC["rencontres"][number]): stri
 function ongletClub(p: Partie): string {
   const noms = { joueurs: "Joueurs du club", relations: "Relations", interclubs: "Interclubs" };
   return `<div class="sous-onglets">${(["joueurs", "relations", "interclubs"] as const).map(o => `<button class="${o === sousOngletClub ? "actif" : ""}" data-action="sous-onglet-club" data-valeur="${o}">${noms[o]}</button>`).join("")}</div>
-  ${sousOngletClub === "joueurs" ? ongletJoueursClub(p) : sousOngletClub === "relations" ? ongletRelationsClub(p) : blocSelection(p) + ongletInterclubsClub(p)}`;
+  ${sousOngletClub === "joueurs" ? ongletJoueursClub(p) : sousOngletClub === "relations" ? ongletRelationsClub(p) : blocSelection(p) + ongletInterclubsClub(p) + blocPalmares(p)}`;
 }
 
 /** une voie de sélection : remplie ou non, avec son détail */
@@ -1416,7 +1421,7 @@ function ecranPartie(p: Partie): string {
     </div></details>
   </header>
   ${message ? `<div class="message">${esc(message)}</div>` : ""}
-  ${fin ? `<div class="bandeau-fin">Fin de saison : classé <b>${p.classements.simple}/${p.classements.double}/${p.classements.mixte}</b> après ${p.resultats.length} tableaux joués.</div>` : ""}
+  ${fin ? bandeauFinDeSaison(p) : ""}
   <main class="contenu">${contenu}</main>
   ${panneauTelephone(telephone, p.messages ?? [], p.date, actionsTelephone(p))}
   ${telephone.ouvert ? "" : notifications(nouveauxMessages)}
@@ -1447,6 +1452,29 @@ function blocEntraineur(p: Partie): string {
       La confiance s'érode chaque semaine : viens régulièrement, et réponds-lui franchement (après une séance ratée, un retour constructif vaut mieux qu'un « top »).</p>
     <button data-action="tel-plan" ${actions.plan.possible ? "" : "disabled"} title="${esc(actions.plan.possible ? "Lui demander un plan pour les quatre prochaines semaines" : actions.plan.raison)}">📋 Demander un plan d'entraînement</button>
   </section>`;
+}
+
+/** fin de saison : classement, tableaux joués, montées et descentes des équipes, puis la saison suivante */
+function bandeauFinDeSaison(p: Partie): string {
+  const tableaux = p.resultats.filter(r => r.date >= debutDe(p)).length;
+  return `<div class="bandeau-fin">
+    <div>Fin de la saison ${libelleSaison(p.saison ?? 0)} : classé <b>${p.classements.simple}/${p.classements.double}/${p.classements.mixte}</b> après ${tableaux} tableau${tableaux > 1 ? "x" : ""} joué${tableaux > 1 ? "s" : ""}${p.equipe ? `, en équipe ${p.equipe}` : ""}.</div>
+    <ul class="bilan-equipes">${bilanDeSaison(p).map(b => `<li class="${b.evolution === "montée" ? "plus" : b.evolution === "descente" ? "moins" : ""}">Équipe ${b.equipe} : ${b.rang}e sur ${b.nombre} en ${esc(b.division)}${b.evolution === "maintien" ? ", maintien" : ` → ${b.evolution} en ${esc(b.nouvelle)}`}</li>`).join("")}</ul>
+    <button class="principal" data-action="saison-suivante">Commencer la saison ${libelleSaison((p.saison ?? 0) + 1)} →</button>
+  </div>`;
+}
+
+/** palmarès des équipes du club, saison après saison */
+function blocPalmares(p: Partie): string {
+  const palmares = p.palmares ?? [];
+  if (!palmares.length) return "";
+  const saisons = [...new Set(palmares.map(x => x.saison))].sort((a, b) => b - a);
+  return `<section class="carte"><h2>Palmarès des équipes</h2>
+    <table class="table-tournois"><tr><th>Saison</th>${[1, 2, 3, 4, 5, 6].map(n => `<th>Équipe ${n}</th>`).join("")}</tr>
+    ${saisons.map(s => `<tr><td>${libelleSaison(s)}</td>${[1, 2, 3, 4, 5, 6].map(n => {
+      const b = palmares.find(x => x.saison === s && x.equipe === n);
+      return `<td>${b ? `${esc(b.division)} · ${b.rang}e${b.evolution === "montée" ? " ↑" : b.evolution === "descente" ? " ↓" : ""}` : "–"}</td>`;
+    }).join("")}</tr>`).join("")}</table></section>`;
 }
 
 function rendre() {
@@ -1559,6 +1587,7 @@ function surClic(ev: Event) {
       return avancer(p, terminerJournee, false);
     }
     case "fermer-bilan": bilan = null; return rendre();
+    case "saison-suivante": mois = null; jourChoisi = null; onglet = "accueil"; return agir(() => saisonSuivante(p));
     case "telephone": Object.assign(telephone, { ouvert: !telephone.ouvert, app: null, fil: null }); nouveauxMessages = []; return rendre();
     case "tel-app": Object.assign(telephone, { app: el.dataset.canal as Canal, fil: null }); return rendre();
     case "tel-retour": Object.assign(telephone, { app: null, fil: null }); return rendre();

@@ -122,3 +122,39 @@ export function composerEquipes(effectif: MembreClub[]): MembreClub[] {
   }
   return effectif.map(m => ({ ...m, equipe: equipes.get(m.id) ?? null }));
 }
+
+/**
+ * une saison passe : les jeunes progressent nettement, les adultes bougent
+ * un peu ; la cote officielle rattrape à moitié le niveau réel
+ */
+export function evoluerEffectif(h: Hasard, effectif: readonly MembreClub[]): MembreClub[] {
+  return effectif.map(m => {
+    const niveau = {} as Cotes, cotes = {} as Cotes;
+    for (const d of DISCIPLINES) {
+      niveau[d] = Math.max(400, Math.round(m.niveau[d] + (m.jeune ? entier(h, 60, 220) : gaussienne(h, 0, 50))));
+      cotes[d] = Math.max(400, Math.round(m.cotes[d] + (niveau[d] - m.cotes[d]) / 2));
+    }
+    return { ...m, niveau, cotes };
+  });
+}
+
+/**
+ * à l'intersaison, les équipes restent les mêmes à un échange près : pour
+ * chaque genre, le meilleur d'une équipe prend la place du moins bon de
+ * l'équipe du dessus s'il le dépasse
+ */
+export function ajusterEquipes(effectif: readonly MembreClub[]): MembreClub[] {
+  const equipes = new Map(effectif.map(m => [m.id, m.equipe]));
+  for (let n = 1; n < NOMBRE_EQUIPES; n++) {
+    for (const genre of ["homme", "femme"] as Genre[]) {
+      const de = (e: number) => effectif.filter(m => m.genre === genre && equipes.get(m.id) === e);
+      const moinsBon = de(n).sort((a, b) => valeurIC(a) - valeurIC(b))[0];
+      const meilleur = de(n + 1).sort((a, b) => valeurIC(b) - valeurIC(a))[0];
+      if (moinsBon && meilleur && valeurIC(meilleur) > valeurIC(moinsBon)) {
+        equipes.set(meilleur.id, n);
+        equipes.set(moinsBon.id, n + 1);
+      }
+    }
+  }
+  return effectif.map(m => ({ ...m, equipe: equipes.get(m.id) ?? null }));
+}

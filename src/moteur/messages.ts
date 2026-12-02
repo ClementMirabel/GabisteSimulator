@@ -387,3 +387,25 @@ export function messageComposition(capitaine: MembreClub, equipe: number, divisi
       : `Compo de demain contre ${adversaire} : tu es remplaçant·e cette fois, mais viens encourager l'équipe 📣`,
   }, cle);
 }
+
+/** le président fait le bilan de la saison passée et lance la nouvelle */
+export function messageNouvelleSaison(
+  nomJoueur: string, saison: string, bilan: { equipe: number; division: string; rang: number; nombre: number; evolution: string; nouvelle: string }[],
+  equipeJoueur: number | null, date: string,
+): Message {
+  const lignes = bilan.map(b => `• Équipe ${b.equipe} : ${b.rang}e sur ${b.nombre} en ${b.division}${b.evolution === "montée" ? ` → montée en ${b.nouvelle} 🎉` : b.evolution === "descente" ? ` → descente en ${b.nouvelle}` : `, maintien`}`);
+  return message({
+    date, canal: "mail", fil: "president", titreFil: PRESIDENT, de: PRESIDENT, heure: "09:05",
+    objet: `C'est reparti pour la saison ${saison} !`,
+    texte: `Bonjour ${prenomDe(nomJoueur)},
+
+J'espère que tu as passé un bel été. Petit retour sur les interclubs de la saison dernière :
+
+${lignes.join("\n")}
+
+${equipeJoueur ? `Tu repars avec l'équipe ${equipeJoueur}, on compte sur toi !` : "Les capitaines ont l'œil sur toi pour les équipes de cette saison."} Les créneaux reprennent dès cette semaine.
+
+Bonne saison à toutes et à tous,
+Le président du GAB`,
+  }, `nouvelle-saison|${saison}`);
+}

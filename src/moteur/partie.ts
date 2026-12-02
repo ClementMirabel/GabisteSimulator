@@ -20,7 +20,7 @@
  */
 import type { Attributs } from "./attributs.ts";
 import {
-  DEBUT_SAISON, FIN_SAISON, clotureInscriptions, dateDuTableau, enTreve, genererCalendrier, jourSemaine, libelleTournoi, ouvertureInscriptions,
+  DEBUT_SAISON, clotureInscriptions, dateDuTableau, debutSaison, enTreve, finSaison, genererCalendrier, jourSemaine, libelleSaison, libelleTournoi, ouvertureInscriptions,
   peutSInscrire, plusJours, type Tournoi,
 } from "./calendrier.ts";
 import { rangClassement, type Classement } from "./classements.ts";
@@ -36,7 +36,7 @@ import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
   messageConnaissance, messageInvitationVerre, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
-  filEquipe, messageComposition, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
+  filEquipe, messageComposition, messageNouvelleSaison, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
 } from "./messages.ts";
 import {
   SELECTION_INITIALE, SEMAINES_TRIMESTRE, auDessusDesTitulaires, entraineurSoutient, equipeAuDessus, niveauProche, partenaireSoutien, titulairesVises,
@@ -50,7 +50,7 @@ import {
   GAIN_SORTIE, GAIN_VERRE, GROUPES, VIE_INITIALE, invitationVerre, membresDuGroupe, participantsSortie, sortieProposee, venusAuVerre,
   type VieSociale,
 } from "./social.ts";
-import { classementsMembre, effectifReel, valeurIC, type MembreClub } from "./effectif.ts";
+import { ajusterEquipes, classementsMembre, effectifReel, evoluerEffectif, valeurIC, type MembreClub } from "./effectif.ts";
 import {
   CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, affecterCreneaux, estomper, journeeEnPaire, presentsAuCreneau, renforcer, rencontresDeSeance, synergie,
   type Relations,
@@ -58,7 +58,8 @@ import {
 import { effetDuMatch, succesDebloques, versMatchDuJoueur, type MatchDuJoueur } from "./succes.ts";
 import { ATTRIBUTS, INFOS_ATTRIBUTS, type Attribut } from "./attributs.ts";
 import {
-  CODES_IC, ID_JOUEUR, composer, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type CodeMatchIC, type Interclubs, type PouleIC, type RencontreIC,
+  CODES_IC, ID_JOUEUR, bilanInterclubs, composer, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type BilanEquipeIC, type CodeMatchIC, type Interclubs,
+  type PouleIC, type RencontreIC,
 } from "./interclubs.ts";
 import { composerTableau, genererInscrit, simulerTableau, type Inscrit, type JoueurInscrit, type MatchJoue, type ResultatTournoi } from "./tournoi.ts";
 
@@ -192,6 +193,10 @@ export interface Evenement {
 
 export interface Partie {
   version: 8;
+  /** saison en cours : 0 pour 2026-2027, puis une de plus chaque année */
+  saison?: number;
+  /** bilans d'interclubs des saisons passées */
+  palmares?: (BilanEquipeIC & { saison: number })[];
   /** graine de la partie : thèmes et qualité des séances du club */
   graine: number;
   joueur: { nom: string; genre: Genre };
@@ -859,7 +864,7 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
   if (jourSemaine(date) === 3) partie = examinerSelection(miseAJourClassement(partie, date), date);
   partie = annoncerComposition(partie, date);
   const lendemain = plusJours(date, 1);
-  if (lendemain > FIN_SAISON) {
+  if (lendemain > finSaison(partie.saison ?? 0)) {
     partie = miseAJourClassement(partie, date);
     return {
       ...partie, date: lendemain, terminee: true,
@@ -921,7 +926,7 @@ export function semaineAVenir(p: Partie): { date: string; seances: SeanceProgram
   do {
     jours.push({ date: d, seances: seancesDuJour(p, d) });
     d = plusJours(d, 1);
-  } while (jourSemaine(d) !== 1 && d <= FIN_SAISON);
+  } while (jourSemaine(d) !== 1 && d <= finSaison(p.saison ?? 0));
   return jours;
 }
 
@@ -967,7 +972,7 @@ export const CHARGE_JOURNEE_TOURNOI = Math.round(3.5 * 28 * 8);
 export function projeterForme(p: Partie, jours = 56): PointForme[] {
   const points: PointForme[] = [];
   let forme = p.etat.forme;
-  for (let i = 0, d = p.date; i < jours && d <= FIN_SAISON; i++, d = plusJours(d, 1)) {
+  for (let i = 0, d = p.date; i < jours && d <= finSaison(p.saison ?? 0); i++, d = plusJours(d, 1)) {
     const plan = planDuJour(p, d);
     const charge = plan.tableau ? CHARGE_JOURNEE_TOURNOI : plan.seances.reduce((s, sp) => s + chargeSeance(chargeDe(sp)), 0);
     const l = lireForme(forme);
@@ -1437,4 +1442,68 @@ function connaissancesDeDepart(effectif: MembreClub[], cotes: Cotes, genre: Genr
     .filter(m => !m.jeune && m.genre === g && m.creneaux?.includes("mardi"))
     .sort((a, b) => Math.abs(a.cotes[d] - cotes[d]) - Math.abs(b.cotes[d] - cotes[d]))[0];
   return [proche("double", genre), proche("mixte", genre === "homme" ? "femme" : "homme")].filter((m): m is MembreClub => !!m);
+}
+
+// ---------------------------------------------------------------- saisons suivantes
+
+/** le bilan d'interclubs de la saison qui s'achève (montées, descentes) */
+export const bilanDeSaison = (p: Partie) => bilanInterclubs(p.interclubs);
+
+/** un été tranquille : un peu de jeu, une condition modeste à la reprise */
+function etePasse() {
+  let forme = ETAT_FORME_REPOS;
+  for (let j = 0; j < 42; j++) forme = avancerJourForme(forme, j % 7 === 2 ? 450 : 0);
+  return forme;
+}
+
+/**
+ * passe à la saison suivante : montées et descentes en interclubs, membres
+ * qui évoluent (les jeunes progressent), équipes conservées à un échange
+ * près entre équipes voisines, nouveau calendrier, été de repos ; le joueur garde son équipe, ses
+ * attributs, ses classements et ses relations (un peu estompées)
+ */
+export function saisonSuivante(p: Partie): Partie {
+  if (!p.terminee) throw new Error("La saison n'est pas terminée.");
+  const saison = (p.saison ?? 0) + 1;
+  const h = creerHasard(p.hasard);
+  const debut = debutSaison(saison);
+  const bilan = bilanInterclubs(p.interclubs);
+  const niveaux = Object.fromEntries(bilan.map(b => [b.equipe, b.nouvelle]));
+  // les équipes restent les mêmes, à un échange près entre équipes voisines
+  const effectif = affecterCreneaux(ajusterEquipes(evoluerEffectif(h, p.effectif)), p.graine + saison);
+  const interclubs = genererInterclubs(h, niveaux, saison);
+  const calendrier = genererCalendrier(h, [], saison);
+  // l'été estompe un peu les relations et la confiance de l'entraîneur
+  let relations = p.relations ?? {};
+  for (let i = 0; i < 8; i++) relations = estomper(relations);
+  const entraineur = p.entraineur ? { ...p.entraineur, confiance: Math.max(0, p.entraineur.confiance - 8), absencesDeSuite: 0 } : SUIVI_INITIAL;
+  const journal: Evenement[] = [
+    ...bilan.filter(b => b.evolution !== "maintien").map(b => ({
+      date: finSaison(saison - 1), type: "interclubs" as const,
+      texte: `Équipe ${b.equipe} : ${b.rang}e en ${b.division}, ${b.evolution === "montée" ? "monte" : "descend"} en ${b.nouvelle}.`,
+    })),
+    { date: debut, type: "saison", texte: `Début de la saison ${libelleSaison(saison)}, classé ${formatClassements(p.classements)}${p.equipe ? `, en équipe ${p.equipe}` : ""}.` },
+  ];
+  const atteints = [...p.objectifsAtteints];
+  if (p.equipe === 1 && niveaux[1] === "Top 12" && !atteints.includes("top-12")) {
+    atteints.push("top-12");
+    journal.push({ date: debut, type: "objectif", texte: "Objectif atteint : Faire monter l'équipe 1 en Top 12." });
+  }
+  return {
+    ...p,
+    saison, date: debut, terminee: false, hasard: h.etat(),
+    calendrier, interclubs, effectif, relations, entraineur,
+    etat: { ...p.etat, forme: etePasse() },
+    attributsDebutSaison: { ...p.etat.attributs },
+    matchsSaison: zeros(), inscriptions: [], journee: null, journeeIC: null,
+    programme: { ...p.programme, exceptions: {} },
+    social: p.social ? { ...p.social, sorties: [] } : p.social,
+    palmares: [...(p.palmares ?? []), ...bilan.map(b => ({ ...b, saison: saison - 1 }))],
+    objectifsAtteints: atteints,
+    journal: [...p.journal, ...journal],
+    // le téléphone garde les derniers messages, plus le mail de rentrée du président
+    // les messages de la saison passée sont considérés comme lus pendant l'été
+    messages: [...(p.messages ?? []).slice(-150).map(m => ({ ...m, lu: true })), messageNouvelleSaison(p.joueur.nom, libelleSaison(saison), bilan, p.equipe, debut)],
+    historiqueCotes: [...(p.historiqueCotes ?? []), { date: debut, cotes: p.cotes }],
+  };
 }

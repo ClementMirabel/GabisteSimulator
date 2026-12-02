@@ -579,3 +579,8 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .evenements li.majeur::marker { content: "★ "; color: var(--accent); }
 .messages-bilan { display: grid; gap: 0.5rem; margin: 0.8rem 0; }
 .messages-bilan .notification { box-shadow: none; border: 1px solid var(--bordure); animation: none; }
+.bandeau-fin { display: grid; gap: 0.5rem; }
+.bilan-equipes { margin: 0; padding-left: 1.2rem; }
+.bilan-equipes li.plus { color: var(--ok); font-weight: 600; }
+.bilan-equipes li.moins { color: var(--ko); }
+.bandeau-fin button { justify-self: start; }

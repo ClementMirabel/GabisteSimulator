@@ -109,14 +109,30 @@ export const plusJours = (iso: string, n: number) => {
 };
 /** 0 = dimanche … 6 = samedi */
 export const jourSemaine = (iso: string) => new Date(iso + "T00:00:00Z").getUTCDay();
-export const enTreve = (d: string) => d >= TREVE.debut && d <= TREVE.fin;
+
+/**
+ * saisons suivantes : les dates de la saison 2026-2027 décalées de 364 jours
+ * par saison (52 semaines), pour que les samedis restent des samedis
+ */
+export const DECALAGE_SAISON = 364;
+export const dateDeSaison = (iso: string, saison: number) => plusJours(iso, DECALAGE_SAISON * saison);
+export const debutSaison = (saison = 0) => dateDeSaison(DEBUT_SAISON, saison);
+export const finSaison = (saison = 0) => dateDeSaison(FIN_SAISON, saison);
+/** saison à laquelle appartient une date (l'été compte avec la saison qui s'achève) */
+export const saisonDe = (iso: string) =>
+  Math.max(0, Math.floor((new Date(iso + "T00:00:00Z").getTime() - new Date(DEBUT_SAISON + "T00:00:00Z").getTime()) / 86400000 / DECALAGE_SAISON));
+export const libelleSaison = (saison = 0) => `${2026 + saison}-${2027 + saison}`;
+export const enTreve = (d: string) => {
+  const s = saisonDe(d);
+  return d >= dateDeSaison(TREVE.debut, s) && d <= dateDeSaison(TREVE.fin, s);
+};
 
 /** les samedis de la saison, hors trêve */
-export function samedisDeLaSaison(): string[] {
+export function samedisDeLaSaison(saison = 0): string[] {
   const res: string[] = [];
-  let d = DEBUT_SAISON;
+  let d = debutSaison(saison);
   while (jourSemaine(d) !== 6) d = plusJours(d, 1);
-  for (; d <= FIN_SAISON; d = plusJours(d, 7)) if (!enTreve(d) && !enTreve(plusJours(d, 1))) res.push(d);
+  for (; d <= finSaison(saison); d = plusJours(d, 7)) if (!enTreve(d) && !enTreve(plusJours(d, 1))) res.push(d);
   return res;
 }
 
@@ -207,9 +223,9 @@ function genererTournoi(h: Hasard, date: string, n: number, reel?: TournoiReel):
  * 1 à 3 tournois par week-end hors trêve, aucun certains week-ends ; les
  * tournois réels connus (données du club) s'ajoutent à leur week-end
  */
-export function genererCalendrier(h: Hasard, reels: readonly TournoiReel[] = []): Tournoi[] {
+export function genererCalendrier(h: Hasard, reels: readonly TournoiReel[] = [], saison = 0): Tournoi[] {
   const tournois: Tournoi[] = [];
-  for (const samedi of samedisDeLaSaison()) {
+  for (const samedi of samedisDeLaSaison(saison)) {
     const nb = choisir(h, [0, 1, 1, 2, 2, 3]);
     for (let i = 0; i < nb; i++) tournois.push(genererTournoi(h, samedi, i));
     reels.filter(r => r.date === samedi).forEach((r, i) => tournois.push(genererTournoi(h, samedi, nb + i, r)));

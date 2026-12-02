@@ -10,6 +10,7 @@ import type { Genre } from "./club.ts";
 import { pointsMatchDouble, pointsMatchSimple, type Cotes } from "./cote.ts";
 import type { MembreClub } from "./effectif.ts";
 import { choisir, entier, gaussienne, type Hasard } from "./hasard.ts";
+import { plusJours } from "./calendrier.ts";
 import { DISCIPLINES, probaVictoire, type Discipline } from "./niveau.ts";
 import { coteDansSerie, nomAleatoire, sigleClub, tirerMatch, type SetJoue } from "./tournoi.ts";
 
@@ -111,6 +112,66 @@ export const DIVISIONS: readonly Division[] = [
   { equipe: 6, division: "PR", libelle: "Interclubs Comité 38 · Pré-Régionale PR2 · poule B", nombre: 4, dates: ["2026-10-04", "2026-11-08", "2026-12-20"], series: ["D7", "D8", "D8", "D9"], villes: VILLES_REGION.slice(0, 11) },
 ];
 
+/** l'échelle des divisions, de la plus haute à la plus basse */
+export const ECHELLE = ["Top 12", "N1", "N2", "N3", "PN", "R1", "R2", "R3", "PR", "D1"] as const;
+export type NiveauIC = (typeof ECHELLE)[number];
+export const rangDivision = (d: string) => ECHELLE.indexOf(d as NiveauIC);
+
+const SAMEDIS_NATIONAUX = SAMEDIS_N2;
+const DATES_R3 = ["2026-10-04", "2026-11-08", "2026-12-20", "2027-01-31", "2027-04-04"];
+const DATES_COMITE = ["2026-10-04", "2026-11-08", "2026-12-20"];
+
+/** format de chaque division (saison 2026-2027 ; décalé pour les saisons suivantes) */
+const FORMATS: Record<NiveauIC, Omit<Division, "equipe" | "division">> = {
+  "Top 12": { libelle: "Interclubs nationaux Top 12", nombre: 6, dates: SAMEDIS_NATIONAUX, series: ["N1", "N1", "N1", "N2"], villes: VILLES_NATIONALES },
+  N1: { libelle: "Interclubs nationaux N1", nombre: 6, dates: SAMEDIS_NATIONAUX, series: ["N1", "N2", "N2", "N3"], villes: VILLES_NATIONALES },
+  N2: { libelle: "Interclubs nationaux N2", nombre: 6, dates: SAMEDIS_NATIONAUX, series: ["N2", "N3", "N3", "R4"], villes: VILLES_NATIONALES },
+  N3: { libelle: "Interclubs nationaux N3", nombre: 6, dates: SAMEDIS_NATIONAUX, series: ["N3", "N3", "R4", "R4"], villes: VILLES_NATIONALES },
+  PN: { libelle: "Interclubs régionaux AURA · Pré-Nationale", nombre: 8, dates: DIMANCHES_REGION, series: ["N3", "R4", "R4", "R5"], villes: VILLES_REGION },
+  R1: { libelle: "Interclubs régionaux AURA · Régionale 1", nombre: 8, dates: DIMANCHES_REGION, series: ["R4", "R5", "R5", "R6"], villes: VILLES_REGION },
+  R2: { libelle: "Interclubs régionaux AURA · Régionale 2", nombre: 8, dates: DIMANCHES_REGION, series: ["R5", "R6", "R6", "D7"], villes: VILLES_REGION },
+  R3: { libelle: "Interclubs régionaux AURA · Régionale 3", nombre: 6, dates: DATES_R3, series: ["R6", "D7", "D7", "D8"], villes: VILLES_REGION },
+  PR: { libelle: "Interclubs Comité 38 · Pré-Régionale", nombre: 4, dates: DATES_COMITE, series: ["D7", "D8", "D8", "D9"], villes: VILLES_REGION.slice(0, 11) },
+  D1: { libelle: "Interclubs Comité 38 · Départementale 1", nombre: 4, dates: DATES_COMITE, series: ["D8", "D9", "D9", "P10"], villes: VILLES_REGION.slice(0, 11) },
+};
+
+/** la division d'une équipe du club pour une saison : format de l'échelle, dates décalées */
+export function divisionPour(equipe: number, niveau: NiveauIC, saison: number): Division {
+  const f = FORMATS[niveau];
+  return { ...f, equipe, division: niveau, libelle: f.libelle, dates: f.dates.map(d => plusJours(d, 364 * saison)) };
+}
+
+export interface BilanEquipeIC {
+  equipe: number;
+  division: string;
+  rang: number;
+  nombre: number;
+  evolution: "montée" | "descente" | "maintien";
+  nouvelle: NiveauIC;
+}
+
+/**
+ * fin de saison : le premier de chaque poule monte, le dernier descend ; une
+ * équipe ne peut pas jouer au-dessus de celle qui la précède dans le club
+ */
+export function bilanInterclubs(ic: Interclubs): BilanEquipeIC[] {
+  const bilan = ic.poules.map(poule => {
+    const cl = classementPoule(poule);
+    const rang = cl.findIndex(l => l.equipe.gab != null) + 1;
+    const r = Math.max(0, rangDivision(poule.division));
+    const monte = rang === 1 && r > 0, descend = rang === cl.length && r < ECHELLE.length - 1;
+    return {
+      equipe: poule.equipeGab, division: poule.division, rang, nombre: cl.length,
+      evolution: (monte ? "montée" : descend ? "descente" : "maintien") as BilanEquipeIC["evolution"],
+      nouvelle: ECHELLE[monte ? r - 1 : descend ? r + 1 : r],
+    };
+  }).sort((a, b) => a.equipe - b.equipe);
+  for (let i = 1; i < bilan.length; i++) {
+    if (rangDivision(bilan[i].nouvelle) < rangDivision(bilan[i - 1].nouvelle)) bilan[i] = { ...bilan[i], nouvelle: bilan[i - 1].nouvelle, evolution: bilan[i].evolution === "montée" ? "maintien" : bilan[i].evolution };
+  }
+  return bilan;
+}
+
 function equipeAdverse(h: Hasard, div: Division, ville: string, n: number): EquipeIC {
   // le niveau d'une équipe varie d'une série autour de celui de la division
   const decalage = entier(h, -1, 1);
@@ -155,9 +216,10 @@ function calendrierPoule(div: Division, equipes: EquipeIC[]): RencontreIC[] {
   })));
 }
 
-export function genererInterclubs(h: Hasard): Interclubs {
+export function genererInterclubs(h: Hasard, niveaux?: Record<number, NiveauIC>, saison = 0): Interclubs {
+  const divisions = niveaux ? DIVISIONS.map(d => divisionPour(d.equipe, niveaux[d.equipe] ?? (d.division as NiveauIC), saison)) : DIVISIONS;
   return {
-    poules: DIVISIONS.map(div => {
+    poules: divisions.map(div => {
       const gab: EquipeIC = { id: `gab-${div.equipe}`, nom: `Grenoble Alpes Badminton ${div.equipe}`, sigle: "GAB38", gab: div.equipe, joueurs: [] };
       // tirage des villes adverses (mélange de Fisher-Yates)
       const melange = [...div.villes];

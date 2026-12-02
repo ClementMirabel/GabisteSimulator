@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import { debutSaison, enTreve, finSaison, jourSemaine, saisonDe } from "./calendrier";
+import { ECHELLE, bilanInterclubs, rangDivision } from "./interclubs";
+import { avancerSemaine, definirProgramme, inscriptionConseillee, nouvellePartie, saisonSuivante, type Partie } from "./partie";
+import { PROFIL_D7 } from "./scenarios";
+
+const jouerSaison = (p: Partie) => { let s = 0; while (!p.terminee) { if (s++ % 2 === 0) p = inscriptionConseillee(p); p = avancerSemaine(p); } return p; };
+const partie = () => definirProgramme(nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, 3), { creneaux: ["mardi", "midi-1", "midi-4"], perso: {}, exceptions: {} });
+
+describe("saisons suivantes", () => {
+  it("les dates d'une saison sont celles de 2026-2027 décalées de 52 semaines : mêmes jours, trêve comprise", () => {
+    expect(jourSemaine(debutSaison(1))).toBe(jourSemaine(debutSaison(0)));
+    expect(saisonDe(debutSaison(2))).toBe(2);
+    expect(saisonDe("2027-07-15")).toBe(0);
+    expect(enTreve("2027-12-25")).toBe(true);
+    expect(enTreve("2027-11-25")).toBe(false);
+  });
+
+  it("le premier d'une poule monte, le dernier descend, sans passer au-dessus de l'équipe précédente", () => {
+    const p = jouerSaison(partie());
+    const bilan = bilanInterclubs(p.interclubs);
+    for (const b of bilan) {
+      if (b.evolution === "montée") expect(rangDivision(b.nouvelle)).toBe(rangDivision(b.division) - 1);
+      if (b.evolution === "descente") expect(rangDivision(b.nouvelle)).toBe(rangDivision(b.division) + 1);
+      if (b.rang === 1 && b.evolution !== "montée") expect(b.equipe === 1 ? b.division === ECHELLE[0] : true).toBe(true);
+    }
+    for (let i = 1; i < bilan.length; i++) expect(rangDivision(bilan[i].nouvelle)).toBeGreaterThanOrEqual(rangDivision(bilan[i - 1].nouvelle));
+  });
+
+  it("on enchaîne une deuxième saison complète : nouvelles poules et calendrier, joueur et palmarès conservés", () => {
+    const fin1 = jouerSaison(partie());
+    expect(() => saisonSuivante(partie())).toThrow();
+    const bilan = bilanInterclubs(fin1.interclubs);
+    let p = saisonSuivante(fin1);
+    expect(p.saison).toBe(1);
+    expect(p.date).toBe(debutSaison(1));
+    expect(p.terminee).toBe(false);
+    expect(p.equipe).toBe(fin1.equipe);
+    expect(p.etat.attributs).toEqual(fin1.etat.attributs);
+    expect(p.palmares).toHaveLength(6);
+    for (const b of bilan) expect(p.interclubs.poules.find(x => x.equipeGab === b.equipe)!.division).toBe(b.nouvelle);
+    // tout se joue dans la nouvelle saison, le week-end pour les interclubs
+    expect(p.calendrier.every(t => t.date >= debutSaison(1) && t.date <= finSaison(1))).toBe(true);
+    for (const po of p.interclubs.poules) for (const r of po.rencontres) expect([0, 6]).toContain(jourSemaine(r.date));
+    expect(p.messages!.at(-1)!.objet).toMatch(/saison 2027-2028/);
+    p = jouerSaison(p);
+    expect(p.terminee).toBe(true);
+    expect(p.date > finSaison(1)).toBe(true);
+    expect(p.interclubs.poules.every(po => po.rencontres.every(r => r.jouee))).toBe(true);
+    expect(p.resultats.some(r => r.date >= debutSaison(1))).toBe(true);
+  });
+});
