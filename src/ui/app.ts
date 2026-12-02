@@ -8,7 +8,9 @@
  */
 import { ATTRIBUTS, INFOS_ATTRIBUTS, attributsUniformes, type FamilleAttribut } from "../moteur/attributs.ts";
 import {
-  DEBUT_SAISON, FIN_SAISON, clotureInscriptions, dateDuTableau, ouvertureInscriptions, peutSInscrire, plageSeries, plusJours, type Tournoi,
+  DEBUT_SAISON, FIN_SAISON, GRENOBLE, VILLES, clotureInscriptions, dateDuTableau, libelleTournoi, ouvertureInscriptions, plageSeries, plusJours,
+  remplissage,
+  type Tournoi,
 } from "../moteur/calendrier.ts";
 import { CLASSEMENTS, type Classement } from "../moteur/classements.ts";
 import { CRENEAUX_GAB, OBJECTIFS_CLUB, type Genre } from "../moteur/club.ts";
@@ -33,7 +35,6 @@ let mois: string | null = null;
 let jourChoisi: string | null = null;
 /** disciplines cochées par tournoi avant l'inscription */
 const coches = new Map<string, Set<Discipline>>();
-let seulementAccessibles = true;
 let message: string | null = null;
 /** bilan de la semaine écoulée, affiché dans une fenêtre */
 let bilan: { resultats: ResultatTableau[]; evenements: Evenement[] } | null = null;
@@ -235,7 +236,7 @@ function calendrierMois(p: Partie, cliquable: boolean): string {
       plan.treve ? "treve" : "", d === jourChoisi ? "choisi" : "", actif ? "cliquable" : ""].join(" ");
     const joues = p.resultats.filter(r => r.date === d);
     const contenu = plan.passe ? joues.map(r => `<div class="resultat-passe ${r.stade === "vainqueur" ? "gagne" : ""}">${esc(r.tableau)} : ${esc(stadeLisible(r.stade))}</div>`).join("") : [
-      plan.tableau ? `<div class="etiquette-tournoi">${esc(plan.tableau.tournoi.nom)}<span>${plan.tableau.tirage ? `${esc(plan.tableau.tirage.nom)} · TS ${plan.tableau.tirage.teteDeSerie}/${plan.tableau.tirage.inscrits}` : NOMS_DISCIPLINES[plan.tableau.discipline]}</span></div>` : "",
+      plan.tableau ? `<div class="etiquette-tournoi" title="${esc(libelleTournoi(plan.tableau.tournoi))}">${esc(plan.tableau.tournoi.ville)}<span>${plan.tableau.tirage ? `${esc(plan.tableau.tirage.nom)} · TS ${plan.tableau.tirage.teteDeSerie}/${plan.tableau.tirage.inscrits}` : NOMS_DISCIPLINES[plan.tableau.discipline]}</span></div>` : "",
       plan.treve ? `<div class="discret">Trêve</div>` : "",
       ...(plan.tableau ? [] : plan.seances.map(sp => `<div class="seance ${sp.id === "club-dirige" ? "club" : sp.id === "jeu-libre" ? "midi" : "perso"}">${esc(nomCourt(sp))}</div>`)),
     ].join("");
@@ -259,7 +260,7 @@ function blocProchainsTournois(p: Partie): string {
   return `<section class="carte prochains">
     <h2>Mes prochains tournois</h2>
     ${prochains.length ? `<ul>${prochains.map(({ ins, t }) => `<li>
-      <div><b>${dateCourte(t.date)}</b> · ${esc(t.nom)}</div>
+      <div><b>${dateCourte(t.date)}</b> · ${esc(libelleTournoi(t))}</div>
       ${ins.disciplines.map(d => {
         const tirage = ins.tirages?.[d];
         return `<div class="discret">${NOMS_DISCIPLINES[d]} (${dateDuTableau(t, d) === t.date ? "samedi" : "dimanche"}) : ${tirage ? `<b>${esc(tirage.nom)}</b>, tête de série n°${tirage.teteDeSerie} sur ${tirage.inscrits}` : "tirage la semaine du tournoi"}</div>`;
@@ -329,7 +330,7 @@ function ongletEntrainement(p: Partie): string {
     const js = jourDe(jour).getUTCDay();
     return `<section class="carte panneau-jour">
       <h2>${dateLongue(jour)}${plan.exception ? ` <span class="pastille">réglé à part</span>` : ""}</h2>
-      ${plan.tableau ? `<p class="avec-tournoi-texte">Tournoi : ${esc(plan.tableau.tournoi.nom)}, ${NOMS_DISCIPLINES[plan.tableau.discipline].toLowerCase()}. Pas d'entraînement ce jour-là.</p>` : ""}
+      ${plan.tableau ? `<p class="avec-tournoi-texte">Tournoi : ${esc(libelleTournoi(plan.tableau.tournoi))}, ${NOMS_DISCIPLINES[plan.tableau.discipline].toLowerCase()}. Pas d'entraînement ce jour-là.</p>` : ""}
       ${plan.seances.filter(s => s.theme).map(s => `<p class="discret">Thème de la séance du club : <b>${esc(s.theme!.nom)}</b></p>`).join("")}
       <div class="jour edition">${editeurJour(p, js, prog.creneaux, prog.perso, `date-${jour}`)}</div>
       ${plan.exception ? `<button data-action="jour-type" data-date="${jour}">Revenir à la semaine type</button>` : `<p class="discret">Modifier ce jour le règle à part, sans toucher à la semaine type.</p>`}
@@ -359,7 +360,20 @@ const LIBELLES_ETAT: Record<EtatInscription, string> = {
   "ouverte": "", "pas-ouverte": "pas encore ouvert", "complet": "complet", "close": "clos", "hors-serie": "hors de mes séries", "absente": "",
 };
 
-function carteTournoi(p: Partie, t: Tournoi): string {
+const joursEntre = (a: string, b: string) => Math.round((jourDe(b).getTime() - jourDe(a).getTime()) / 86400000);
+
+/** « Les 12 et 13 sept. » */
+function datesTournoi(t: Tournoi): string {
+  const d = jourDe(t.date), l = jourDe(plusJours(t.date, 1));
+  return d.getUTCMonth() === l.getUTCMonth()
+    ? `Les ${d.getUTCDate()} et ${l.getUTCDate()} ${MOIS_COURTS[d.getUTCMonth()]}`
+    : `Les ${d.getUTCDate()} ${MOIS_COURTS[d.getUTCMonth()]} et ${l.getUTCDate()} ${MOIS_COURTS[l.getUTCMonth()]}`;
+}
+
+/** couleur de la barre de remplissage */
+const tonRemplissage = (taux: number) => (taux >= 1 ? "plein" : taux >= 0.8 ? "presque" : "libre");
+
+function ligneTournoi(p: Partie, t: Tournoi): string {
   const ins = inscriptionA(p, t.id);
   const inscrit = !!ins;
   const ouvertAModif = modifiable(p, t);
@@ -369,23 +383,33 @@ function carteTournoi(p: Partie, t: Tournoi): string {
   const accessible = t.disciplines.some(d => etats[d] !== "hors-serie");
   const modifie = inscrit && (choix.size !== ins!.disciplines.length || [...choix].some(d => !ins!.disciplines.includes(d)));
   const peutAgir = t.disciplines.some(cochable);
-  const jour = (d: Discipline) => (dateDuTableau(t, d) === t.date ? "sam." : "dim.");
-  const fenetre = p.date < ouvertureInscriptions(t) ? `Inscriptions à partir du ${dateCourte(ouvertureInscriptions(t))}`
-    : ouvertAModif ? `Clôture le ${dateCourte(clotureInscriptions(t))}` : "Inscriptions closes";
-  return `<div class="tournoi ${inscrit ? "inscrit" : ""} ${accessible ? "" : "ferme"}">
-    <div class="titre-tournoi">
-      <div><b>${esc(t.nom)}</b> <span class="discret">· ${dateCourte(t.date)} · séries ${plageSeries(t)} · ${fenetre}</span></div>
-      <div>${t.gros ? `<span class="pastille gros" title="Les tableaux affichent complet avant la clôture">Gros tournoi</span> ` : ""}${inscrit ? `<span class="pastille ok">Inscrit</span>` : ""}</div>
+  const ouverture = ouvertureInscriptions(t), cloture = clotureInscriptions(t);
+  const delai = p.date < ouverture ? `ouvre dans ${joursEntre(p.date, ouverture)} j`
+    : p.date <= cloture ? (() => { const n = joursEntre(p.date, cloture); return `⏱ ${n} jour${n > 1 ? "s" : ""} restant${n > 1 ? "s" : ""}`; })() : "inscriptions closes";
+  return `<div class="ligne-tournoi ${inscrit ? "inscrit" : ""} ${accessible ? "" : "ferme"}" id="tournoi-${t.id}">
+    <div class="lt-nom">
+      <b>${esc(t.nom)}</b>${t.gros ? ` <span class="pastille gros" title="Les tableaux affichent complet avant la clôture">Gros tournoi</span>` : ""}
+      <div><b>${esc(t.ville)}</b> <span class="discret">${t.distance} km</span></div>
     </div>
-    <div class="disciplines">
+    <div class="lt-date"><b>${datesTournoi(t)}</b><div class="discret">${delai}</div></div>
+    <div class="lt-tableaux">
+      <div class="lt-series"><span class="discret">séries</span> ${plageSeries(t)}</div>
       ${t.disciplines.map(d => {
+        const nb = remplissage(t, d, p.date), cap = t.capacite[d] ?? nb, taux = cap ? nb / cap : 0;
         const tirage = ins?.tirages?.[d];
-        const etiquette = tirage ? `<span class="tirage">${esc(tirage.nom)} · tête de série n°${tirage.teteDeSerie}/${tirage.inscrits}</span>`
-          : LIBELLES_ETAT[etats[d]] && !ins?.disciplines.includes(d) ? `<span class="discret">${LIBELLES_ETAT[etats[d]]}</span>` : `<span class="discret">${t.inscrits[d]} inscrits</span>`;
-        return `<label class="${cochable(d) ? "" : "verrou"}">
+        const etat = tirage ? `<span class="tirage">${esc(tirage.nom)} · TS ${tirage.teteDeSerie}/${tirage.inscrits}</span>`
+          : LIBELLES_ETAT[etats[d]] && !ins?.disciplines.includes(d) ? `<span class="discret">${LIBELLES_ETAT[etats[d]]}</span>` : "";
+        return `<label class="lt-discipline ${cochable(d) ? "" : "verrou"}">
           <input type="checkbox" data-action="cocher" data-tournoi="${t.id}" data-discipline="${d}" ${choix.has(d) ? "checked" : ""} ${cochable(d) ? "" : "disabled"}>
-          ${NOMS_DISCIPLINES[d]} <span class="jour-tableau">${jour(d)}</span> ${etiquette}</label>`;
+          <span class="lt-nom-discipline">${NOMS_DISCIPLINES[d]} <span class="jour-tableau">${dateDuTableau(t, d) === t.date ? "sam." : "dim."}</span></span>
+          <span class="remplissage ${tonRemplissage(taux)}" title="${nb} inscrits sur ${cap} places"><span style="width:${Math.min(100, taux * 100)}%"></span></span>
+          <span class="num lt-compte">${nb}/${cap}</span>
+          ${etat}
+        </label>`;
       }).join("")}
+    </div>
+    <div class="lt-actions">
+      ${inscrit ? `<span class="pastille ok">Inscrit</span>` : ""}
       ${!ouvertAModif ? "" : inscrit
         ? `${modifie ? `<button data-action="inscrire" data-tournoi="${t.id}" ${choix.size ? "" : "disabled"}>Modifier</button>` : ""}<button data-action="desinscrire" data-tournoi="${t.id}">Se désinscrire</button>`
         : peutAgir ? `<button data-action="inscrire" data-tournoi="${t.id}" ${choix.size ? "" : "disabled"}>S'inscrire</button>` : ""}
@@ -410,22 +434,125 @@ function blocResultats(p: Partie, nombre = 10): string {
   </section>`;
 }
 
+type Niveau = "N" | "R" | "D" | "P" | "NC";
+const NIVEAUX: Niveau[] = ["N", "R", "D", "P", "NC"];
+const niveauDe = (c: Classement): Niveau => (c === "NC" ? "NC" : (c[0] as Niveau));
+
+interface Filtres {
+  disciplines: Set<Discipline>;
+  niveaux: Set<Niveau> | null;  // null : les niveaux du joueur
+  ouvert: boolean;
+  bientot: boolean;
+  places: boolean;
+  inscrits: boolean;
+  rayon: number;
+  mois: string;
+  ville: string | null;
+}
+const filtres: Filtres = {
+  disciplines: new Set(DISCIPLINES), niveaux: null, ouvert: true, bientot: true, places: false, inscrits: false, rayon: 150, mois: "", ville: null,
+};
+
+function niveauxActifs(p: Partie): Set<Niveau> {
+  return filtres.niveaux ?? new Set(DISCIPLINES.map(d => niveauDe(p.classements[d])));
+}
+
+function tournoisFiltres(p: Partie): Tournoi[] {
+  const niveaux = niveauxActifs(p);
+  return tournoisAVenir(p).filter(t => {
+    if (filtres.inscrits) return !!inscriptionA(p, t.id);
+    if (!t.disciplines.some(d => filtres.disciplines.has(d))) return false;
+    if (!t.series.some(c => niveaux.has(niveauDe(c)))) return false;
+    if (t.distance > filtres.rayon) return false;
+    if (filtres.mois && t.date.slice(0, 7) !== filtres.mois) return false;
+    if (filtres.ville && t.ville !== filtres.ville) return false;
+    const ouvertAuj = p.date >= ouvertureInscriptions(t) && p.date <= clotureInscriptions(t);
+    const bientot = p.date < ouvertureInscriptions(t);
+    if ((filtres.ouvert || filtres.bientot) && !((filtres.ouvert && ouvertAuj) || (filtres.bientot && bientot)) && !inscriptionA(p, t.id)) return false;
+    if (filtres.places && !t.disciplines.some(d => remplissage(t, d, p.date) < (t.capacite[d] ?? 0))) return false;
+    return true;
+  });
+}
+
+const interrupteur = (action: string, actif: boolean, libelle: string, valeur = "") =>
+  `<label class="interrupteur"><input type="checkbox" data-action="${action}" ${valeur ? `data-valeur="${valeur}"` : ""} ${actif ? "checked" : ""}><span class="glissiere"></span>${libelle}</label>`;
+
+function barreFiltres(p: Partie): string {
+  const niveaux = niveauxActifs(p);
+  const moisSaison: string[] = [];
+  for (let m = DEBUT_SAISON.slice(0, 7); m <= FIN_SAISON.slice(0, 7);) {
+    moisSaison.push(m);
+    const [a, mm] = m.split("-").map(Number);
+    m = mm === 12 ? `${a + 1}-01` : `${a}-${String(mm + 1).padStart(2, "0")}`;
+  }
+  return `<section class="carte filtres">
+    <div class="groupe-filtres"><span class="etiquette-filtre">Disciplines</span>
+      ${DISCIPLINES.map(d => interrupteur("f-discipline", filtres.disciplines.has(d), NOMS_DISCIPLINES[d], d)).join("")}</div>
+    <div class="groupe-filtres"><span class="etiquette-filtre">Classements</span>
+      ${NIVEAUX.map(n => interrupteur("f-niveau", niveaux.has(n), n, n)).join("")}</div>
+    <div class="groupe-filtres"><span class="etiquette-filtre">Disponibilité</span>
+      ${interrupteur("f-ouvert", filtres.ouvert, "Ouvert aux inscriptions")}
+      ${interrupteur("f-bientot", filtres.bientot, "Prochainement ouvert")}
+      ${interrupteur("f-places", filtres.places, "Places disponibles")}
+      ${interrupteur("f-inscrits", filtres.inscrits, "Mes inscriptions")}</div>
+    <div class="groupe-filtres"><span class="etiquette-filtre">Où, quand</span>
+      <label>Rayon <select data-action="f-rayon">${[25, 50, 100, 150, 250].map(r => `<option value="${r}" ${filtres.rayon === r ? "selected" : ""}>${r} km</option>`).join("")}</select></label>
+      <label>Mois <select data-action="f-mois"><option value="">toute la saison</option>${moisSaison.map(m => `<option value="${m}" ${filtres.mois === m ? "selected" : ""}>${MOIS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}</option>`).join("")}</select></label>
+      ${filtres.ville ? `<button class="lien-bouton" data-action="f-ville" data-ville="">${esc(filtres.ville)} ✕</button>` : ""}
+      <button class="lien-bouton" data-action="f-defaut">Filtres par défaut</button></div>
+  </section>`;
+}
+
+/** carte schématique : les villes des tournois filtrés autour de Grenoble, et le rayon de recherche */
+function carteTournois(p: Partie, tournois: Tournoi[]): string {
+  const taille = 340, centre = taille / 2;
+  // échelle radiale en racine carrée : les directions sont justes, les villes proches de Grenoble s'écartent
+  const projeter = (lat: number, lon: number) => {
+    const x = (lon - GRENOBLE.lon) * 111.32 * Math.cos((GRENOBLE.lat * Math.PI) / 180);
+    const y = (lat - GRENOBLE.lat) * 110.57;
+    const d = Math.hypot(x, y);
+    if (d === 0) return [centre, centre];
+    const r = (centre - 18) * Math.sqrt(Math.min(d, filtres.rayon) / filtres.rayon);
+    return [centre + (x / d) * r, centre - (y / d) * r];
+  };
+  const parVille = new Map<string, Tournoi[]>();
+  for (const t of tournois) parVille.set(t.ville, [...(parVille.get(t.ville) ?? []), t]);
+  const points = [...parVille.entries()].map(([ville, ts]) => {
+    const v = VILLES.find(x => x.nom === ville)!;
+    const [x, y] = projeter(v.lat, v.lon);
+    const inscrit = ts.some(t => inscriptionA(p, t.id));
+    const ouvert = ts.some(t => p.date >= ouvertureInscriptions(t) && p.date <= clotureInscriptions(t));
+    return `<g class="point ${inscrit ? "inscrit" : ouvert ? "ouvert" : ""} ${filtres.ville === ville ? "choisi" : ""}" data-action="f-ville" data-ville="${esc(ville)}" tabindex="0" role="button">
+      <title>${esc(ville)} : ${ts.length} tournoi${ts.length > 1 ? "s" : ""}</title>
+      <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(7 + Math.min(ts.length, 6) * 1.5).toFixed(1)}"></circle>
+      <text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}">${ts.length}</text>
+    </g>`;
+  }).join("");
+  return `<section class="carte carte-tournois">
+    <svg viewBox="0 0 ${taille} ${taille}" role="img" aria-label="Carte des tournois autour de Grenoble">
+      <circle class="rayon" cx="${centre}" cy="${centre}" r="${centre - 18}"></circle>
+      ${points}
+      <g class="grenoble"><circle cx="${centre}" cy="${centre}" r="4"></circle><text x="${centre + 7}" y="${centre - 8}">Grenoble</text></g>
+    </svg>
+    <p class="legende"><span><span class="pastille-carte inscrit"></span> inscrit</span><span><span class="pastille-carte ouvert"></span> inscriptions ouvertes</span><span><span class="pastille-carte"></span> autres</span></p>
+    <p class="discret">Rayon ${filtres.rayon} km, distances resserrées près de Grenoble. Clique une ville pour n'afficher que ses tournois.</p>
+  </section>`;
+}
+
 function ongletTournois(p: Partie): string {
-  const tournois = tournoisAVenir(p).filter(t => !seulementAccessibles || t.disciplines.some(d => peutSInscrire(p.classements[d], t)) || !!inscriptionA(p, t.id));
-  const parMois = new Map<string, Tournoi[]>();
-  for (const t of tournois) parMois.set(t.date.slice(0, 7), [...(parMois.get(t.date.slice(0, 7)) ?? []), t]);
+  const tournois = tournoisFiltres(p);
   const aVenir = p.inscriptions.filter(i => (tournoiDe(p, i.tournoiId)?.date ?? "") >= p.date).length;
-  return `<div class="grille-tournois">
-    <section class="carte">
-      <h2>Tournois de la saison</h2>
-      <div class="barre-outils">
-        <label><input type="checkbox" data-action="filtre" ${seulementAccessibles ? "checked" : ""}> Seulement ceux ouverts à mon classement</label>
-        <span class="discret">${aVenir} inscription${aVenir > 1 ? "s" : ""} à venir</span>
-      </div>
-      <p class="discret">Les inscriptions ouvrent 3 mois avant et ferment 10 jours avant ; les gros tournois affichent complet plus tôt. Un tableau par jour : avec les trois disciplines, simple ou mixte le samedi et double le dimanche ; avec double et mixte, double le samedi et mixte le dimanche. On peut jouer le samedi à un tournoi et le dimanche à un autre. La semaine du tournoi, le tirage range les inscrits par cote en tableaux de niveau : on sait alors si on est tête de série.</p>
-      ${[...parMois.entries()].map(([m, ts]) => `<h3>${MOIS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}</h3>${ts.map(t => carteTournoi(p, t)).join("")}`).join("") || `<p class="discret">Aucun tournoi à venir.</p>`}
+  return `${barreFiltres(p)}
+  <div class="grille-tournois">
+    <div class="colonne-carte">
+      ${carteTournois(p, tournois)}
+      ${blocResultats(p)}
+    </div>
+    <section class="carte liste-tournois">
+      <div class="barre-outils"><h2>Votre recherche</h2><span class="discret">${tournois.length} tournoi${tournois.length > 1 ? "s" : ""} · ${aVenir} inscription${aVenir > 1 ? "s" : ""} à venir</span></div>
+      <p class="discret">Inscriptions 3 mois avant, clôture 10 jours avant ; les gros tournois affichent complet plus tôt. Un tableau par jour : avec les trois disciplines, simple ou mixte le samedi et double le dimanche ; avec double et mixte, double le samedi et mixte le dimanche. Le tirage, la semaine du tournoi, range les inscrits par cote en tableaux de niveau.</p>
+      ${tournois.map(t => ligneTournoi(p, t)).join("") || `<p class="discret">Aucun tournoi ne correspond à ces filtres.</p>`}
     </section>
-    <div>${blocResultats(p)}</div>
   </div>`;
 }
 
@@ -522,6 +649,10 @@ function surClic(ev: Event) {
     case "jour-type": return agir(() => definirJour(p, el.dataset.date!, null));
     case "suivante": return semaineSuivante(p);
     case "fermer-bilan": bilan = null; return rendre();
+    case "f-ville": filtres.ville = el.dataset.ville && filtres.ville !== el.dataset.ville ? el.dataset.ville : null; return rendre();
+    case "f-defaut":
+      Object.assign(filtres, { disciplines: new Set(DISCIPLINES), niveaux: null, ouvert: true, bientot: true, places: false, inscrits: false, rayon: 150, mois: "", ville: null });
+      return rendre();
     case "inscrire": {
       const choix = [...(coches.get(t) ?? [])];
       coches.delete(t);
@@ -568,7 +699,22 @@ function surChangement(ev: Event) {
       coches.set(t, s);
       return rendre();
     }
-    case "filtre": seulementAccessibles = (el as HTMLInputElement).checked; return rendre();
+    case "f-discipline": case "f-niveau": case "f-ouvert": case "f-bientot": case "f-places": case "f-inscrits": {
+      const coche = (el as HTMLInputElement).checked, v = el.dataset.valeur;
+      if (el.dataset.action === "f-discipline") { if (coche) filtres.disciplines.add(v as Discipline); else filtres.disciplines.delete(v as Discipline); }
+      else if (el.dataset.action === "f-niveau") {
+        const n = new Set(niveauxActifs(p));
+        if (coche) n.add(v as Niveau); else n.delete(v as Niveau);
+        filtres.niveaux = n;
+      }
+      else if (el.dataset.action === "f-ouvert") filtres.ouvert = coche;
+      else if (el.dataset.action === "f-bientot") filtres.bientot = coche;
+      else if (el.dataset.action === "f-places") filtres.places = coche;
+      else filtres.inscrits = coche;
+      return rendre();
+    }
+    case "f-rayon": filtres.rayon = Number(el.value); return rendre();
+    case "f-mois": filtres.mois = el.value; return rendre();
   }
 }
 
@@ -587,7 +733,10 @@ function surEnvoi(ev: Event) {
 function surTouche(ev: KeyboardEvent) {
   if (ev.key === "Escape" && bilan) { bilan = null; rendre(); }
   const el = ev.target as HTMLElement;
-  if ((ev.key === "Enter" || ev.key === " ") && el.dataset?.action === "choisir-jour") { ev.preventDefault(); el.click(); }
+  if ((ev.key === "Enter" || ev.key === " ") && el.getAttribute?.("role") === "button" && el.dataset?.action) {
+    ev.preventDefault();
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  }
 }
 
 export function demarrer(el: HTMLElement) {
