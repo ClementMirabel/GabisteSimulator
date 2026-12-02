@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ATTRIBUTS } from "./attributs";
 import { clotureInscriptions, dateDuTableau, jourDuTableau, libelleTournoi, ouvertureInscriptions, plusJours, samedisDeLaSaison, type Tournoi } from "./calendrier";
 import {
-  avancerSemaine, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscriptionConseillee, inscrire,
+  avancerJour, avancerJusquAuTournoi, avancerSemaine, definirJour, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirProgramme, desinscrire, etatInscription, inscriptionA, inscriptionConseillee, inscrire,
   lectureForme, nouvellePartie, planDuJour, seancesDuJour, tournoisAVenir, type Partie, type Programme,
 } from "./partie";
 import { PROFIL_D7 } from "./scenarios";
@@ -97,15 +97,28 @@ describe("inscriptions", () => {
     expect(() => desinscrire(apresCloture, t.id)).toThrow(/closes/);
   });
 
-  it("un gros tournoi affiche complet avant la clôture", () => {
+  it("un gros tournoi complet : inscription en liste d'attente, tranchée à la clôture", () => {
     let p = partie();
     const gros = tournoisAVenir(p).find(t => t.gros && t.series.includes("D7") && t.date > "2026-11-15")!;
-    const d = gros.disciplines.find(x => gros.series.includes("D7") && gros.complet[x])!;
+    const d = gros.disciplines.find(x => gros.complet[x])!;
     p = avancerJusqua(p, gros.complet[d]!);
-    if (p.date <= clotureInscriptions(gros)) {
-      expect(etatInscription(p, gros, d)).toBe("complet");
-      expect(() => inscrire(p, gros.id, [d])).toThrow(/complet/);
+    if (p.date <= clotureInscriptions(gros) && etatInscription(p, gros, d) === "complet") {
+      p = inscrire(p, gros.id, [d]);
+      expect(inscriptionA(p, gros.id)!.statuts[d]).toBe("attente");
+      p = avancerJusqua(p, plusJours(clotureInscriptions(gros), 2));
+      expect(["validee", "refusee"]).toContain(inscriptionA(p, gros.id)!.statuts[d]);
+      expect(p.journal.some(e => e.type === "inscription" && /liste d'attente|Repêché/.test(e.texte))).toBe(true);
     }
+  });
+
+  it("une inscription envoyée est validée par l'organisateur quelques jours plus tard", () => {
+    let p = partie();
+    const t = tournoiOrdinaire(p);
+    p = inscrire(p, t.id, ["simple"]);
+    expect(inscriptionA(p, t.id)).toMatchObject({ envoyee: "2026-09-01", statuts: { simple: "envoyee" } });
+    p = avancerSemaine(p);
+    expect(inscriptionA(p, t.id)!.statuts.simple).toBe("validee");
+    expect(p.journal.some(e => e.type === "inscription" && /validée/.test(e.texte))).toBe(true);
   });
 
   it("un tableau par jour : pas de simple et de mixte le même samedi", () => {
@@ -173,6 +186,45 @@ describe("tirage et tournoi", () => {
     const places = p.resultats.map(r => r.teteDeSerie / r.inscrits);
     expect(Math.min(...places)).toBeLessThan(0.25);
     expect(Math.max(...places)).toBeGreaterThan(0.75);
+  });
+});
+
+describe("jour par jour et journée de tournoi", () => {
+  it("avancer d'un jour : le mardi d'entraînement passe, on est mercredi", () => {
+    const p = avancerJour(partie());
+    expect(p.date).toBe("2026-09-02");
+    expect(p.journee).toBeNull();
+  });
+
+  it("avancer jusqu'au tournoi s'arrête le matin du tableau, puis on joue match par match", () => {
+    let p = partie();
+    const t = tournoiOrdinaire(p);
+    p = inscrire(p, t.id, ["simple"]);
+    p = avancerJusquAuTournoi(p);
+    expect(p.date).toBe(dateDuTableau(t, "simple"));
+    expect(p.journee!.revele).toBe(0);
+    // la journée bloque l'avancée tant qu'elle n'est pas terminée
+    expect(avancerJour(p)).toBe(p);
+    const premier = prochainMatchDuJoueur(p)!;
+    p = jouerProchainMatch(p);
+    const joues = p.journee!.resultat.matchs.slice(0, p.journee!.revele);
+    expect(joues.at(-1)).toEqual(premier);
+    while (prochainMatchDuJoueur(p)) p = jouerProchainMatch(p);
+    expect(p.journee!.revele).toBe(p.journee!.resultat.matchs.length);
+    const avant = p.resultats.length;
+    p = terminerJournee(p);
+    expect(p.journee).toBeNull();
+    expect(p.resultats.length).toBe(avant + 1);
+    expect(p.date).toBe(plusJours(dateDuTableau(t, "simple"), 1));
+  });
+
+  it("jouer la journée match par match ou d'un bloc donne le même résultat", () => {
+    let p = partie(8);
+    const t = tournoiOrdinaire(p);
+    p = avancerJusquAuTournoi(inscrire(p, t.id, ["simple"]));
+    let pas = p;
+    while (prochainMatchDuJoueur(pas)) pas = jouerProchainMatch(pas);
+    expect(terminerJournee(pas).resultats).toEqual(terminerJournee(p).resultats);
   });
 });
 

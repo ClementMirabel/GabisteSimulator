@@ -72,6 +72,21 @@ describe("déroulé d'un tableau", () => {
     expect(r.matchs.filter(m => m.tour === "finale")).toHaveLength(1);
   });
 
+  it("les poules se jouent tour par tour : personne ne joue deux fois dans le même tour", () => {
+    const r = simulerTableau(creerHasard(12), { ...SIMPLE_D7_D8, inscrits: 11 }, joueur(PROFIL_D7));
+    const enPoule = r.matchs.filter(m => m.ronde != null);
+    for (const tour of new Set(enPoule.map(m => `${m.tour}|${m.ronde}`))) {
+      const ids = enPoule.filter(m => `${m.tour}|${m.ronde}` === tour).flatMap(m => [m.a.id, m.b.id]);
+      expect(new Set(ids).size).toBe(ids.length);
+    }
+    // les tours avancent au même rythme dans toutes les poules
+    const rondes = enPoule.map(m => m.ronde!);
+    expect(rondes).toEqual([...rondes].sort((x, y) => x - y));
+    // chaque inscrit a un club, les mieux classés sont têtes de série
+    expect(r.participants.every(x => x.clubs.length === x.noms.length)).toBe(true);
+    expect(r.participants.filter(x => x.tete).length).toBe(r.poules.length);
+  });
+
   it("jamais deux joueurs d'une même poule au premier tour de la sortie de poule", () => {
     for (let s = 0; s < 50; s++) {
       const r = simulerTableau(creerHasard(s), { ...SIMPLE_D7_D8, inscrits: 16 }, joueur(PROFIL_D7));
@@ -81,13 +96,14 @@ describe("déroulé d'un tableau", () => {
     }
   });
 
-  it("scores valides : 21 points (prolongation à 2 points d'écart, 30 au plus), 2 ou 3 sets, vainqueur cohérent", () => {
+  it("scores valides : sets en 15 points (2 points d'écart, point décisif à 20-20), 2 ou 3 sets, vainqueur cohérent", () => {
     for (const r of plusieurs(20, SIMPLE_D7_D8, joueur(PROFIL_D7))) for (const m of r.matchs) {
       expect(m.sets.length).toBeGreaterThanOrEqual(2);
       expect(m.sets.length).toBeLessThanOrEqual(3);
       for (const s of m.sets) {
         const g = Math.max(s.a, s.b), p = Math.min(s.a, s.b);
-        expect(g === 21 && p <= 19 || g - p === 2 && g <= 30 && g > 21 || g === 30 && p === 29).toBe(true);
+        // 15 points, 2 points d'écart à partir de 14-14, point décisif à 20-20
+        expect(g === 15 && p <= 13 || g - p === 2 && g > 15 && g <= 21 || g === 21 && p === 20).toBe(true);
       }
       const setsA = m.sets.filter(s => s.a > s.b).length;
       expect(m.vainqueur).toBe(setsA === 2 ? "a" : "b");
