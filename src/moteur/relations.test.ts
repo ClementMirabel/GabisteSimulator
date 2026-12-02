@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import { plusJours, clotureInscriptions, dateDuTableau } from "./calendrier";
+import { classementsMembre } from "./effectif";
+import { DISCIPLINES } from "./niveau";
+import {
+  AU_CHOIX, avancerJusquAuTournoi, avancerSemaine, inscriptionA, inscrire, nouvellePartie, partenairesPossibles, tournoisAVenir, type Partie,
+} from "./partie";
+import { SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, journeeEnPaire, synergie } from "./relations";
+import { PROFIL_D7 } from "./scenarios";
+import { rangClassement } from "./classements";
+
+const partie = (graine = 1) => nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, graine);
+const meilleur = (m: Partie["effectif"][number]) => Math.max(...DISCIPLINES.map(d => rangClassement(classementsMembre(m)[d])));
+/** un tournoi à venir ouvert aux D7 avec du double */
+const tournoiDouble = (p: Partie) => tournoisAVenir(p).find(t => t.date > "2026-09-25" && !t.gros && t.series.includes("D7") && t.disciplines.includes("double"))!;
+/** rend un membre partant pour jouer avec le joueur */
+const lier = (p: Partie, id: string, affinite = 80): Partie => ({ ...p, relations: { ...p.relations, [id]: { affinite, seances: 10, matchs: 0 } } });
+
+describe("créneaux des membres", () => {
+  const p = partie();
+  it("le mercredi demande R5, le jeudi N3, le lundi les équipes 1 et 2 ; les jeunes ne viennent pas le midi", () => {
+    for (const m of p.effectif) {
+      const c = m.creneaux ?? [];
+      if (c.some(x => x.startsWith("mercredi"))) expect(meilleur(m)).toBeGreaterThanOrEqual(rangClassement("R5"));
+      if (c.includes("mercredi-hommes")) expect(m.genre).toBe("homme");
+      if (c.includes("jeudi")) expect(meilleur(m)).toBeGreaterThanOrEqual(rangClassement("N3"));
+      if (c.includes("lundi")) expect([1, 2]).toContain(m.equipe);
+      if (m.jeune) expect(c.some(x => x.startsWith("midi"))).toBe(false);
+    }
+    expect(p.effectif.filter(m => m.creneaux?.includes("mardi")).length).toBeGreaterThan(100);
+  });
+});
+
+describe("affinité", () => {
+  it("les séances du club créent de l'affinité avec les membres présents au même créneau", () => {
+    const p = avancerSemaine(avancerSemaine(partie()));
+    const connus = Object.keys(p.relations);
+    expect(connus.length).toBeGreaterThan(2);
+    for (const id of connus) expect(p.effectif.find(m => m.id === id)!.creneaux).toContain("mardi");
+  });
+
+  it("en paire : les victoires rapprochent, un titre beaucoup, une série de défaites éloigne de plus en plus", () => {
+    expect(journeeEnPaire(undefined, [true, true], "demi-finale").gain).toBe(5);
+    expect(journeeEnPaire(undefined, [true, true, true, true], "vainqueur").gain).toBeGreaterThan(15);
+    const une = journeeEnPaire(undefined, [false], "poule");
+    const serie = journeeEnPaire({ affinite: 50, seances: 0, matchs: 0, serieDefaites: 3 }, [false, false], "poule");
+    expect(une.gain).toBe(0);
+    expect(serie.gain).toBeLessThan(-7);
+    expect(serie.serieDefaites).toBe(5);
+    expect(journeeEnPaire({ affinite: 50, seances: 0, matchs: 0, serieDefaites: 3 }, [true], "poule").serieDefaites).toBe(0);
+  });
+
+  it("synergie : neutre au seuil, bonus avec une forte affinité, malus au choix", () => {
+    expect(synergie(SEUIL_PARTENAIRE)).toBe(0);
+    expect(synergie(100)).toBe(60);
+    expect(SYNERGIE_AU_CHOIX).toBeLessThan(synergie(0));
+  });
+});
+
+describe("partenaires en tournoi", () => {
+  it("personne n'est partant au début ; un membre devient proposable dès le seuil d'affinité", () => {
+    const p = partie();
+    const t = tournoiDouble(p);
+    expect(partenairesPossibles(p, t, "double")).toHaveLength(0);
+    const ami = p.effectif.find(m => m.genre === "homme" && classementsMembre(m).double === "D7")!;
+    expect(partenairesPossibles(lier(p, ami.id), t, "double").map(m => m.id)).toContain(ami.id);
+    expect(() => inscrire(p, t.id, ["double"], { double: ami.id })).toThrow(/partenaire/);
+  });
+
+  it("avec un partenaire du club : son vrai niveau et la synergie de la paire jouent au tirage", () => {
+    let p = partie();
+    const t = tournoiDouble(p);
+    const ami = p.effectif.find(m => m.genre === "homme" && classementsMembre(m).double === "D7")!;
+    p = inscrire(lier(p, ami.id, 90), t.id, ["double"], { double: ami.id });
+    expect(inscriptionA(p, t.id)!.statuts.double).toBe("envoyee");
+    p = avancerJusquAuTournoi(p);
+    expect(p.date).toBe(dateDuTableau(t, "double"));
+    const partenaire = p.journee!.tirage.partenaire!;
+    expect(partenaire.id).toBe(ami.id);
+    expect(partenaire.synergie).toBeGreaterThan(30);
+  });
+
+  it("au choix : recherche de partenaire tranchée à la clôture, malus si un partenaire est trouvé", () => {
+    let p = partie(3);
+    const t = tournoiDouble(p);
+    p = inscrire(p, t.id, ["double"]);
+    expect(inscriptionA(p, t.id)).toMatchObject({ statuts: { double: "recherche" }, partenaires: { double: AU_CHOIX } });
+    while (p.date <= plusJours(clotureInscriptions(t), 1)) p = avancerSemaine(p);
+    const st = inscriptionA(p, t.id)!.statuts.double;
+    expect(["validee", "refusee"]).toContain(st);
+    if (st === "validee") {
+      p = avancerJusquAuTournoi(p);
+      if (p.journee) expect(p.journee.tirage.partenaire!.synergie).toBe(SYNERGIE_AU_CHOIX);
+    }
+  });
+});

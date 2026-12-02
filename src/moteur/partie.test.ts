@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ATTRIBUTS } from "./attributs";
 import { clotureInscriptions, dateDuTableau, jourDuTableau, libelleTournoi, ouvertureInscriptions, plusJours, samedisDeLaSaison, type Tournoi } from "./calendrier";
 import {
-  avancerJour, avancerJusquAuTournoi, avancerSemaine, definirJour, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirProgramme, desinscrire, etatInscription, inscriptionA, inscriptionConseillee, inscrire,
+  CHARGE_JOURNEE_TOURNOI, avancerJour, avancerJusquAuTournoi, avancerSemaine, projeterForme, definirJour, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirProgramme, desinscrire, etatInscription, inscriptionA, inscriptionConseillee, inscrire,
   lectureForme, nouvellePartie, planDuJour, seancesDuJour, tournoisAVenir, type Partie, type Programme,
 } from "./partie";
 import { PROFIL_D7 } from "./scenarios";
@@ -225,6 +225,31 @@ describe("jour par jour et journée de tournoi", () => {
     let pas = p;
     while (prochainMatchDuJoueur(pas)) pas = jouerProchainMatch(pas);
     expect(terminerJournee(pas).resultats).toEqual(terminerJournee(p).resultats);
+  });
+});
+
+describe("forme : historique et projection", () => {
+  it("chaque journée passée laisse un point d'historique (forme du matin, charge du jour)", () => {
+    const p = avancerSemaine(partie());
+    expect(p.historiqueForme).toHaveLength(6);
+    expect(p.historiqueForme![0]).toMatchObject({ date: "2026-09-01", charge: 600 });
+  });
+
+  it("la projection part de la forme du jour et suit le programme prévu", () => {
+    const p = partie();
+    const base = projeterForme(p, 42);
+    expect(base[0].forme).toBe(Math.round(lectureForme(p).forme));
+    const charge = projeterForme(definirProgramme(p, programme(["mardi", "midi-1", "midi-4"], { 5: [{ id: "footing" }] })), 42);
+    expect(charge.at(-1)!.condition).toBeGreaterThan(base.at(-1)!.condition);
+  });
+
+  it("un tournoi inscrit apparaît dans la projection comme une journée de matchs", () => {
+    let p = partie();
+    const t = tournoiOrdinaire(p);
+    p = inscrire(p, t.id, ["simple", "double"]);
+    const jour = projeterForme(p, 60).find(x => x.date === dateDuTableau(t, "simple"))!;
+    expect(jour.charge).toBe(CHARGE_JOURNEE_TOURNOI);
+    expect(jour.tournoi).toContain("simple");
   });
 });
 
