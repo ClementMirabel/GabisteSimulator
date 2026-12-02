@@ -442,3 +442,15 @@ export function messageDepannage(capitaine: MembreClub, absent: MembreClub, nomJ
     action: { type: "depannage", date: dateRencontre, equipe },
   }, cle);
 }
+
+/** un membre sollicité est déjà inscrit avec son partenaire habituel */
+export function messageRefusPartenaire(m: MembreClub, habituel: MembreClub, nomJoueur: string, tournoi: string, discipline: string, date: string): Message {
+  const cle = `${date}|${m.id}|${tournoi}|refus`;
+  return message({
+    date, canal: "whatsapp", fil: m.id, titreFil: m.nom, de: m.nom, heure: heureDe(cle, 12, 22),
+    texte: choisirTexte(cle, [
+      `Ah zut ${prenomDe(nomJoueur)}, je suis déjà inscrit·e en ${discipline} avec ${prenomDe(habituel.nom)} au ${tournoi} 😕 On se fait le suivant ?`,
+      `Désolé·e, pour le ${tournoi} je joue déjà avec ${prenomDe(habituel.nom)}, on fait tous nos tournois ensemble. Une prochaine fois !`,
+    ]),
+  }, cle);
+}

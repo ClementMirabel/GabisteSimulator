@@ -264,10 +264,14 @@ const bornesTableaux = (n: number, k: number) => Array.from({ length: k + 1 }, (
  * en ajoute tant qu'un tableau mélange des niveaux trop éloignés (plus de 450
  * points d'écart), sans descendre sous 8 inscrits par tableau
  */
-export function nombreDeTableaux(cotesTriees: readonly number[]): number {
+/** tailles de tableau visées : une douzaine en tournoi, des poules de 4 ou 5 en soirée */
+export interface TaillesTableau { cible: number; min: number }
+export const TAILLES_SOIREE: TaillesTableau = { cible: 5, min: 4 };
+
+export function nombreDeTableaux(cotesTriees: readonly number[], tailles: TaillesTableau = { cible: TAILLE_TABLEAU, min: TAILLE_MIN_TABLEAU }): number {
   const n = cotesTriees.length;
-  const max = Math.max(1, Math.floor(n / TAILLE_MIN_TABLEAU));
-  let k = Math.min(max, Math.max(1, Math.round(n / TAILLE_TABLEAU)));
+  const max = Math.max(1, Math.floor(n / tailles.min));
+  let k = Math.min(max, Math.max(1, Math.round(n / tailles.cible)));
   const ecartMax = (k: number) => {
     const b = bornesTableaux(n, k);
     return Math.max(...b.slice(0, -1).map((debut, i) => cotesTriees[debut] - cotesTriees[b[i + 1] - 1]));
@@ -283,7 +287,7 @@ export function nombreDeTableaux(cotesTriees: readonly number[]): number {
  */
 export function composerTableau(
   h: Hasard, discipline: Discipline, genre: Genre, series: readonly Classement[], inscrits: number, cotesJoueur: readonly number[],
-  reservoir?: Reservoir, exclus: readonly string[] = [],
+  reservoir?: Reservoir, exclus: readonly string[] = [], tailles?: TaillesTableau,
 ): TableauCompose & { nombreTableaux: number; numero: number; teteDeSerie: number } {
   // une partie des inscrits sont des adversaires que le club croise vraiment en tournoi
   const connus = reservoir?.[discipline] ?? [];
@@ -294,7 +298,7 @@ export function composerTableau(
   const tous: (Inscrit | null)[] = [...autres, null];  // null = le joueur
   const cote = (x: Inscrit | null) => moyenneCotes(x ? x.cotes : cotesJoueur);
   tous.sort((a, b) => cote(b) - cote(a));
-  const nombreTableaux = nombreDeTableaux(tous.map(cote));
+  const nombreTableaux = nombreDeTableaux(tous.map(cote), tailles);
   const rang = tous.indexOf(null);
   // tableaux de tailles équilibrées, du plus fort au plus faible
   const bornes = bornesTableaux(inscrits, nombreTableaux);

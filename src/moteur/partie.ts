@@ -36,7 +36,7 @@ import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
   messageConnaissance, messageInvitationVerre, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
-  filEquipe, messageBlessure, messageComposition, messageDepannage, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
+  filEquipe, messageRefusPartenaire, messageBlessure, messageComposition, messageDepannage, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
 } from "./messages.ts";
 import {
   SELECTION_INITIALE, SEMAINES_TRIMESTRE, auDessusDesTitulaires, entraineurSoutient, equipeAuDessus, niveauProche, partenaireSoutien, titulairesVises,
@@ -50,7 +50,7 @@ import {
   GAIN_SORTIE, GAIN_VERRE, GROUPES, VIE_INITIALE, invitationVerre, membresDuGroupe, participantsSortie, sortieProposee, venusAuVerre,
   type VieSociale,
 } from "./social.ts";
-import { ajusterEquipes, classementsMembre, effectifReel, evoluerEffectif, valeurIC, type MembreClub } from "./effectif.ts";
+import { ajusterEquipes, classementsMembre, completerPartenairesHabituels, effectifReel, evoluerEffectif, valeurIC, type MembreClub } from "./effectif.ts";
 import {
   CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, affecterCreneaux, estomper, journeeEnPaire, presentsAuCreneau, renforcer, rencontresDeSeance, synergie,
   type Relations,
@@ -63,7 +63,7 @@ import {
   CODES_IC, ID_JOUEUR, bilanInterclubs, composer, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type BilanEquipeIC, type CodeMatchIC, type Interclubs,
   type PouleIC, type RencontreIC,
 } from "./interclubs.ts";
-import { composerTableau, genererInscrit, simulerTableau, type Inscrit, type JoueurInscrit, type MatchJoue, type ResultatTournoi } from "./tournoi.ts";
+import { TAILLES_SOIREE, composerTableau, genererInscrit, simulerTableau, type Inscrit, type JoueurInscrit, type MatchJoue, type ResultatTournoi } from "./tournoi.ts";
 
 /** le programme d'un jour précis, qui remplace la semaine type ce jour-là */
 export interface JourProgramme {
@@ -297,7 +297,7 @@ export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
   if (options.profil) options = { ...options, attributs: attributsDuProfil(options.attributs, options.profil) };
   const h = creerHasard(graine);
   const calendrier = genererCalendrier(h, DONNEES_CLUB.tournois);
-  const effectif = affecterCreneaux(effectifReel(h), graine);
+  const effectif = completerPartenairesHabituels(affecterCreneaux(effectifReel(h), graine), cle => aleaDeCle(`${graine}|${cle}`));
   const interclubs = genererInterclubs(h);
   const niveau = niveauJoueur(options.attributs, options.genre);
   // à l'arrivée, la cote officielle reflète le niveau réel
@@ -404,7 +404,7 @@ export function samediDeLaSemaine(p: Partie): string {
 export const tournoisDuWeekEnd = (p: Partie, samedi = samediDeLaSemaine(p)): Tournoi[] => p.calendrier.filter(t => t.date === samedi);
 
 /** les tournois à venir de la saison (à partir du week-end en cours) */
-export const tournoisAVenir = (p: Partie): Tournoi[] => p.calendrier.filter(t => t.date >= samediDeLaSemaine(p));
+export const tournoisAVenir = (p: Partie): Tournoi[] => p.calendrier.filter(t => t.date >= p.date);
 
 export const tournoiDe = (p: Partie, id: string): Tournoi | undefined => p.calendrier.find(t => t.id === id);
 export const inscriptionA = (p: Partie, tournoiId: string): Inscription | undefined => p.inscriptions.find(x => x.tournoiId === tournoiId);
@@ -460,10 +460,21 @@ export function inscrire(p: Partie, tournoiId: string, disciplines: Discipline[]
   const avant = inscriptionA(p, tournoiId);
   // partenaires en double et en mixte : un membre qui accepte, ou « au choix »
   const choixPartenaires: Partial<Record<Discipline, ChoixPartenaire>> = {};
+  const refus: Message[] = [];
+  const journalRefus: Evenement[] = [];
   for (const d of choix.filter(x => x !== "simple")) {
     const voulu = partenaires[d] ?? avant?.partenaires?.[d] ?? AU_CHOIX;
     if (voulu !== AU_CHOIX && !partenairesPossibles(p, t, d).some(m => m.id === voulu))
       throw new Error(`ce partenaire ne peut pas jouer le ${NOMS_DISCIPLINES[d]} avec toi à ce tournoi`);
+    // un membre déjà inscrit avec son partenaire habituel refuse : on cherche quelqu'un au choix
+    const membre = voulu !== AU_CHOIX && avant?.partenaires?.[d] !== voulu ? p.effectif.find(m => m.id === voulu) : undefined;
+    const habituel = membre ? partenaireDejaPris(p, t, d, membre) : null;
+    if (membre && habituel) {
+      refus.push(messageRefusPartenaire(membre, habituel, p.joueur.nom, libelleTournoi(t), NOMS_DISCIPLINES[d], p.date));
+      journalRefus.push({ date: p.date, type: "relation", texte: `${membre.nom} est déjà inscrit·e avec ${habituel.nom} au ${libelleTournoi(t)} : recherche d'un partenaire au choix en ${NOMS_DISCIPLINES[d]}.` });
+      choixPartenaires[d] = AU_CHOIX;
+      continue;
+    }
     choixPartenaires[d] = voulu;
   }
   const statuts: Partial<Record<Discipline, StatutInscription>> = {};
@@ -476,7 +487,24 @@ export function inscrire(p: Partie, tournoiId: string, disciplines: Discipline[]
     ...(Object.keys(choixPartenaires).length ? { partenaires: choixPartenaires } : {}),
     ...(avant?.traitee ? { traitee: avant.traitee } : {}),
   };
-  return { ...p, inscriptions: [...p.inscriptions.filter(x => x.tournoiId !== tournoiId), nouvelle] };
+  return recevoir({ ...p, inscriptions: [...p.inscriptions.filter(x => x.tournoiId !== tournoiId), nouvelle], journal: [...p.journal, ...journalRefus] }, refus);
+}
+
+/** chance qu'un membre soit déjà inscrit avec son partenaire habituel (moindre s'il apprécie beaucoup le joueur) */
+export const CHANCE_DEJA_PRIS = 0.5;
+
+/**
+ * le partenaire habituel avec qui un membre est déjà inscrit à ce tournoi,
+ * s'il l'est : même discipline, tous deux admis et disponibles ; toujours la
+ * même réponse pour un même tournoi
+ */
+export function partenaireDejaPris(p: Partie, t: Tournoi, d: Discipline, m: MembreClub): MembreClub | null {
+  const h = m.partenaireHabituel ? p.effectif.find(x => x.id === m.partenaireHabituel) : undefined;
+  if (!h || d === "simple" || (h.genre === m.genre ? "double" : "mixte") !== d) return null;
+  if (!t.disciplines.includes(d) || !peutSInscrire(classementsMembre(h)[d], t) || blessureDuMembre(p, h.id, dateDuTableau(t, d))) return null;
+  const affinite = p.relations?.[m.id]?.affinite ?? 0;
+  const chance = CHANCE_DEJA_PRIS * (1 - Math.max(0, Math.min(1, (affinite - SEUIL_PARTENAIRE) / 60)));
+  return aleaDeCle(`${p.graine}|${t.id}|${m.id}|deja-pris`) < chance ? h : null;
 }
 
 /**
@@ -530,7 +558,7 @@ function tirer(h: Hasard, p: Partie, t: Tournoi, d: Discipline, choix: ChoixPart
     return { nom, cote, niveau: Math.max(400, Math.round(cote + gaussienne(h, 0, 100))), synergie: SYNERGIE_AU_CHOIX };
   })();
   const c = composerTableau(h, d, p.joueur.genre, t.series, t.inscrits[d] ?? 12, partenaire ? [p.cotes[d], partenaire.cote] : [p.cotes[d]],
-    DONNEES_CLUB.adversaires, partenaire ? [partenaire.nom] : []);
+    DONNEES_CLUB.adversaires, partenaire ? [partenaire.nom] : [], t.soiree ? TAILLES_SOIREE : undefined);
   return {
     nom: `${capitale(NOMS_DISCIPLINES[d])} ${c.nom}`, teteDeSerie: c.teteDeSerie, inscrits: c.adversaires.length + 1,
     numero: c.numero, nombreTableaux: c.nombreTableaux, adversaires: c.adversaires, ...(partenaire ? { partenaire } : {}),
@@ -575,8 +603,12 @@ function traiterInscriptions(p: Partie): Partie {
 
 /** tirage des tableaux du week-end à venir (le lundi de la semaine du tournoi) */
 function effectuerTirages(p: Partie): Partie {
+  // le lundi : tirage des tournois de la semaine (soirées) et du week-end
   const samedi = samediDeLaSemaine(p);
-  const aTirer = inscriptionsDuWeekEnd(p, samedi).filter(x => disciplinesRetenues(x).some(d => !x.tirages?.[d]));
+  const aTirer = p.inscriptions.filter(x => {
+    const t = tournoiDe(p, x.tournoiId);
+    return t && t.date >= p.date && t.date <= samedi && disciplinesRetenues(x).some(d => !x.tirages?.[d]);
+  });
   if (!aTirer.length) return p;
   const h = creerHasard(p.hasard);
   const journal: Evenement[] = [];
@@ -602,8 +634,8 @@ function effectuerTirages(p: Partie): Partie {
 
 /** tableau du joueur ce jour-là, s'il en a un */
 function tableauDuJour(p: Partie, date: string): { ins: Inscription; t: Tournoi; d: Discipline } | null {
-  const samedi = jourSemaine(date) === 0 ? plusJours(date, -1) : date;
-  for (const ins of inscriptionsDuWeekEnd(p, samedi)) {
+  // tournois du week-end et soirées en semaine
+  for (const ins of p.inscriptions) {
     const t = tournoiDe(p, ins.tournoiId)!;
     const d = disciplinesRetenues(ins).find(x => dateDuTableau(t, x) === date);
     if (d) return { ins, t, d };
@@ -628,7 +660,7 @@ function preparerJournee(p: Partie, date: string): Partie {
   };
   const resultat = simulerTableau(h, {
     nom: tirage.nom, discipline: d, genre: p.joueur.genre, series: t.series,
-    inscrits: tirage.inscrits, format: "poules", competition: t.competition, jours: 1,
+    inscrits: tirage.inscrits, format: t.soiree ? "poule-unique" : "poules", competition: t.competition, jours: 1,
   }, joueur, tirage.adversaires);
   // les matchs qui précèdent le premier match du joueur sont déjà joués quand il entre sur le terrain
   const premier = resultat.matchs.findIndex(estMatchDuJoueur);
@@ -929,7 +961,7 @@ export function avancerJour(p: Partie): Partie {
   const forfait = blesse ? planDuJour(avecTirages, p.date).tableau : undefined;
   const prepare = forfait
     ? { ...avecTirages, journal: [...avecTirages.journal, { date: p.date, type: "tournoi" as const, texte: `${libelleTournoi(forfait.tournoi)} : forfait en ${NOMS_DISCIPLINES[forfait.discipline]} (blessure).` }] }
-    : !blesse && (jourSemaine(p.date) === 6 || jourSemaine(p.date) === 0) ? preparerJournee(avecTirages, p.date) : avecTirages;
+    : !blesse ? preparerJournee(avecTirages, p.date) : avecTirages;
   if (prepare.journee) return prepare;
   if (matchsICDuJoueur(prepare, prepare.date).length) return preparerJourneeIC(prepare);
   return finirJour(prepare, seancesDuJour(prepare, prepare.date));
@@ -987,11 +1019,10 @@ export interface PlanDuJour {
 }
 
 export function planDuJour(p: Partie, date: string): PlanDuJour {
-  const js = jourSemaine(date);
-  const samedi = js === 0 ? plusJours(date, -1) : js === 6 ? date : null;
   let tableau: PlanDuJour["tableau"];
-  if (samedi) for (const ins of inscriptionsDuWeekEnd(p, samedi)) {
-    const t = tournoiDe(p, ins.tournoiId)!;
+  for (const ins of p.inscriptions) {
+    const t = tournoiDe(p, ins.tournoiId);
+    if (!t || t.date < plusJours(date, -1) || t.date > date) continue;
     const d = ins.disciplines.find(x => dateDuTableau(t, x) === date && ins.statuts?.[x] !== "refusee");
     if (d) tableau = { tournoi: t, discipline: d, ...(ins.tirages?.[d] ? { tirage: ins.tirages[d] } : {}) };
   }

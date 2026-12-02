@@ -31,6 +31,10 @@ for (const e of dump.interclubs.equipes) {
     if (!avant || j.rencontres > avant.rencontres) equipeDe.set(j.licence, { equipe: e.numero, rencontres: j.rencontres, capitaine: !!j.capitaine && (avant?.capitaine ?? true) });
   }
 }
+const partenaireDe = new Map<string, string>(dump.all_stats
+  .filter((x: any) => !prives.has(x.Licence) && x.meilleur_partenaire_double_mixte_club?.nom && !nomsPrivesAvant(x.meilleur_partenaire_double_mixte_club.nom))
+  .map((x: any) => [x.Nom, x.meilleur_partenaire_double_mixte_club.nom]));
+function nomsPrivesAvant(nom: string) { return dump.effectif.some((m: any) => m.nom === nom && prives.has(m.licence)); }
 const membres = dump.effectif
   .map((m: any) => {
     // profil privé (RGPD) : membre anonyme, seuls son genre et son classement public sont gardés
@@ -46,6 +50,8 @@ const membres = dump.effectif
       cotes: (m.cotes as number[]).map(c => Math.round(c ?? 0)),
       equipe: eq?.equipe ?? null,
       ...(eq?.capitaine ? { capitaine: true } : {}),
+      // partenaire de double ou de mixte le plus fréquent au club (joueurs suivis par scriptsGAB)
+      ...(partenaireDe.get(m.nom) ? { partenaire: partenaireDe.get(m.nom) } : {}),
     };
   });
 const nomsDuClub = new Set<string>(dump.effectif.map((m: any) => m.nom));

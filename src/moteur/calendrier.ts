@@ -39,6 +39,8 @@ export interface Tournoi {
   joueursClub: number;
   /** pour un gros tournoi, date à laquelle chaque tableau est complet */
   complet: Partial<Record<Discipline, string>>;
+  /** tournoi de soirée : en semaine pendant les vacances, une discipline, poules de 4 ou 5 */
+  soiree?: boolean;
 }
 
 /** les inscriptions ouvrent 3 mois avant le tournoi et ferment 10 jours avant */
@@ -54,6 +56,7 @@ export const clotureInscriptions = (t: Tournoi) => plusJours(t.date, -CLOTURE_IN
  * double, simple le samedi et double le dimanche
  */
 export function jourDuTableau(t: Tournoi, d: Discipline): 0 | 1 {
+  if (t.soiree) return 0;
   if (d === "double") return t.disciplines.includes("simple") ? 1 : 0;
   if (d === "mixte") return t.disciplines.includes("simple") && !t.disciplines.includes("double") ? 1
     : t.disciplines.includes("simple") ? 0 : 1;
@@ -230,7 +233,59 @@ export function genererCalendrier(h: Hasard, reels: readonly TournoiReel[] = [],
     for (let i = 0; i < nb; i++) tournois.push(genererTournoi(h, samedi, i));
     reels.filter(r => r.date === samedi).forEach((r, i) => tournois.push(genererTournoi(h, samedi, nb + i, r)));
   }
-  return tournois;
+  return [...tournois, ...genererSoirees(h, saison)].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** vacances scolaires de la zone A (Grenoble) hors Noël : Toussaint, hiver, printemps */
+export function vacancesScolaires(saison = 0): { nom: string; debut: string; fin: string }[] {
+  return [
+    { nom: "Toussaint", debut: "2026-10-17", fin: "2026-11-01" },
+    { nom: "hiver", debut: "2027-02-06", fin: "2027-02-21" },
+    { nom: "printemps", debut: "2027-04-03", fin: "2027-04-18" },
+  ].map(v => ({ ...v, debut: dateDeSaison(v.debut, saison), fin: dateDeSaison(v.fin, saison) }));
+}
+
+/** les organisateurs de soirées, près de Grenoble */
+const SOIREES: readonly { ville: string; modele: string }[] = [
+  { ville: "Meylan", modele: "Meylan To Night" }, { ville: "Sassenage", modele: "Sassenage Afterwork" },
+  { ville: "Échirolles", modele: "Nocturne d’Échirolles" }, { ville: "Saint-Égrève", modele: "Soirée Bad de Saint-Égrève" },
+  { ville: "Eybens", modele: "Eybens by Night" }, { ville: "Fontaine", modele: "Afterwork de Fontaine" },
+];
+
+/**
+ * tournois de soirée : trois ou quatre par période de vacances, du mardi au
+ * vendredi, une discipline, 12 à 20 inscrits répartis en poules de 4 ou 5
+ */
+function genererSoirees(h: Hasard, saison: number): Tournoi[] {
+  const res: Tournoi[] = [];
+  const numeros = new Map<string, number>();
+  for (const v of vacancesScolaires(saison)) {
+    const soirs: string[] = [];
+    for (let d = v.debut; d <= v.fin; d = plusJours(d, 1)) if ([2, 3, 4, 5].includes(jourSemaine(d))) soirs.push(d);
+    const nb = entier(h, 3, 4);
+    for (let i = 0; i < nb && soirs.length; i++) {
+      const date = soirs.splice(entier(h, 0, soirs.length - 1), 1)[0];
+      const org = choisir(h, SOIREES);
+      const lieu = VILLES.find(x => x.nom === org.ville)!;
+      const discipline = choisir<Discipline>(h, ["double", "double", "mixte", "mixte", "simple"]);
+      const inscrits = entier(h, 12, 20);
+      // des séries larges : les poules par niveau font le tri
+      const premier = entier(h, 0, 2);
+      const series = GROUPES_SERIES.slice(premier, premier + 3).flat().sort((a, b) => rangClassement(a) - rangClassement(b));
+      res.push({
+        id: `soiree-${date}-${i}`, nom: org.modele, ville: org.ville, distance: Math.round(distanceKm(GRENOBLE, lieu)),
+        lat: lieu.lat, lon: lieu.lon, date, competition: "tournoi", series, disciplines: [discipline],
+        inscrits: { [discipline]: inscrits }, capacite: { [discipline]: inscrits + entier(h, 0, 6) }, gros: false, complet: {},
+        joueursClub: entier(h, 2, 8), soiree: true,
+      });
+    }
+  }
+  // numérotées dans l'ordre de la saison : « Meylan To Night N°1 », « N°2 »…
+  return res.sort((a, b) => a.date.localeCompare(b.date)).map(t => {
+    const n = (numeros.get(t.nom) ?? 0) + 1;
+    numeros.set(t.nom, n);
+    return { ...t, nom: `${t.nom} N°${n}` };
+  });
 }
 
 /** un joueur peut s'inscrire si son classement fait partie des séries admises */

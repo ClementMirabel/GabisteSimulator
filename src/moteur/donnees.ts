@@ -11,7 +11,7 @@ import type { Discipline } from "./niveau.ts";
 /** un membre du club ; un profil privé (RGPD) n'a que son genre et son classement public */
 export type MembreReel =
   | { anonyme: true; genre: Genre; classements: Classement[] }
-  | { anonyme?: undefined; nom: string; genre: Genre; categorie: string; jeune: boolean; classements: Classement[]; cotes: number[]; equipe: number | null; capitaine?: boolean };
+  | { anonyme?: undefined; nom: string; genre: Genre; categorie: string; jeune: boolean; classements: Classement[]; cotes: number[]; equipe: number | null; capitaine?: boolean; partenaire?: string };
 
 /** un adversaire (simple) ou une paire (double, mixte, l'homme d'abord) déjà rencontré par des joueurs du club */
 export interface AdversaireConnu {

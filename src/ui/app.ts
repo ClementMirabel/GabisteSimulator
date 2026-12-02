@@ -670,6 +670,7 @@ const joursEntre = (a: string, b: string) => Math.round((jourDe(b).getTime() - j
 
 /** « Les 12 et 13 sept. » */
 function datesTournoi(t: Tournoi): string {
+  if (t.soiree) return `${JOURS[jourDe(t.date).getUTCDay()]} ${jourDe(t.date).getUTCDate()} ${MOIS_COURTS[jourDe(t.date).getUTCMonth()]} · soirée`;
   const d = jourDe(t.date), l = jourDe(plusJours(t.date, 1));
   return d.getUTCMonth() === l.getUTCMonth()
     ? `Les ${d.getUTCDate()} et ${l.getUTCDate()} ${MOIS_COURTS[d.getUTCMonth()]}`

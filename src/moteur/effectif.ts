@@ -27,6 +27,8 @@ export interface MembreClub {
   creneaux?: string[];
   /** capitaine de son équipe d'interclubs */
   capitaine?: boolean;
+  /** partenaire habituel de double ou de mixte (identifiant d'un membre) */
+  partenaireHabituel?: string;
 }
 
 /** [sexe, jeune, meilleur classement, nombre de joueurs] : répartition réelle du club, sans les noms */
@@ -79,6 +81,7 @@ export function genererEffectif(h: Hasard): MembreClub[] {
  * garde un nom fictif. Le niveau réel s'écarte un peu de la cote.
  */
 export function effectifReel(h: Hasard, membres: readonly MembreReel[] = DONNEES_CLUB.membres): MembreClub[] {
+  const ids = new Map(membres.flatMap((m, i) => (m.anonyme ? [] : [[m.nom, `m${i + 1}`] as const])));
   return membres.map((m, i) => {
     const cotes = {} as Cotes, niveau = {} as Cotes;
     DISCIPLINES.forEach((d, j) => {
@@ -96,6 +99,7 @@ export function effectifReel(h: Hasard, membres: readonly MembreReel[] = DONNEES
       cotes, niveau,
       equipe: m.anonyme ? null : m.equipe,
       ...(!m.anonyme && m.capitaine ? { capitaine: true } : {}),
+      ...(!m.anonyme && m.partenaire && ids.has(m.partenaire) ? { partenaireHabituel: ids.get(m.partenaire)! } : {}),
     };
   });
 }
@@ -157,4 +161,24 @@ export function ajusterEquipes(effectif: readonly MembreClub[]): MembreClub[] {
     }
   }
   return effectif.map(m => ({ ...m, equipe: equipes.get(m.id) ?? null }));
+}
+
+/**
+ * partenaires habituels : ceux connus par les données du club, et pour la
+ * moitié des autres adultes un partenaire de niveau proche croisé aux mêmes
+ * créneaux (double ou mixte), réciproque
+ */
+export function completerPartenairesHabituels(effectif: readonly MembreClub[], alea: (cle: string) => number): MembreClub[] {
+  const partenaire = new Map<string, string>();
+  for (const m of effectif) if (m.partenaireHabituel) { partenaire.set(m.id, m.partenaireHabituel); partenaire.set(m.partenaireHabituel, m.id); }
+  const candidats = effectif.filter(m => !m.jeune && (m.creneaux?.length ?? 0) > 0);
+  for (const m of candidats) {
+    if (partenaire.has(m.id) || alea(`${m.id}|habituel`) >= 0.5) continue;
+    const mixte = alea(`${m.id}|habituel-mixte`) < 0.4;
+    const libre = candidats
+      .filter(x => x.id !== m.id && !partenaire.has(x.id) && (mixte ? x.genre !== m.genre : x.genre === m.genre) && x.creneaux!.some(c => m.creneaux!.includes(c)))
+      .sort((a, b) => Math.abs(valeurIC(a) - valeurIC(m)) - Math.abs(valeurIC(b) - valeurIC(m)))[0];
+    if (libre) { partenaire.set(m.id, libre.id); partenaire.set(libre.id, m.id); }
+  }
+  return effectif.map(m => (partenaire.has(m.id) ? { ...m, partenaireHabituel: partenaire.get(m.id)! } : m));
 }
