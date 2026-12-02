@@ -544,3 +544,17 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .notifications-fermer { position: absolute; top: -0.7rem; left: -0.7rem; width: 1.6rem; height: 1.6rem; padding: 0; border-radius: 50%; font-size: 0.7rem; box-shadow: 0 2px 8px rgb(0 0 0 / 0.15); }
 @keyframes arrivee { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .notification { animation: none; } }
+.tel-bulle.moi { align-self: flex-end; background: #d9fdd3; border-radius: 12px 4px 12px 12px; }
+.fil-sms .tel-bulle.moi { background: #2f7cf6; color: #fff; border-radius: 16px 16px 4px 16px; }
+.fil-sms .tel-bulle.moi .tel-heure { color: rgb(255 255 255 / 0.8); }
+@media (prefers-color-scheme: dark) { .tel-bulle.moi { background: #144d37; } }
+.tel-choix { align-self: flex-start; display: flex; flex-wrap: wrap; gap: 0.35rem; max-width: 90%; margin: 0.1rem 0 0.3rem; }
+.tel-choix button { font-size: 0.8rem; padding: 0.3rem 0.65rem; border-radius: 999px; border-color: var(--accent); color: var(--accent); background: var(--surface); }
+.tel-choix button:hover:not(:disabled) { background: var(--accent-doux); }
+.tel-saisie { display: grid; gap: 0.3rem; }
+.tel-action { width: 100%; border-radius: 999px; font-size: 0.85rem; }
+.tel-indice { font-size: 0.75rem; color: var(--discret); }
+.entraineur h2 { margin-top: 0; }
+.ligne-entraineur { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.6rem; margin: 0.4rem 0 0.6rem; }
+.grille-entrainement > div > .carte + .carte { margin-top: 1rem; }
+.barre.ok > span { background: var(--ok); }

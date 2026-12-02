@@ -1,0 +1,139 @@
+/**
+ * La relation avec l'entraîneur. La confiance (0 à 100) monte avec la
+ * présence aux séances encadrées et les retours du joueur, baisse quand il
+ * manque une séance de sa semaine type. Elle module ce que le joueur tire
+ * des séances encadrées (l'entraîneur conseille davantage ceux qu'il suit)
+ * et, à partir d'un seuil, l'entraîneur accepte de lui préparer un plan
+ * d'entraînement autour de ses tournois.
+ */
+import { ATTRIBUTS, type Attribut, type Attributs } from "./attributs.ts";
+import { plusJours, jourSemaine } from "./calendrier.ts";
+import { THEMES_SEANCE } from "./club.ts";
+import { CATALOGUE, type SeanceProgrammee } from "./seances.ts";
+
+export interface SuiviEntraineur {
+  /** 0 à 100 */
+  confiance: number;
+  /** séances encadrées suivies, et manquées alors qu'elles étaient dans la semaine type */
+  presences: number;
+  absences: number;
+  /** absences d'affilée (l'entraîneur s'en inquiète à partir de deux) */
+  absencesDeSuite?: number;
+  /** retours donnés après une séance */
+  retours: number;
+  /** thème demandé par le joueur, travaillé plus souvent jusqu'à la date indiquée */
+  souhait?: { theme: string; jusquau: string };
+  /** date du dernier plan demandé */
+  dernierPlan?: string;
+}
+
+export const SUIVI_INITIAL: SuiviEntraineur = { confiance: 30, presences: 0, absences: 0, retours: 0 };
+export const GAIN_PRESENCE = 1.5;
+export const PERTE_ABSENCE = 4;
+export const GAIN_RETOUR = 2;
+/** confiance à partir de laquelle l'entraîneur prépare un plan d'entraînement */
+export const SEUIL_PLAN = 50;
+/** délai entre deux plans */
+export const DELAI_PLAN = 28;
+/** durée pendant laquelle un thème demandé revient plus souvent, et sa probabilité */
+export const DUREE_SOUHAIT = 28;
+export const CHANCE_THEME_SOUHAITE = 0.5;
+
+const borner = (x: number) => Math.max(0, Math.min(100, x));
+
+/** effet de la confiance sur la qualité d'encadrement : ×0,9 à ×1,1 */
+export const effetConfiance = (confiance: number) => 0.9 + borner(confiance) / 500;
+
+export const tauxPresence = (s: SuiviEntraineur): number | null =>
+  s.presences + s.absences ? s.presences / (s.presences + s.absences) : null;
+
+export function noterSeance(s: SuiviEntraineur, presente: boolean): SuiviEntraineur {
+  return presente
+    ? { ...s, presences: s.presences + 1, absencesDeSuite: 0, confiance: borner(s.confiance + GAIN_PRESENCE) }
+    : { ...s, absences: s.absences + 1, absencesDeSuite: (s.absencesDeSuite ?? 0) + 1, confiance: borner(s.confiance - PERTE_ABSENCE) };
+}
+
+export function donnerRetour(s: SuiviEntraineur, date: string, themeSouhaite?: string): SuiviEntraineur {
+  return {
+    ...s, retours: s.retours + 1, confiance: borner(s.confiance + GAIN_RETOUR),
+    ...(themeSouhaite ? { souhait: { theme: themeSouhaite, jusquau: plusJours(date, DUREE_SOUHAIT) } } : {}),
+  };
+}
+
+export const peutDemanderPlan = (s: SuiviEntraineur, date: string) =>
+  s.confiance >= SEUIL_PLAN && (!s.dernierPlan || plusJours(s.dernierPlan, DELAI_PLAN) <= date);
+
+/** le thème qui travaille le plus l'attribut le plus faible du joueur (hors attributs mentaux et physiques purs) */
+export function themePourProgresser(attributs: Attributs): string {
+  const faibles = [...ATTRIBUTS].sort((a, b) => attributs[a] - attributs[b]);
+  for (const a of faibles) {
+    const theme = THEMES_SEANCE.find(t => t.accent[0] === a) ?? THEMES_SEANCE.find(t => t.accent.includes(a));
+    if (theme) return theme.nom;
+  }
+  return THEMES_SEANCE[0].nom;
+}
+
+export interface PlanEntrainement {
+  /** semaine type proposée */
+  creneaux: string[];
+  perso: Partial<Record<number, SeanceProgrammee[]>>;
+  /** jours aménagés autour des tournois */
+  exceptions: Record<string, { creneaux: string[]; perso: SeanceProgrammee[] }>;
+  /** explication lisible, une ligne par point */
+  lignes: string[];
+}
+
+const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const jourEnClair = (iso: string) => `${JOURS[jourSemaine(iso)]} ${Number(iso.slice(8, 10))}/${iso.slice(5, 7)}`;
+
+/** la séance perso du catalogue qui travaille le mieux un attribut, sans être trop lourde */
+function seancePour(a: Attribut): SeanceProgrammee | null {
+  const s = CATALOGUE.filter(x => x.encadrement === "seul" && x.intensite <= 7 && (x.effets[a] ?? 0) > 0)
+    .sort((x, y) => (y.effets[a] ?? 0) - (x.effets[a] ?? 0))[0];
+  return s ? { id: s.id, duree: s.duree } : null;
+}
+
+/**
+ * plan sur quatre semaines : les séances encadrées accessibles, deux midis,
+ * une séance perso sur le point faible, et un affûtage avant chaque tournoi
+ * (veille au repos, avant-veille sans séance perso, récupération le lundi)
+ */
+export function proposerPlan(args: {
+  date: string;
+  attributs: Attributs;
+  creneauxEncadres: string[];
+  creneauxActuels: string[];
+  /** jours de tableau à venir, avec le nom du tournoi */
+  tournois: { date: string; nom: string }[];
+  nomsAttributs: Record<Attribut, string>;
+}): PlanEntrainement {
+  const { date, attributs, creneauxEncadres, creneauxActuels, tournois, nomsAttributs } = args;
+  const midis = creneauxActuels.filter(c => c.startsWith("midi-"));
+  const midisPlan = midis.length >= 2 ? midis : [...new Set([...midis, "midi-1", "midi-4"])].slice(0, Math.max(2, midis.length));
+  const creneaux = [...new Set([...creneauxEncadres, ...midisPlan])];
+  const faible = [...ATTRIBUTS].filter(a => seancePour(a)).sort((a, b) => attributs[a] - attributs[b])[0];
+  const seance = seancePour(faible)!;
+  const nomSeance = CATALOGUE.find(x => x.id === seance.id)!.nom;
+  const lignes = [
+    `Séances encadrées : ${creneauxEncadres.length ? "toutes celles auxquelles tu as accès, on ne les rate pas" : "aucune pour l'instant"}.`,
+    `Jeu libre le midi : ${midisPlan.length} fois par semaine, pour le volume de jeu.`,
+    `Le jeudi, en plus : ${nomSeance.toLowerCase()} (${seance.duree} min), pour travailler ${nomsAttributs[faible].toLowerCase()}.`,
+  ];
+  const exceptions: PlanEntrainement["exceptions"] = {};
+  const fin = plusJours(date, 28);
+  const jours = [...new Set(tournois.filter(t => t.date > date && t.date <= fin).map(t => t.date))].sort();
+  for (const jt of jours) {
+    // un week-end de tournoi : on part du premier jour de tableau
+    const premier = jourSemaine(jt) === 0 && jours.includes(plusJours(jt, -1)) ? null : jt;
+    if (!premier) continue;
+    const veille = plusJours(premier, -1), avantVeille = plusJours(premier, -2);
+    if (veille > date) exceptions[veille] = { creneaux: [], perso: [] };
+    if (avantVeille > date) exceptions[avantVeille] = { creneaux: creneaux.filter(c => !c.startsWith("midi-")), perso: [] };
+    const lundi = plusJours(premier, jourSemaine(premier) === 6 ? 2 : 1);
+    exceptions[lundi] = { creneaux, perso: [{ id: "recup-active", duree: 30 }] };
+    const nom = tournois.find(t => t.date === premier)!.nom;
+    lignes.push(`${nom} : pas de midi ni de séance perso le ${jourEnClair(avantVeille)}, repos complet le ${jourEnClair(veille)}, récupération active le ${jourEnClair(lundi)}.`);
+  }
+  if (!jours.length) lignes.push("Pas de tournoi dans les quatre semaines : on charge un peu plus, c'est le moment de progresser.");
+  return { creneaux, perso: { 4: [seance] }, exceptions, lignes };
+}

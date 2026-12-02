@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+import { jourSemaine, plusJours } from "./calendrier";
+import { SEUIL_PLAN, SUIVI_INITIAL, effetConfiance, noterSeance, proposerPlan, tauxPresence } from "./entraineur";
+import { ATTRIBUTS, attributsUniformes } from "./attributs";
+import {
+  avancerJour, avancerSemaine, definirJour, demanderPlan, nouvellePartie, peutProposerVerre, proposerVerre, repondre, reponseExpiree, type Partie,
+} from "./partie";
+import { GROUPES, venusAuVerre } from "./social";
+import { PROFIL_D7 } from "./scenarios";
+
+const partie = (graine = 1) => nouvellePartie({ nom: "Camille Roux", genre: "femme", attributs: PROFIL_D7 }, graine);
+const jusquA = (p: Partie, date: string) => { while (p.date < date) p = avancerJour(p); return p; };
+const nomsAttributs = Object.fromEntries(ATTRIBUTS.map(a => [a, a])) as Record<(typeof ATTRIBUTS)[number], string>;
+
+describe("entraîneur", () => {
+  it("la présence fait monter la confiance, une séance de la semaine type manquée la fait baisser", () => {
+    expect(noterSeance(SUIVI_INITIAL, true).confiance).toBeGreaterThan(SUIVI_INITIAL.confiance);
+    expect(noterSeance(SUIVI_INITIAL, false).confiance).toBeLessThan(SUIVI_INITIAL.confiance);
+    expect(tauxPresence(noterSeance(noterSeance(SUIVI_INITIAL, true), false))).toBe(0.5);
+    expect(effetConfiance(0)).toBeCloseTo(0.9);
+    expect(effetConfiance(100)).toBeCloseTo(1.1);
+  });
+
+  it("un mois de mardis : la présence est notée ; sauter deux mardis inquiète l'entraîneur", () => {
+    let p = avancerSemaine(avancerSemaine(avancerSemaine(avancerSemaine(partie()))));
+    expect(p.entraineur!.presences).toBeGreaterThanOrEqual(4);
+    expect(p.entraineur!.confiance).toBeGreaterThan(SUIVI_INITIAL.confiance);
+    // deux mardis sans y aller
+    const mardis = [0, 1, 2, 3, 4, 5, 6].map(i => plusJours(p.date, i)).filter(d => jourSemaine(d) === 2);
+    const mardi = mardis[0];
+    p = definirJour(definirJour(p, mardi, { creneaux: [], perso: [] }), plusJours(mardi, 7), { creneaux: [], perso: [] });
+    p = jusquA(p, plusJours(mardi, 8));
+    expect(p.entraineur!.absences).toBe(2);
+    expect(p.messages!.some(m => m.fil === "entraineur" && /deux/.test(m.texte))).toBe(true);
+  });
+
+  it("retour sur une séance : la confiance monte, un thème demandé revient plus souvent", () => {
+    let p = partie(5);
+    for (let i = 0; i < 70 && !p.messages!.some(m => m.action?.type === "retour-seance"); i++) p = avancerJour(p);
+    const demande = p.messages!.find(m => m.action?.type === "retour-seance")!;
+    expect(demande).toBeDefined();
+    const avant = p.entraineur!.confiance;
+    const choix = demande.choix!.some(c => c.id === "theme") ? "theme" : "top";
+    p = repondre(p, demande.id, choix);
+    expect(p.entraineur!.confiance).toBeGreaterThan(avant);
+    expect(p.messages!.some(m => m.moi && m.fil === "entraineur")).toBe(true);
+    if (choix === "theme") expect(p.entraineur!.souhait?.theme).toBe((demande.action as { themeSouhaite: string }).themeSouhaite);
+    expect(() => repondre(p, demande.id, "top")).toThrow();
+  });
+
+  it("le plan : refusé tant que la confiance est basse, puis proposé et appliqué au programme", () => {
+    let p = partie();
+    expect(() => demanderPlan(p)).toThrow();
+    p = { ...p, entraineur: { ...SUIVI_INITIAL, confiance: SEUIL_PLAN + 5 } };
+    p = demanderPlan(p);
+    const plan = p.messages!.find(m => m.action?.type === "plan")!;
+    expect(plan.choix!.map(c => c.id)).toContain("appliquer");
+    p = repondre(p, plan.id, "appliquer");
+    expect(p.programme.creneaux).toContain("mardi");
+    expect(p.programme.creneaux.filter(c => c.startsWith("midi-")).length).toBeGreaterThanOrEqual(2);
+    expect(p.programme.perso[4]?.length).toBe(1);
+    expect(() => demanderPlan(p)).toThrow(/récemment/);
+  });
+
+  it("un plan aménage la semaine d'un tournoi : repos la veille, récupération après", () => {
+    const plan = proposerPlan({
+      date: "2026-10-01", attributs: attributsUniformes(50), creneauxEncadres: ["mardi"], creneauxActuels: ["mardi"],
+      tournois: [{ date: "2026-10-17", nom: "Tournoi test" }, { date: "2026-10-18", nom: "Tournoi test" }], nomsAttributs,
+    });
+    expect(plan.exceptions["2026-10-16"]).toEqual({ creneaux: [], perso: [] });
+    expect(plan.exceptions["2026-10-19"].perso[0].id).toBe("recup-active");
+    expect(plan.lignes.some(l => l.includes("Tournoi test"))).toBe(true);
+  });
+});
+
+describe("vie du club", () => {
+  it("un verre proposé au début : peu de monde ; avec de l'affinité, les amis viennent", () => {
+    const p = partie();
+    const presents = p.effectif.filter(m => !m.jeune).slice(0, 20);
+    // des inconnus ne viennent pas ; des connaissances récentes rarement ; des amis souvent
+    expect(venusAuVerre(presents, {}, "test")).toHaveLength(0);
+    const connus = (affinite: number) => Object.fromEntries(presents.map(m => [m.id, { affinite, seances: 2, matchs: 0 }]));
+    expect(venusAuVerre(presents, connus(5), "test").length).toBeLessThan(venusAuVerre(presents, connus(80), "test").length);
+  });
+
+  it("proposer un verre un soir de séance, la réponse arrive le soir même", () => {
+    let p = jusquA(partie(), "2026-09-08");  // un mardi
+    expect(peutProposerVerre(p)).toBe(true);
+    p = proposerVerre(p);
+    expect(peutProposerVerre(p)).toBe(false);
+    p = avancerJour(p);
+    expect(p.journal.some(e => e.type === "relation" && /verre/i.test(e.texte))).toBe(true);
+    expect(p.messages!.filter(m => m.fil === "groupe-club" && m.date === "2026-09-08").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("le running se lance ; le rejoindre amène des sorties le dimanche, qui rapprochent", () => {
+    const running = GROUPES[0];
+    let p = jusquA(partie(), plusJours(running.lancement, 1));
+    const annonce = p.messages!.find(m => m.action?.type === "rejoindre")!;
+    p = repondre(p, annonce.id, "oui");
+    expect(p.social!.groupes).toContain(running.fil);
+    for (let i = 0; i < 42 && !p.messages!.some(m => m.action?.type === "sortie"); i++) p = avancerJour(p);
+    const sortie = p.messages!.find(m => m.action?.type === "sortie")!;
+    expect(sortie).toBeDefined();
+    const date = (sortie.action as { date: string }).date;
+    p = repondre(p, sortie.id, "oui");
+    expect(p.programme.exceptions[date].perso.some(s => s.id === "footing")).toBe(true);
+    p = jusquA(p, plusJours(date, 1));
+    expect(p.journal.some(e => e.texte.includes(running.titre))).toBe(true);
+    expect(reponseExpiree(sortie, p.date)).toBe(true);
+  });
+});

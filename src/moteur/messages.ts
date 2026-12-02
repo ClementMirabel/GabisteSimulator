@@ -6,8 +6,20 @@
  */
 import { aleaDeCle, type Genre } from "./club.ts";
 import type { MembreClub } from "./effectif.ts";
+import type { PlanEntrainement } from "./entraineur.ts";
+import type { GroupeClub } from "./social.ts";
 
 export type Canal = "mail" | "sms" | "whatsapp";
+
+/** ce que déclenche la réponse du joueur à un message */
+export type ActionMessage =
+  | { type: "retour-seance"; theme: string; themeSouhaite: string }
+  | { type: "plan"; plan: PlanEntrainement }
+  | { type: "rejoindre"; groupe: string }
+  | { type: "sortie"; groupe: string; date: string }
+  | { type: "invitation-verre"; date: string; hote: string; participants: string[] };
+
+export interface ChoixMessage { id: string; libelle: string }
 
 export interface Message {
   id: string;
@@ -24,6 +36,12 @@ export interface Message {
   lu?: boolean;
   /** heure affichée, HH:MM */
   heure: string;
+  /** message écrit par le joueur */
+  moi?: boolean;
+  /** réponses proposées au joueur, et celle qu'il a choisie */
+  choix?: ChoixMessage[];
+  reponse?: string;
+  action?: ActionMessage;
 }
 
 /** personnages du club (fictifs) */
@@ -177,3 +195,127 @@ export const nonLus = (messages: readonly Message[] | undefined) => (messages ??
 /** marque comme lus les messages d'une conversation */
 export const marquerLus = (messages: readonly Message[], fil: string): Message[] =>
   messages.map(m => (m.fil === fil && !m.lu ? { ...m, lu: true } : m));
+
+// ---------------------------------------------------------------- réponses du joueur
+
+/** le message que le joueur envoie (ses messages sont lus d'office) */
+export function messageDuJoueur(
+  base: Pick<Message, "fil" | "titreFil" | "canal">, nomJoueur: string, texte: string, date: string, heure: string, cle: string,
+): Message {
+  return { id: `${date}|${cle}|moi`, date, heure, ...base, de: nomJoueur, texte, moi: true, lu: true };
+}
+
+/** heure un peu après une autre (réponse) */
+export const heureApres = (heure: string, cle: string, min = 2, max = 40) => {
+  const [h, m] = heure.split(":").map(Number);
+  const t = Math.min(23 * 60 + 59, h * 60 + m + min + Math.floor(aleaDeCle(`${cle}|delai`) * (max - min)));
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+};
+
+/** une réponse écrite par un autre (entraîneur, membre) dans une conversation */
+export function reponseDe(base: Pick<Message, "fil" | "titreFil" | "canal">, de: string, texte: string, date: string, heure: string, cle: string): Message {
+  return { id: `${date}|${cle}`, date, heure, ...base, de, texte };
+}
+
+// ---------------------------------------------------------------- entraîneur
+
+export const FIL_ENTRAINEUR = { fil: "entraineur", titreFil: ENTRAINEUR, canal: "sms" as const };
+
+/** après une séance encadrée, l'entraîneur demande un retour */
+export function demandeRetour(nomJoueur: string, theme: string, themeSouhaite: string, date: string): Message {
+  const cle = `${date}|retour`;
+  return message({
+    date, ...FIL_ENTRAINEUR, de: ENTRAINEUR, heure: heureDe(cle, 21, 23),
+    texte: choisirTexte(cle, [
+      `Salut ${prenomDe(nomJoueur)}, la séance « ${theme} » de ce soir, ça t'a plu ?`,
+      `Petit retour sur la séance « ${theme} » ? J'essaie d'adapter le contenu au groupe.`,
+      `Alors, ce « ${theme} » ? Trop dur, trop facile ? Dis-moi 🙂`,
+    ]),
+    choix: [
+      { id: "top", libelle: "Top, merci ! 👍" },
+      { id: "facile", libelle: "Un peu trop facile" },
+      { id: "dur", libelle: "Un peu dur pour moi" },
+      ...(themeSouhaite !== theme ? [{ id: "theme", libelle: `J'aimerais travailler : ${themeSouhaite.toLowerCase()}` }] : []),
+    ],
+    action: { type: "retour-seance", theme, themeSouhaite },
+  }, cle);
+}
+
+export const TEXTES_RETOUR: Record<string, (souhait: string) => string> = {
+  top: () => "Merci, ça fait plaisir ! À la prochaine 💪",
+  facile: () => "Noté ! Je te mettrai avec des joueurs un peu plus forts sur les prochains exercices.",
+  dur: () => "Ok, c'est normal au début. Prends le temps de bien placer le geste, la vitesse viendra.",
+  theme: souhait => `Bonne idée, on fera du « ${souhait.toLowerCase()} » dans les prochaines semaines.`,
+};
+
+/** l'entraîneur remarque deux absences de suite */
+export function messageAbsences(nomJoueur: string, date: string): Message {
+  const cle = `${date}|absences`;
+  return message({
+    date, ...FIL_ENTRAINEUR, de: ENTRAINEUR, heure: heureDe(cle, 21, 23),
+    texte: choisirTexte(cle, [
+      `On ne t'a pas vu aux deux dernières séances ${prenomDe(nomJoueur)}, tout va bien ?`,
+      `Hello, ça fait deux séances que tu n'es pas venu·e. La régularité, c'est la clé pour progresser 😉`,
+    ]),
+  }, cle);
+}
+
+/** le plan d'entraînement préparé par l'entraîneur */
+export function messagePlan(plan: PlanEntrainement, date: string, heure: string): Message {
+  return message({
+    date, ...FIL_ENTRAINEUR, de: ENTRAINEUR, heure,
+    texte: `Voilà ce que je te propose pour les quatre prochaines semaines :\n\n${plan.lignes.map(l => `• ${l}`).join("\n")}\n\nSi ça te va, je te le mets en place.`,
+    choix: [{ id: "appliquer", libelle: "Appliquer ce plan ✅" }, { id: "plus-tard", libelle: "Merci, je regarde" }],
+    action: { type: "plan", plan },
+  }, `${date}|plan`);
+}
+
+// ---------------------------------------------------------------- vie du club
+
+/** un groupe se lance : annonce sur le groupe du club */
+export function annonceGroupe(g: GroupeClub, auteur: MembreClub, date: string): Message {
+  const cle = `${date}|${g.fil}|lancement`;
+  const activite = g.seance.id === "footing" ? "courir" : "rouler";
+  return message({
+    date, canal: "whatsapp", fil: GROUPE_CLUB.fil, titreFil: GROUPE_CLUB.titre, de: auteur.nom, heure: heureDe(cle, 12, 21),
+    texte: `Hello tout le monde ! On lance « ${g.titre} » : rendez-vous le ${g.rendezVous} pour ${activite} ensemble, tous niveaux. Qui veut être ajouté au groupe ?`,
+    choix: [{ id: "oui", libelle: "Moi ! 🙋" }, { id: "non", libelle: "Pas pour moi" }],
+    action: { type: "rejoindre", groupe: g.fil },
+  }, cle);
+}
+
+/** une sortie proposée sur le groupe */
+export function messageSortie(g: GroupeClub, auteur: MembreClub, date: string, dateSortie: string): Message {
+  const cle = `${dateSortie}|${g.fil}|sortie`;
+  const activite = g.seance.id === "footing" ? "Footing" : "Sortie vélo";
+  return message({
+    date, canal: "whatsapp", fil: g.fil, titreFil: g.titre, de: auteur.nom, heure: heureDe(cle, 8, 20),
+    texte: choisirTexte(cle, [
+      `${activite} ce ${g.rendezVous}, qui vient ? 🙌`,
+      `On remet ça ce ${g.rendezVous} ? ${g.seance.id === "footing" ? "Allure tranquille, une petite heure." : "Parcours roulant, pause café à mi-chemin ☕"}`,
+      `${activite} ce week-end, ${g.rendezVous}. Motivé·es ?`,
+    ]),
+    choix: [{ id: "oui", libelle: "Je viens 💪" }, { id: "non", libelle: "Pas cette fois" }],
+    action: { type: "sortie", groupe: g.fil, date: dateSortie },
+  }, cle);
+}
+
+/** un membre propose un verre pour le lendemain soir */
+export function messageInvitationVerre(hote: MembreClub, nomJoueur: string, date: string, dateVerre: string, participants: string[]): Message {
+  const cle = `${dateVerre}|${hote.id}|verre`;
+  return message({
+    date, canal: "whatsapp", fil: hote.id, titreFil: hote.nom, de: hote.nom, heure: heureDe(cle, 21, 23),
+    texte: choisirTexte(cle, [
+      `Hey ${prenomDe(nomJoueur)} ! On se fait un verre demain soir avec quelques-uns du club ? 🍻`,
+      `Demain soir on va boire un coup en ville avec deux-trois personnes du club, tu viens ?`,
+      `Ça te dit un verre demain après le boulot ? On sera quelques gabistes 😄`,
+    ]),
+    choix: [{ id: "oui", libelle: "Carrément 🍻" }, { id: "non", libelle: "Pas demain, désolé" }],
+    action: { type: "invitation-verre", date: dateVerre, hote: hote.id, participants },
+  }, cle);
+}
+
+export const TEXTE_PROPOSITION_VERRE = "Qui est chaud pour un verre après la séance ce soir ? 🍻";
+export const REPONSES_VERRE_OUI = ["Chaud 🍻", "Je viens !", "Ok pour moi 🙌", "Go, à toute !", "J'arrive après la douche 😄"];
+export const REPONSES_VERRE_NON = ["Pas ce soir, je suis crevé·e 😴", "Désolé, je bosse tôt demain", "Une prochaine fois !"];
+export const choisirReponse = (cle: string, liste: readonly string[]) => choisirTexte(cle, liste);

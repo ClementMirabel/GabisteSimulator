@@ -140,10 +140,15 @@ export function aleaDeCle(cle: string): number {
  * la graine de la partie et de la date : connus à l'avance, identiques si on
  * rejoue.
  */
-export function seanceDuCreneauLe(c: Creneau, date: string, graine: number): SeanceProgrammee {
+export function seanceDuCreneauLe(
+  c: Creneau, date: string, graine: number, souhait?: { theme: string; jusquau: string; chance: number },
+): SeanceProgrammee {
   const base = seanceDuCreneau(c);
   const variation = Math.round((0.7 + 0.6 * aleaDeCle(`${graine}|${date}|${c.id}|qualite`)) * 100) / 100;
   if (c.seance !== "club-dirige") return { ...base, variation };
-  const theme = THEMES_SEANCE[Math.floor(aleaDeCle(`${graine}|${date}|${c.id}|theme`) * THEMES_SEANCE.length)];
+  // un thème demandé par le joueur revient plus souvent pendant quelques semaines
+  const demande = souhait && date <= souhait.jusquau && aleaDeCle(`${graine}|${date}|${c.id}|souhait`) < souhait.chance
+    ? THEMES_SEANCE.find(t => t.nom === souhait.theme) : undefined;
+  const theme = demande ?? THEMES_SEANCE[Math.floor(aleaDeCle(`${graine}|${date}|${c.id}|theme`) * THEMES_SEANCE.length)];
   return { ...base, variation, theme: { nom: theme.nom, accent: [...theme.accent] } };
 }

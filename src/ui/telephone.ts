@@ -12,6 +12,16 @@ export interface EtatTelephone {
   fil: string | null;
 }
 
+/** ce que le joueur peut écrire de lui-même, selon la conversation */
+export interface ActionsTelephone {
+  /** proposer un verre ce soir (groupe du club, un soir de séance) */
+  verre: boolean;
+  /** demander un plan à l'entraîneur : possible, sinon pourquoi */
+  plan: { possible: boolean; raison: string };
+  /** une réponse proposée a expiré (sortie passée) */
+  expiree: (m: Message) => boolean;
+}
+
 export const APPS: Record<Canal, { nom: string; icone: string }> = {
   sms: { nom: "Messages", icone: "💬" },
   whatsapp: { nom: "WhatsApp", icone: "🟢" },
@@ -60,6 +70,10 @@ function ecranAccueil(messages: readonly Message[], date: string): string {
 
 function listeConversations(messages: readonly Message[], canal: Canal, date: string): string {
   const fils = new Map<string, Message[]>();
+  // l'entraîneur est toujours joignable par SMS, même avant son premier message
+  if (canal === "sms" && !messages.some(m => m.fil === "entraineur")) {
+    fils.set("entraineur", [{ id: "entraineur-vide", date, heure: "", canal: "sms", fil: "entraineur", titreFil: "Nicolas · entraîneur", de: "", texte: "Écrire à l'entraîneur", lu: true }]);
+  }
   for (const m of messages.filter(x => x.canal === canal)) fils.set(m.fil, [...(fils.get(m.fil) ?? []), m]);
   const lignes = [...fils.values()].map(ms => ms.sort((a, b) => ordre(a).localeCompare(ordre(b)))).sort((a, b) => ordre(b.at(-1)!).localeCompare(ordre(a.at(-1)!)));
   return `<div class="tel-barre"><button class="tel-retour" data-action="tel-retour" aria-label="Retour à l'accueil">‹</button><b>${APPS[canal].nom}</b><span></span></div>
@@ -74,7 +88,19 @@ function listeConversations(messages: readonly Message[], canal: Canal, date: st
   }).join("") : `<p class="tel-vide">Aucun message pour l'instant.</p>`}</div>`;
 }
 
-function filConversation(messages: readonly Message[], canal: Canal, fil: string, date: string): string {
+function zoneSaisie(canal: Canal, fil: string, actions: ActionsTelephone): string {
+  if (canal === "mail") return "";
+  if (fil === "groupe-club" && actions.verre) {
+    return `<div class="tel-saisie"><button class="tel-action" data-action="tel-verre">🍻 Proposer un verre après la séance de ce soir</button></div>`;
+  }
+  if (fil === "entraineur") {
+    return `<div class="tel-saisie"><button class="tel-action" data-action="tel-plan" ${actions.plan.possible ? "" : "disabled"}>📋 Demander un plan d'entraînement</button>
+      ${actions.plan.possible ? "" : `<span class="tel-indice">${esc(actions.plan.raison)}</span>`}</div>`;
+  }
+  return `<div class="tel-saisie tel-indice">Réponds avec les propositions sous les messages.</div>`;
+}
+
+function filConversation(messages: readonly Message[], canal: Canal, fil: string, date: string, actions: ActionsTelephone): string {
   const ms = messages.filter(m => m.fil === fil).sort((a, b) => ordre(a).localeCompare(ordre(b)));
   const titre = ms[0]?.titreFil ?? "";
   const groupe = fil.startsWith("groupe");
@@ -85,19 +111,23 @@ function filConversation(messages: readonly Message[], canal: Canal, fil: string
       <div class="tel-mail-tete">${avatar(m.de, true)}<div><b>${esc(m.de)}</b><div class="discret">${m.heure}</div></div></div>
       <h3>${esc(m.objet ?? "")}</h3><div class="tel-texte">${esc(m.texte)}</div></article>`;
     if (!m.de) return `${separateur}<div class="tel-systeme">${esc(m.texte)}</div>`;
+    if (m.moi) return `${separateur}<div class="tel-bulle moi"><span class="tel-texte">${esc(m.texte)}</span><span class="tel-heure">${m.heure}</span></div>`;
+    const choix = m.choix && !m.reponse && !actions.expiree(m)
+      ? `<div class="tel-choix">${m.choix.map(c => `<button data-action="tel-repondre" data-id="${esc(m.id)}" data-choix="${esc(c.id)}">${esc(c.libelle)}</button>`).join("")}</div>`
+      : "";
     return `${separateur}<div class="tel-bulle">${groupe ? `<b class="tel-auteur" style="--teinte:${Math.floor(aleaDeCle(`avatar|${m.de}`) * 360)}">${esc(m.de)}</b>` : ""}
-      <span class="tel-texte">${esc(m.texte)}</span><span class="tel-heure">${m.heure}</span></div>`;
+      <span class="tel-texte">${esc(m.texte)}</span><span class="tel-heure">${m.heure}</span></div>${choix}`;
   }).join("");
   return `<div class="tel-barre"><button class="tel-retour" data-action="tel-app" data-canal="${canal}" aria-label="Retour aux conversations">‹</button>
     ${avatar(titre, true)}<b class="tel-titre-fil">${esc(titre)}</b><span></span></div>
   <div class="tel-fil fil-${canal}">${corps}</div>
-  ${canal === "mail" ? "" : `<div class="tel-saisie" aria-hidden="true">Répondre arrivera bientôt…</div>`}`;
+  ${zoneSaisie(canal, fil, actions)}`;
 }
 
 /** le téléphone ouvert, à droite de l'écran */
-export function panneauTelephone(etat: EtatTelephone, messages: readonly Message[], date: string): string {
+export function panneauTelephone(etat: EtatTelephone, messages: readonly Message[], date: string, actions: ActionsTelephone): string {
   if (!etat.ouvert) return "";
-  const ecran = etat.app && etat.fil ? filConversation(messages, etat.app, etat.fil, date)
+  const ecran = etat.app && etat.fil ? filConversation(messages, etat.app, etat.fil, date, actions)
     : etat.app ? listeConversations(messages, etat.app, date) : ecranAccueil(messages, date);
   return `<aside class="telephone" aria-label="Téléphone">
     <div class="tel-statut"><span>GAB</span><span class="tel-encoche"></span><button class="tel-fermer" data-action="telephone" aria-label="Fermer le téléphone">✕</button></div>

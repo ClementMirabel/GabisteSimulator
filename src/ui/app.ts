@@ -18,7 +18,7 @@ import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
 import { DISCIPLINES, SEUILS_COTE, classementDeCote, type Discipline } from "../moteur/niveau.ts";
 import {
   avancerJour, avancerJusquAuTournoi, avancerSemaine, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
-  lectureForme, lireFil, modifiable, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
+  lectureForme, lireFil, modifiable, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   AU_CHOIX, partenairesPossibles, projeterForme, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
 import { CATALOGUE, chargeDe, typeSeance, type FamilleSeance, type SeanceProgrammee } from "../moteur/seances.ts";
@@ -29,6 +29,7 @@ import { classementsMembre } from "../moteur/effectif.ts";
 import { CODES_IC, DIVISIONS, classementPoule as classementPouleIC, nomEquipe, type PouleIC } from "../moteur/interclubs.ts";
 import { charger, effacer, enregistrer, exporter, importer } from "./sauvegarde.ts";
 import { boutonTelephone, notifications, panneauTelephone, type EtatTelephone } from "./telephone.ts";
+import { SEUIL_PLAN, peutDemanderPlan, tauxPresence, SUIVI_INITIAL, DELAI_PLAN } from "../moteur/entraineur.ts";
 import type { Canal, Message } from "../moteur/messages.ts";
 
 type Onglet = "accueil" | "entrainement" | "tournois" | "club";
@@ -607,7 +608,7 @@ function ongletEntrainement(p: Partie): string {
         ${calendrierMois(p, true)}
         <p class="legende"><span class="seance club">Club</span><span class="seance midi">Midi</span><span class="seance perso">Perso</span><span class="etiquette-tournoi">Tournoi inscrit</span><span><span class="marque">●</span> jour réglé à part</span></p>
       </section>
-      <div>${panneauJour}</div>
+      <div>${panneauJour}${blocEntraineur(p)}</div>
     </div>
   </div>`;
 }
@@ -1278,15 +1279,42 @@ function ecranPartie(p: Partie): string {
   ${message ? `<div class="message">${esc(message)}</div>` : ""}
   ${fin ? `<div class="bandeau-fin">Fin de saison : classé <b>${p.classements.simple}/${p.classements.double}/${p.classements.mixte}</b> après ${p.resultats.length} tableaux joués.</div>` : ""}
   <main class="contenu">${contenu}</main>
-  ${panneauTelephone(telephone, p.messages ?? [], p.date)}
+  ${panneauTelephone(telephone, p.messages ?? [], p.date, actionsTelephone(p))}
   ${telephone.ouvert ? "" : notifications(nouveauxMessages)}
   ${fenetreBilan()}`;
+}
+
+/** ce que le joueur peut écrire de lui-même dans son téléphone */
+function actionsTelephone(p: Partie) {
+  const suivi = p.entraineur ?? SUIVI_INITIAL;
+  const possible = !p.terminee && !p.journee && peutDemanderPlan(suivi, p.date);
+  const raison = suivi.confiance < SEUIL_PLAN
+    ? `L'entraîneur te connaît encore peu (confiance ${Math.round(suivi.confiance)}/${SEUIL_PLAN}) : viens aux séances, donne-lui des retours.`
+    : `Dernier plan le ${dateCourte(suivi.dernierPlan!)} : un nouveau plan est possible ${DELAI_PLAN} jours après.`;
+  return { verre: peutProposerVerre(p), plan: { possible, raison }, expiree: (m: Message) => reponseExpiree(m, p.date) };
+}
+
+/** carte de l'entraîneur (onglet Entraînement) : confiance, présence, demandes */
+function blocEntraineur(p: Partie): string {
+  const s = p.entraineur ?? SUIVI_INITIAL;
+  const taux = tauxPresence(s);
+  const actions = actionsTelephone(p);
+  return `<section class="carte entraineur">
+    <h2>Nicolas, ton entraîneur</h2>
+    <div class="ligne-entraineur"><span>Confiance</span>${barre(s.confiance, 100, s.confiance >= SEUIL_PLAN ? "ok" : "")}<b>${Math.round(s.confiance)}</b></div>
+    <p class="discret">Présence aux séances encadrées : <b>${taux == null ? "pas encore de séance" : `${Math.round(taux * 100)} %`}</b>${taux == null ? "" : ` (${s.presences} sur ${s.presences + s.absences})`}
+      · ${s.retours} retour${s.retours > 1 ? "s" : ""} donné${s.retours > 1 ? "s" : ""}${s.souhait && s.souhait.jusquau >= p.date ? ` · thème demandé : <b>${esc(s.souhait.theme.toLowerCase())}</b> jusqu'au ${dateCourte(s.souhait.jusquau).replace(/\.$/, "")}` : ""}.</p>
+    <p class="discret">Plus il te fait confiance, plus tu tires de ses séances (de −10 % à +10 %). À partir de ${SEUIL_PLAN}, il te prépare un plan autour de tes tournois.</p>
+    <button data-action="tel-plan" ${actions.plan.possible ? "" : "disabled"} title="${esc(actions.plan.possible ? "Lui demander un plan pour les quatre prochaines semaines" : actions.plan.raison)}">📋 Demander un plan d'entraînement</button>
+  </section>`;
 }
 
 function rendre() {
   const actif = document.activeElement as HTMLInputElement | null;
   const idActif = actif?.id, curseur = actif?.selectionStart ?? null;
   racine.innerHTML = partie ? ecranPartie(partie) : ecranNouvellePartie();
+  // une conversation s'ouvre sur ses derniers messages
+  racine.querySelector(".tel-fil")?.scrollTo(0, 1e6);
   if (idActif) {
     const el = document.getElementById(idActif) as HTMLInputElement | null;
     if (el) { el.focus(); if (curseur != null && "setSelectionRange" in el) el.setSelectionRange(curseur, curseur); }
@@ -1376,6 +1404,11 @@ function surClic(ev: Event) {
       Object.assign(telephone, { ouvert: true, app: el.dataset.canal as Canal, fil: el.dataset.fil! }); nouveauxMessages = [];
       return agir(() => lireFil(p, el.dataset.fil!));
     case "notif-fermer": nouveauxMessages = []; return rendre();
+    case "tel-repondre": return agir(() => repondre(p, el.dataset.id!, el.dataset.choix!));
+    case "tel-verre": return agir(() => proposerVerre(p));
+    case "tel-plan":
+      Object.assign(telephone, { ouvert: true, app: "sms", fil: "entraineur" }); nouveauxMessages = [];
+      return agir(() => lireFil(demanderPlan(p), "entraineur"));
     case "f-ville": filtres.ville = el.dataset.ville && filtres.ville !== el.dataset.ville ? el.dataset.ville : null; return rendre();
     case "f-defaut":
       Object.assign(filtres, { disciplines: new Set(DISCIPLINES), niveaux: null, ouvert: true, bientot: true, places: false, inscrits: false, rayon: 150, mois: "", ville: null, recherche: "" });

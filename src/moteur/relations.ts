@@ -55,6 +55,10 @@ export function affecterCreneaux(effectif: MembreClub[], graine: number): Membre
   });
 }
 
+/** membres présents à un créneau ce jour-là (chacun vient environ 85 % du temps) */
+export const presentsAuCreneau = (effectif: readonly MembreClub[], creneauId: string, date: string, graine: number) =>
+  effectif.filter(m => m.creneaux?.includes(creneauId) && aleaDeCle(`${graine}|${date}|${m.id}|present`) < 0.85);
+
 /**
  * membres avec qui le joueur joue pendant une séance du club : 3 à 5 parmi les
  * présents ce jour-là, plutôt de son niveau ; gain d'affinité pour chacun
@@ -62,7 +66,7 @@ export function affecterCreneaux(effectif: MembreClub[], graine: number): Membre
 export function rencontresDeSeance(
   effectif: MembreClub[], creneauId: string, date: string, graine: number, valeurJoueur: number,
 ): { id: string; gain: number }[] {
-  const presents = effectif.filter(m => m.creneaux?.includes(creneauId) && aleaDeCle(`${graine}|${date}|${m.id}|present`) < 0.85);
+  const presents = presentsAuCreneau(effectif, creneauId, date, graine);
   const proximite = (m: MembreClub) => Math.max(0.15, 1 - Math.abs(valeurIC(m) - valeurJoueur) / 600);
   const tries = presents
     .map(m => ({ m, score: proximite(m) * aleaDeCle(`${graine}|${date}|${creneauId}|${m.id}|choix`) }))
