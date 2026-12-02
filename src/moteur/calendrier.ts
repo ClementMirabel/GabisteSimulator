@@ -20,6 +20,9 @@ export interface Tournoi {
   ville: string;
   /** distance à vol d'oiseau depuis Grenoble, en km */
   distance: number;
+  /** coordonnées de la ville (pour la carte) */
+  lat?: number;
+  lon?: number;
   /** samedi (AAAA-MM-JJ) ; le tournoi dure le samedi et le dimanche */
   date: string;
   competition: TypeCompetition;
@@ -192,6 +195,7 @@ function genererTournoi(h: Hasard, date: string, n: number, reel?: TournoiReel):
   }
   return {
     id: `${date}-${n}`, nom: reel?.nom ?? nomDuTournoi(h, ville, date), ville, distance: Math.round(distanceKm(GRENOBLE, lieu)),
+    lat: lieu.lat, lon: lieu.lon,
     date, competition: "tournoi", series, disciplines, inscrits, capacite, gros, complet,
     // les joueurs du club vont surtout aux tournois proches
     joueursClub: reel?.joueursClub

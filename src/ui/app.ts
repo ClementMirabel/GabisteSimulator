@@ -808,7 +808,9 @@ function carteTournois(p: Partie, tournois: Tournoi[]): string {
   const parVille = new Map<string, Tournoi[]>();
   for (const t of tournois) parVille.set(t.ville, [...(parVille.get(t.ville) ?? []), t]);
   const points = [...parVille.entries()].map(([ville, ts]) => {
-    const v = VILLES.find(x => x.nom === ville)!;
+    // coordonnées du tournoi (tournois réels hors de la liste des villes), sinon celles de la ville connue
+    const v = ts[0].lat != null && ts[0].lon != null ? { lat: ts[0].lat, lon: ts[0].lon } : VILLES.find(x => x.nom === ville);
+    if (!v) return "";
     const [x, y] = projeter(v.lat, v.lon);
     const inscrit = ts.some(t => inscriptionA(p, t.id));
     const ouvert = ts.some(t => p.date >= ouvertureInscriptions(t) && p.date <= clotureInscriptions(t));
