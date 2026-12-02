@@ -11,7 +11,8 @@
     "equilibrage:forme": "node scripts/equilibrage-forme.ts",
     "equilibrage:progression": "node scripts/equilibrage-progression.ts",
     "equilibrage": "npm run equilibrage:forme && npm run equilibrage:progression && npm run equilibrage:tournoi",
-    "equilibrage:tournoi": "node scripts/equilibrage-tournoi.ts"
+    "equilibrage:tournoi": "node scripts/equilibrage-tournoi.ts",
+    "saison": "node scripts/saison-auto.ts"
   },
   "devDependencies": {
     "typescript": "~7.0.2",
