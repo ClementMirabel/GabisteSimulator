@@ -1,0 +1,400 @@
+/**
+ * Simulation d'un tableau de tournoi : génération des inscrits, poules puis
+ * élimination directe (ou élimination directe seule), matchs joués avec la
+ * forme du moment, score, charge physique et points de cote officielle.
+ *
+ * Les adversaires ont une cote officielle tirée dans les séries du tableau et
+ * un niveau réel qui s'en écarte un peu (sous-cotés, sur-cotés). Tous les
+ * calculs de points prennent la cote d'avant le tournoi (mise à jour
+ * hebdomadaire, 03.06 § 3.1).
+ */
+import { CLASSEMENTS, type Classement } from "./classements.ts";
+import type { Genre } from "./club.ts";
+import { COEFFICIENTS_COMPETITION, COTE_MAX, COTE_MIN, pointsMatchDouble, pointsMatchSimple, type TypeCompetition } from "./cote.ts";
+import { ajouterCharge, avancerJour, lireForme, type EtatForme } from "./forme.ts";
+import { choisir, entier, gaussienne, type Hasard } from "./hasard.ts";
+import type { Attributs } from "./attributs.ts";
+import { niveauJoueur, probaVictoire, SEUILS_COTE, type Discipline } from "./niveau.ts";
+
+/**
+ * formats de tableau (Guide du Badminton, annexe 03.01.A12) :
+ * - poules : poules de 3 ou 4 puis élimination directe (2 sortants par poule) ;
+ * - poule-unique : tous les inscrits se rencontrent (3 à 7 inscrits) ;
+ * - elimination : élimination directe (possible dès 8 inscrits, obligatoire à partir de 33)
+ */
+export type FormatTableau = "poules" | "poule-unique" | "elimination";
+
+/** vérifie qu'un format est autorisé pour ce nombre d'inscrits (annexe 03.01.A12) ; lève une erreur sinon */
+export function verifierFormat(format: FormatTableau, inscrits: number): void {
+  const refus = (raison: string) => { throw new Error(`format « ${format} » impossible avec ${inscrits} inscrits : ${raison}`); };
+  if (inscrits < 3) refus("3 inscrits au minimum");
+  if (inscrits >= 33 && format !== "elimination") refus("élimination directe obligatoire à partir de 33");
+  if (format === "elimination" && inscrits < 8) refus("élimination directe possible à partir de 8");
+  if (format === "poule-unique" && inscrits > 7) refus("poule unique de 7 au plus");
+  if (format === "poules" && nombrePoules(inscrits) > 10) refus("10 poules au plus");
+}
+
+/** nombre de poules du format « poules » : une seule jusqu'à 5 inscrits, puis des poules de 4 complétées par des poules de 3 */
+export const nombrePoules = (inscrits: number): number => (inscrits <= 5 ? 1 : Math.ceil(inscrits / 4));
+
+export interface ConfigTableau {
+  nom: string;
+  discipline: Discipline;
+  genre: Genre;
+  /** séries admises, par exemple ["D7", "D8"] */
+  series: Classement[];
+  /** nombre d'inscrits (joueurs en simple, paires en double), joueur compris */
+  inscrits: number;
+  format: FormatTableau;
+  competition: TypeCompetition;
+  /** 1 : tout le même jour ; 2 : poules le premier jour, sortie de poule le lendemain */
+  jours: 1 | 2;
+}
+
+/** un joueur (simple) ou une paire (double, mixte) inscrit au tableau */
+export interface Participant {
+  id: number;
+  noms: string[];
+  /** cotes officielles avant le tournoi (une par joueur) */
+  cotes: number[];
+  /** cote de niveau réelle (moyenne pour une paire) ; pour le joueur, recalculée à chaque match */
+  niveau: number;
+  /** forme du jour d'un adversaire, en points de cote */
+  formeDuJour: number;
+  joueur: boolean;
+}
+
+export interface JoueurInscrit {
+  nom: string;
+  attributs: Attributs;
+  genre: Genre;
+  /** état de forme le matin du premier jour */
+  forme: EtatForme;
+  /** cote officielle du joueur dans la discipline */
+  cote: number;
+  /** partenaire en double et en mixte */
+  partenaire?: { nom: string; cote: number; niveau: number };
+}
+
+export interface SetJoue { a: number; b: number }
+
+export interface MatchJoue {
+  tour: string;
+  /** 0 = premier jour */
+  jour: number;
+  a: Participant;
+  b: Participant;
+  vainqueur: "a" | "b";
+  sets: SetJoue[];
+  /** minutes */
+  duree: number;
+  /** probabilité que A gagne, au moment du match */
+  probaA: number;
+  /** pour les matchs du joueur : sa forme au moment du match et les points de cote du match */
+  formeJoueur?: number;
+  pointsJoueur?: number;
+}
+
+export interface ResultatTournoi {
+  config: ConfigTableau;
+  participants: Participant[];
+  poules: Participant[][];
+  matchs: MatchJoue[];
+  /** stade atteint par le joueur : « poule », « quart de finale »…, ou « vainqueur » */
+  stade: string;
+  vainqueur: Participant;
+  victoires: number;
+  defaites: number;
+  /** total des points de cote du tournoi pour le joueur */
+  pointsCote: number;
+  coteAvant: number;
+  coteApres: number;
+  /** charge physique (UA) du joueur pour chaque jour du tournoi */
+  chargesParJour: number[];
+}
+
+// ---------------------------------------------------------------- inscrits
+
+const PRENOMS_H = ["Lucas", "Hugo", "Théo", "Nathan", "Louis", "Arthur", "Jules", "Mathis", "Tom", "Enzo", "Maxime", "Antoine",
+  "Paul", "Romain", "Quentin", "Julien", "Thomas", "Alexandre", "Baptiste", "Clément", "Victor", "Adrien", "Bastien", "Florian"];
+const PRENOMS_F = ["Emma", "Léa", "Chloé", "Manon", "Camille", "Inès", "Jade", "Louise", "Sarah", "Clara", "Lucie", "Julie",
+  "Marie", "Pauline", "Laura", "Océane", "Anaïs", "Margaux", "Charlotte", "Elise", "Mathilde", "Zoé", "Lisa", "Noémie"];
+const NOMS = ["Martin", "Bernard", "Dubois", "Durand", "Lefèvre", "Moreau", "Laurent", "Simon", "Michel", "Garcia", "David",
+  "Bertrand", "Roux", "Vincent", "Fournier", "Morel", "Girard", "André", "Mercier", "Blanc", "Guérin", "Boyer", "Garnier",
+  "Chevalier", "Faure", "Robin", "Clément", "Gauthier", "Perrin", "Morin", "Masson", "Henry", "Rousseau", "Mathieu"];
+
+/** écart type entre cote officielle et niveau réel des adversaires (sous-cotés, sur-cotés) */
+const ECART_NIVEAU = 120;
+/** écart type de la forme du jour des adversaires, en points de cote */
+const ECART_FORME_DU_JOUR = 50;
+
+const sexe = (g: Genre) => (g === "homme" ? "H" : "F");
+
+/** cote officielle tirée au hasard dans une série (entre son seuil et celui de la série au-dessus) */
+function coteDansSerie(h: Hasard, serie: Classement, genre: Genre, d: Discipline): number {
+  const seuils = SEUILS_COTE[sexe(genre)][d];
+  const bas = serie === "NC" ? COTE_MIN : seuils[serie];
+  const iSuivante = CLASSEMENTS.indexOf(serie) + 1;
+  const haut = iSuivante < CLASSEMENTS.length ? seuils[CLASSEMENTS[iSuivante] as Exclude<Classement, "NC">] : bas + 400;
+  return entier(h, bas, Math.max(bas, haut - 1));
+}
+
+function genererAdversaire(h: Hasard, cfg: ConfigTableau, id: number): Participant {
+  const nb = cfg.discipline === "simple" ? 1 : 2;
+  const genres: Genre[] = cfg.discipline === "mixte" ? ["homme", "femme"] : [cfg.genre, cfg.genre];
+  const noms: string[] = [], cotes: number[] = [], niveaux: number[] = [];
+  for (let i = 0; i < nb; i++) {
+    const g = genres[i];
+    noms.push(`${choisir(h, g === "homme" ? PRENOMS_H : PRENOMS_F)} ${choisir(h, NOMS)}`);
+    const cote = coteDansSerie(h, choisir(h, cfg.series), g, cfg.discipline);
+    cotes.push(cote);
+    niveaux.push(Math.max(COTE_MIN, cote + gaussienne(h, 0, ECART_NIVEAU)));
+  }
+  const moyenne = niveaux.reduce((a, b) => a + b, 0) / nb;
+  return { id, noms, cotes, niveau: moyenne, formeDuJour: gaussienne(h, 0, ECART_FORME_DU_JOUR), joueur: false };
+}
+
+const coteOfficielle = (p: Participant) => p.cotes.reduce((a, b) => a + b, 0) / p.cotes.length;
+
+// ---------------------------------------------------------------- score
+
+/** probabilité de gagner un set telle que la probabilité de gagner le match en 2 sets gagnants soit `p` */
+function probaSet(p: number): number {
+  let bas = 0, haut = 1;
+  for (let i = 0; i < 40; i++) {
+    const m = (bas + haut) / 2;
+    if (m * m * (3 - 2 * m) < p) bas = m; else haut = m;
+  }
+  return (bas + haut) / 2;
+}
+
+/** score d'un set gagné ; plus le set est déséquilibré, moins le perdant marque */
+function scoreSet(h: Hasard, ps: number): [number, number] {
+  const perdant = Math.max(0, Math.round(gaussienne(h, 18 - 25 * Math.abs(ps - 0.5), 3)));
+  if (perdant <= 19) return [21, perdant];
+  if (perdant >= 29) return [30, 29];
+  return [perdant + 2, perdant];  // prolongation : 2 points d'écart
+}
+
+/** déroulé d'un match ; `p` = probabilité que A gagne */
+function tirerMatch(h: Hasard, p: number): { vainqueur: "a" | "b"; sets: SetJoue[] } {
+  const ps = probaSet(p);
+  const sets: SetJoue[] = [];
+  let a = 0, b = 0;
+  while (a < 2 && b < 2) {
+    const [g, perd] = scoreSet(h, ps);
+    if (h.suivant() < ps) { sets.push({ a: g, b: perd }); a++; } else { sets.push({ a: perd, b: g }); b++; }
+  }
+  return { vainqueur: a === 2 ? "a" : "b", sets };
+}
+
+/** secondes par point joué, pauses comprises (un 21-15 21-15 dure une demi-heure) */
+const SECONDES_PAR_POINT = 25;
+const INTENSITE_MATCH = 8;
+
+// ---------------------------------------------------------------- tableau
+
+/** ordre des têtes de série dans un tableau de taille puissance de 2 : 1, 8, 4, 5, 2, 7, 3, 6… */
+function ordreTableau(taille: number): number[] {
+  let o = [1];
+  while (o.length < taille) {
+    const m = o.length * 2;
+    o = o.flatMap(s => [s, m + 1 - s]);
+  }
+  return o;
+}
+
+const nomTour = (restants: number) =>
+  restants === 2 ? "finale" : restants === 4 ? "demi-finale" : restants === 8 ? "quart de finale"
+    : restants === 16 ? "huitième de finale" : `tour de ${restants}`;
+
+interface Contexte {
+  h: Hasard;
+  cfg: ConfigTableau;
+  joueur: JoueurInscrit;
+  matchs: MatchJoue[];
+  jour: number;
+  etatDuJour: EtatForme;
+  chargeDuJour: number;
+  chargesParJour: number[];
+}
+
+/** facteur de fatigue entre deux matchs de la même journée selon la récupération (50 → 1 ; 80 → 0,7) */
+const facteurRecuperation = (recuperation: number) => Math.max(0.6, Math.min(1.3, 1.5 - recuperation / 100));
+
+function passerAuJour(ctx: Contexte, jour: number) {
+  while (ctx.jour < jour) {
+    ctx.chargesParJour.push(ctx.chargeDuJour);
+    ctx.etatDuJour = avancerJour(ctx.etatDuJour, ctx.chargeDuJour);
+    ctx.chargeDuJour = 0;
+    ctx.jour++;
+  }
+}
+
+function jouer(ctx: Contexte, tour: string, a: Participant, b: Participant): MatchJoue {
+  const { cfg, joueur } = ctx;
+  let formeJoueur: number | undefined;
+  const niveauDe = (p: Participant) => {
+    if (!p.joueur) return p.niveau + p.formeDuJour;
+    const fatigue = ctx.chargeDuJour * facteurRecuperation(joueur.attributs.recuperation);
+    formeJoueur = lireForme(ajouterCharge(ctx.etatDuJour, fatigue)).forme;
+    const moi = niveauJoueur(joueur.attributs, joueur.genre, formeJoueur)[cfg.discipline].cote;
+    return joueur.partenaire ? (moi + joueur.partenaire.niveau) / 2 : moi;
+  };
+  const probaA = probaVictoire(niveauDe(a), niveauDe(b), cfg.discipline);
+  const { vainqueur, sets } = tirerMatch(ctx.h, probaA);
+  const points = sets.reduce((s, x) => s + x.a + x.b, 0);
+  const duree = (points * SECONDES_PAR_POINT) / 60;
+  const match: MatchJoue = { tour, jour: ctx.jour, a, b, vainqueur, sets, duree, probaA };
+  const camp = a.joueur ? "a" : b.joueur ? "b" : null;
+  if (camp) {
+    const moi = camp === "a" ? a : b, adv = camp === "a" ? b : a;
+    const victoire = vainqueur === camp;
+    const e = COEFFICIENTS_COMPETITION[cfg.competition];
+    match.pointsJoueur = cfg.discipline === "simple"
+      ? pointsMatchSimple(moi.cotes[0], adv.cotes[0], victoire, e)
+      : pointsMatchDouble([moi.cotes[0], moi.cotes[1]], [adv.cotes[0], adv.cotes[1]], victoire, e)[0];
+    match.formeJoueur = formeJoueur;
+    ctx.chargeDuJour += duree * INTENSITE_MATCH;
+  }
+  ctx.matchs.push(match);
+  return match;
+}
+
+const gagnant = (m: MatchJoue) => (m.vainqueur === "a" ? m.a : m.b);
+
+/** classement d'une poule : victoires, puis différence de sets, puis différence de points */
+function classerPoule(poule: Participant[], matchs: MatchJoue[]): Participant[] {
+  const stats = new Map(poule.map(p => [p.id, { v: 0, sets: 0, pts: 0 }]));
+  for (const m of matchs) {
+    const sa = stats.get(m.a.id)!, sb = stats.get(m.b.id)!;
+    (m.vainqueur === "a" ? sa : sb).v++;
+    for (const s of m.sets) {
+      sa.sets += s.a > s.b ? 1 : -1; sb.sets += s.b > s.a ? 1 : -1;
+      sa.pts += s.a - s.b; sb.pts += s.b - s.a;
+    }
+  }
+  const cle = (p: Participant) => { const s = stats.get(p.id)!; return [s.v, s.sets, s.pts, coteOfficielle(p)]; };
+  return [...poule].sort((x, y) => {
+    const a = cle(x), b = cle(y);
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return b[i] - a[i];
+    return 0;
+  });
+}
+
+/** élimination directe ; `tetes` = participants classés du meilleur au moins bon ; renvoie le vainqueur et le stade du joueur */
+function elimination(ctx: Contexte, tetes: Participant[], placement?: (Participant | null)[]): { vainqueur: Participant; stade: string | null } {
+  let taille = 1;
+  while (taille < tetes.length) taille *= 2;
+  let tour: (Participant | null)[] = placement ?? ordreTableau(taille).map(s => tetes[s - 1] ?? null);
+  let stade: string | null = null;
+  while (tour.length > 1) {
+    const nom = nomTour(tour.length);
+    const suivant: (Participant | null)[] = [];
+    for (let i = 0; i < tour.length; i += 2) {
+      const a = tour[i], b = tour[i + 1];
+      if (!a || !b) { suivant.push(a ?? b); continue; }  // exempt
+      const m = jouer(ctx, nom, a, b);
+      const g = gagnant(m);
+      if ((a.joueur || b.joueur) && !g.joueur) stade = nom;
+      suivant.push(g);
+    }
+    tour = suivant;
+  }
+  return { vainqueur: tour[0]!, stade };
+}
+
+/**
+ * placement des sortants de poule : les premiers dans l'ordre des têtes de
+ * série, les deuxièmes ensuite, en évitant que deux joueurs d'une même poule
+ * se retrouvent au premier tour
+ */
+function placementSortants(premiers: Participant[], seconds: Participant[], pouleDe: Map<number, number>): (Participant | null)[] {
+  const tetes = [...premiers, ...seconds.slice().reverse()];
+  let taille = 1;
+  while (taille < tetes.length) taille *= 2;
+  const place = ordreTableau(taille).map(s => tetes[s - 1] ?? null);
+  for (let essai = 0; essai < 10; essai++) {
+    let conflit = false;
+    for (let i = 0; i < place.length; i += 2) {
+      const a = place[i], b = place[i + 1];
+      if (!a || !b || pouleDe.get(a.id) !== pouleDe.get(b.id)) continue;
+      conflit = true;
+      // échange le second de ce match avec le second d'un autre match sans créer de nouveau conflit
+      const iSecond = seconds.includes(a) ? i : i + 1;
+      for (let j = 0; j < place.length; j += 2) {
+        if (j === i) continue;
+        const jSecond = place[j] && seconds.includes(place[j]!) ? j : place[j + 1] && seconds.includes(place[j + 1]!) ? j + 1 : -1;
+        if (jSecond < 0) continue;
+        const autrePremier = place[jSecond === j ? j + 1 : j];
+        const ok = pouleDe.get(place[jSecond]!.id) !== pouleDe.get(place[iSecond === i ? i + 1 : i]!.id)
+          && (!autrePremier || pouleDe.get(place[iSecond]!.id) !== pouleDe.get(autrePremier.id));
+        if (ok) { [place[iSecond], place[jSecond]] = [place[jSecond], place[iSecond]]; break; }
+      }
+    }
+    if (!conflit) break;
+  }
+  return place;
+}
+
+export function simulerTableau(h: Hasard, cfg: ConfigTableau, joueur: JoueurInscrit): ResultatTournoi {
+  verifierFormat(cfg.format, cfg.inscrits);
+  const moi: Participant = {
+    id: 0,
+    noms: joueur.partenaire ? [joueur.nom, joueur.partenaire.nom] : [joueur.nom],
+    cotes: joueur.partenaire ? [joueur.cote, joueur.partenaire.cote] : [joueur.cote],
+    niveau: 0, formeDuJour: 0, joueur: true,
+  };
+  const participants = [moi, ...Array.from({ length: cfg.inscrits - 1 }, (_, i) => genererAdversaire(h, cfg, i + 1))];
+  const tetes = [...participants].sort((x, y) => coteOfficielle(y) - coteOfficielle(x));
+  const ctx: Contexte = {
+    h, cfg, joueur, matchs: [], jour: 0, etatDuJour: joueur.forme, chargeDuJour: 0, chargesParJour: [],
+  };
+
+  let poules: Participant[][] = [];
+  let stade: string;
+  let vainqueur: Participant;
+  if (cfg.format === "elimination") {
+    const r = elimination(ctx, tetes);
+    vainqueur = r.vainqueur;
+    stade = r.stade ?? "vainqueur";
+  } else {
+    // poules de 3 ou 4 (ou poule unique), têtes de série réparties en serpentin
+    const nbPoules = cfg.format === "poule-unique" ? 1 : nombrePoules(cfg.inscrits);
+    poules = Array.from({ length: nbPoules }, () => []);
+    tetes.forEach((p, i) => {
+      const rang = Math.floor(i / nbPoules), pos = i % nbPoules;
+      poules[rang % 2 === 0 ? pos : nbPoules - 1 - pos].push(p);
+    });
+    const classements = poules.map((poule, ip) => {
+      const debut = ctx.matchs.length;
+      for (let i = 0; i < poule.length; i++)
+        for (let j = i + 1; j < poule.length; j++) jouer(ctx, `poule ${String.fromCharCode(65 + ip)}`, poule[i], poule[j]);
+      return classerPoule(poule, ctx.matchs.slice(debut));
+    });
+    if (nbPoules === 1) {
+      vainqueur = classements[0][0];
+      stade = vainqueur.joueur ? "vainqueur" : "poule";
+    } else {
+      passerAuJour(ctx, cfg.jours - 1);
+      const pouleDe = new Map(poules.flatMap((p, i) => p.map(x => [x.id, i] as const)));
+      const premiers = classements.map(c => c[0]), seconds = classements.map(c => c[1]);
+      const qualifie = [...premiers, ...seconds].includes(moi);
+      const r = elimination(ctx, [], placementSortants(premiers, seconds, pouleDe));
+      vainqueur = r.vainqueur;
+      stade = !qualifie ? "poule" : r.stade ?? "vainqueur";
+    }
+  }
+  ctx.chargesParJour.push(ctx.chargeDuJour);
+
+  const mesMatchs = ctx.matchs.filter(m => m.pointsJoueur != null);
+  const pointsCote = mesMatchs.reduce((s, m) => s + m.pointsJoueur!, 0);
+  const victoires = mesMatchs.filter(m => gagnant(m).joueur).length;
+  return {
+    config: cfg, participants, poules, matchs: ctx.matchs, stade, vainqueur,
+    victoires, defaites: mesMatchs.length - victoires, pointsCote,
+    coteAvant: joueur.cote,
+    coteApres: Math.max(COTE_MIN, Math.min(COTE_MAX[joueur.genre][cfg.discipline], joueur.cote + pointsCote)),
+    chargesParJour: ctx.chargesParJour,
+  };
+}

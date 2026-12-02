@@ -10,7 +10,8 @@
     "test": "vitest run",
     "equilibrage:forme": "node scripts/equilibrage-forme.ts",
     "equilibrage:progression": "node scripts/equilibrage-progression.ts",
-    "equilibrage": "npm run equilibrage:forme && npm run equilibrage:progression"
+    "equilibrage": "npm run equilibrage:forme && npm run equilibrage:progression && npm run equilibrage:tournoi",
+    "equilibrage:tournoi": "node scripts/equilibrage-tournoi.ts"
   },
   "devDependencies": {
     "typescript": "~7.0.2",
