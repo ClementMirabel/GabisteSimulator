@@ -17,7 +17,8 @@ describe("lieux des tournois", () => {
 
   it("chaque tournoi a une ville, une distance et un libellé qui nomme la ville", () => {
     for (const t of calendrier) {
-      expect(VILLES.some(v => v.nom === t.ville)).toBe(true);
+      // villes de la région, ou grandes villes des tournois nationaux (loin de Grenoble)
+      expect(VILLES.some(v => v.nom === t.ville) || t.distance > 200).toBe(true);
       expect(libelleTournoi(t)).toContain(t.ville);
     }
     expect(calendrier.filter(t => t.distance < 40).length).toBeGreaterThan(calendrier.length / 3);

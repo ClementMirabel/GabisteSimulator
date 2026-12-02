@@ -220,8 +220,13 @@ const clubDe = (nom: string) => sigleClub(creerHasard(Math.floor(aleaDeCle(`club
  * un adversaire connu d'une série tirée parmi `series`, de préférence parmi
  * ceux que le club rencontre souvent ; null si aucun ne convient
  */
+/** départements proches de Grenoble : leurs joueurs reviennent souvent dans les tournois du coin */
+const PROCHES = new Set(["38", "73", "74", "26", "69"]);
+const departementDe = (club: string) => club.match(/(\d{2})$/)?.[1];
+
 function tirerConnu(
   h: Hasard, connus: readonly AdversaireConnu[], discipline: Discipline, genre: Genre, series: readonly Classement[], pris: Set<string>,
+  distance = 0,
 ): Inscrit | null {
   const serie = tirerSerie(h, series);
   const genreSerie = discipline === "mixte" ? "homme" : genre;
@@ -230,12 +235,14 @@ function tirerConnu(
     && !a.noms.some(n => pris.has(n))
     && classementDeCote(moyenneCotes(a.cotes), genreSerie, discipline) === serie);
   if (!candidats.length) return null;
-  const poids = candidats.map(a => Math.sqrt(a.rencontres));
+  // près de Grenoble, les joueurs des clubs voisins reviennent souvent ; loin, ce sont plutôt les autres
+  const local = (a: AdversaireConnu) => (a.clubs ?? []).some(c => PROCHES.has(departementDe(c) ?? ""));
+  const poids = candidats.map(a => Math.sqrt(a.rencontres) * (!a.clubs ? 1 : distance < 80 ? (local(a) ? 2 : 0.5) : distance > 200 ? (local(a) ? 0.3 : 2) : 1));
   let x = h.suivant() * poids.reduce((a, b) => a + b, 0);
   const a = candidats.find((_, i) => (x -= poids[i]) < 0) ?? candidats[candidats.length - 1];
   for (const n of a.noms) pris.add(n);
   const niveaux = a.cotes.map(c => Math.max(COTE_MIN, c + gaussienne(h, 0, ECART_NIVEAU)));
-  return { noms: [...a.noms], cotes: [...a.cotes], niveau: moyenneCotes(niveaux), clubs: a.noms.map(clubDe) };
+  return { noms: [...a.noms], cotes: [...a.cotes], niveau: moyenneCotes(niveaux), clubs: a.noms.map((n, i) => a.clubs?.[i] || clubDe(n)) };
 }
 
 const enParticipant = (h: Hasard, x: Inscrit, id: number): Participant =>
@@ -287,13 +294,14 @@ export function nombreDeTableaux(cotesTriees: readonly number[], tailles: Taille
  */
 export function composerTableau(
   h: Hasard, discipline: Discipline, genre: Genre, series: readonly Classement[], inscrits: number, cotesJoueur: readonly number[],
-  reservoir?: Reservoir, exclus: readonly string[] = [], tailles?: TaillesTableau,
+  reservoir?: Reservoir, exclus: readonly string[] = [], tailles?: TaillesTableau, distance = 0,
 ): TableauCompose & { nombreTableaux: number; numero: number; teteDeSerie: number } {
   // une partie des inscrits sont des adversaires que le club croise vraiment en tournoi
   const connus = reservoir?.[discipline] ?? [];
   const pris = new Set<string>(exclus);
   const autres = Array.from({ length: inscrits - 1 }, () =>
-    (connus.length && h.suivant() < PART_ADVERSAIRES_CONNUS ? tirerConnu(h, connus, discipline, genre, series, pris) : null)
+    // loin de Grenoble, on croise moins de têtes connues
+    (connus.length && h.suivant() < PART_ADVERSAIRES_CONNUS * (distance > 200 ? 0.3 : 1) ? tirerConnu(h, connus, discipline, genre, series, pris, distance) : null)
     ?? genererInscrit(h, discipline, genre, series));
   const tous: (Inscrit | null)[] = [...autres, null];  // null = le joueur
   const cote = (x: Inscrit | null) => moyenneCotes(x ? x.cotes : cotesJoueur);

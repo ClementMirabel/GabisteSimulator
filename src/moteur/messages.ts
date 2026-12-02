@@ -18,7 +18,8 @@ export type ActionMessage =
   | { type: "rejoindre"; groupe: string }
   | { type: "sortie"; groupe: string; date: string }
   | { type: "invitation-verre"; date: string; hote: string; participants: string[] }
-  | { type: "depannage"; date: string; equipe: number };
+  | { type: "depannage"; date: string; equipe: number }
+  | { type: "voyage"; tournoiId: string; discipline: string };
 
 export interface ChoixMessage { id: string; libelle: string }
 
@@ -452,5 +453,20 @@ export function messageRefusPartenaire(m: MembreClub, habituel: MembreClub, nomJ
       `Ah zut ${prenomDe(nomJoueur)}, je suis déjà inscrit·e en ${discipline} avec ${prenomDe(habituel.nom)} au ${tournoi} 😕 On se fait le suivant ?`,
       `Désolé·e, pour le ${tournoi} je joue déjà avec ${prenomDe(habituel.nom)}, on fait tous nos tournois ensemble. Une prochaine fois !`,
     ]),
+  }, cle);
+}
+
+/** un joueur N qui a l'habitude de jouer loin propose un gros tournoi national, covoiturage compris */
+export function messageVoyage(m: MembreClub, nomJoueur: string, tournoi: { id: string; nom: string; ville: string; distance: number; date: string }, discipline: string, date: string): Message {
+  const cle = `${date}|${tournoi.id}|voyage`;
+  const jour = `${Number(tournoi.date.slice(8, 10))}/${tournoi.date.slice(5, 7)}`;
+  return message({
+    date, canal: "whatsapp", fil: m.id, titreFil: m.nom, de: m.nom, heure: heureDe(cle, 12, 22),
+    texte: choisirTexte(cle, [
+      `${prenomDe(nomJoueur)}, je monte au ${tournoi.nom} le ${jour} (${tournoi.distance} km). Il y aura du très lourd, parfait pour progresser. Tu viens ? On partage la route 🚗`,
+      `Ça te dit un gros tournoi ? Le ${tournoi.nom}, le ${jour}. C'est loin mais les matchs valent le déplacement 💪 Je peux t'emmener.`,
+    ]),
+    choix: [{ id: "oui", libelle: `Je m'inscris (${discipline}) 🚗` }, { id: "non", libelle: "Trop loin pour moi" }],
+    action: { type: "voyage", tournoiId: tournoi.id, discipline },
   }, cle);
 }

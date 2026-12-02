@@ -36,7 +36,7 @@ import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
   messageConnaissance, messageInvitationVerre, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
-  filEquipe, messageRefusPartenaire, messageBlessure, messageComposition, messageDepannage, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
+  filEquipe, messageRefusPartenaire, messageVoyage, messageBlessure, messageComposition, messageDepannage, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
 } from "./messages.ts";
 import {
   SELECTION_INITIALE, SEMAINES_TRIMESTRE, auDessusDesTitulaires, entraineurSoutient, equipeAuDessus, niveauProche, partenaireSoutien, titulairesVises,
@@ -296,7 +296,7 @@ const formatClassements = (c: Record<Discipline, Classement>) => `${c.simple}/${
 export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
   if (options.profil) options = { ...options, attributs: attributsDuProfil(options.attributs, options.profil) };
   const h = creerHasard(graine);
-  const calendrier = genererCalendrier(h, DONNEES_CLUB.tournois);
+  const calendrier = genererCalendrier(h, DONNEES_CLUB.tournois, 0, DONNEES_CLUB.tournoisRecurrents);
   const effectif = completerPartenairesHabituels(affecterCreneaux(effectifReel(h), graine), cle => aleaDeCle(`${graine}|${cle}`));
   const interclubs = genererInterclubs(h);
   const niveau = niveauJoueur(options.attributs, options.genre);
@@ -558,7 +558,7 @@ function tirer(h: Hasard, p: Partie, t: Tournoi, d: Discipline, choix: ChoixPart
     return { nom, cote, niveau: Math.max(400, Math.round(cote + gaussienne(h, 0, 100))), synergie: SYNERGIE_AU_CHOIX };
   })();
   const c = composerTableau(h, d, p.joueur.genre, t.series, t.inscrits[d] ?? 12, partenaire ? [p.cotes[d], partenaire.cote] : [p.cotes[d]],
-    DONNEES_CLUB.adversaires, partenaire ? [partenaire.nom] : [], t.soiree ? TAILLES_SOIREE : undefined);
+    DONNEES_CLUB.adversaires, partenaire ? [partenaire.nom] : [], t.soiree ? TAILLES_SOIREE : undefined, t.distance);
   return {
     nom: `${capitale(NOMS_DISCIPLINES[d])} ${c.nom}`, teteDeSerie: c.teteDeSerie, inscrits: c.adversaires.length + 1,
     numero: c.numero, nombreTableaux: c.nombreTableaux, adversaires: c.adversaires, ...(partenaire ? { partenaire } : {}),
@@ -930,6 +930,7 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
   }, date);
   partie = vieDuJour(partie, date, seances);
   partie = proposerDepannage(blessuresDuJour(partie, date, charge, matin, seances.some(sp => sp.id === "match-competition")), date);
+  if (jourSemaine(date) === 1) partie = proposerVoyage(partie, date);
   if (p.joueur.profil === "etudiant" && periodesPartiels(p.saison ?? 0).some(x => x.debut === plusJours(date, 1))) {
     partie = { ...partie, journal: [...partie.journal, { date, type: "info", texte: "Partiels pendant deux semaines : pas de midi ni de séance perso, et une séance du club sur deux." }] };
   }
@@ -1239,6 +1240,22 @@ export function repondre(p: Partie, id: string, choixId: string): Partie {
         suite.push(reponseDe(base, m.titreFil, "Merci, tu nous sauves ! Je te mets dans la compo 🙏", p.date, apres, `${id}|reponse`));
       } else suite.push(reponseDe(base, m.titreFil, "Pas de souci, on trouvera quelqu'un.", p.date, apres, `${id}|reponse`));
       break;
+    case "voyage":
+      if (oui) {
+        const t = tournoiDe(q, a.tournoiId);
+        const membre = q.effectif.find(x => x.id === m.fil);
+        const d = a.discipline as Discipline;
+        try {
+          // en double avec lui s'il peut être partenaire, sinon dans la discipline proposée
+          const avecLui = membre && d !== "simple" && t && partenairesPossibles(q, t, d).some(x => x.id === membre.id);
+          q = inscrire(q, a.tournoiId, [d], avecLui ? { [d]: membre!.id } : {});
+          if (membre) q = rapprocher(q, [{ id: membre.id, gain: 3 }], p.date);
+          suite.push(reponseDe(base, m.titreFil, "Top ! Je passe te prendre, départ tôt le samedi matin 🚗", p.date, apres, `${id}|reponse`));
+        } catch (e) {
+          suite.push(reponseDe(base, m.titreFil, `Ah mince : ${(e as Error).message}. Une prochaine fois !`, p.date, apres, `${id}|reponse`));
+        }
+      } else suite.push(reponseDe(base, m.titreFil, "Pas de souci, je te raconterai !", p.date, apres, `${id}|reponse`));
+      break;
     case "invitation-verre":
       if (oui) {
         const social = q.social ?? VIE_INITIALE;
@@ -1489,7 +1506,7 @@ export const avancerJourAuto = (p: Partie): Partie =>
 const TYPES_MAJEURS: readonly TypeEvenement[] = ["objectif", "classement", "creneau", "saison", "tirage", "blessure"];
 export const estMajeur = (e: Evenement) => TYPES_MAJEURS.includes(e.type);
 /** messages auxquels il faut répondre avant une date */
-const ACTIONS_MAJEURES = ["sortie", "invitation-verre", "rejoindre", "depannage"];
+const ACTIONS_MAJEURES = ["sortie", "invitation-verre", "rejoindre", "depannage", "voyage"];
 
 /** ce qui s'est passé de majeur entre deux états de la partie */
 export function evenementsMajeurs(avant: Partie, apres: Partie): { journal: Evenement[]; messages: Message[] } {
@@ -1559,7 +1576,7 @@ export function saisonSuivante(p: Partie): Partie {
   // les équipes restent les mêmes, à un échange près entre équipes voisines
   const effectif = affecterCreneaux(ajusterEquipes(evoluerEffectif(h, p.effectif)), p.graine + saison);
   const interclubs = genererInterclubs(h, niveaux, saison);
-  const calendrier = genererCalendrier(h, [], saison);
+  const calendrier = genererCalendrier(h, [], saison, DONNEES_CLUB.tournoisRecurrents);
   // l'été estompe un peu les relations et la confiance de l'entraîneur
   let relations = p.relations ?? {};
   for (let i = 0; i < 8; i++) relations = estomper(relations);
@@ -1655,4 +1672,28 @@ function proposerDepannage(p: Partie, date: string): Partie {
   if ((p.messages ?? []).some(m => m.action?.type === "depannage" && (m.action as { date: string }).date === jour)) return p;
   const capitaine = capitaineDe(p, visee);
   return capitaine ? recevoir(p, [messageDepannage(capitaine, absent, p.joueur.nom, visee, poule.division, date, jour)]) : p;
+}
+
+// ---------------------------------------------------------------- les joueurs N partent loin
+
+/** part de tournois hors région supposée pour un joueur N sans historique */
+const HORS_REGION_N = 0.35;
+
+/**
+ * le lundi, quand le joueur approche du niveau N (R5 ou mieux), un membre N
+ * qui a l'habitude de jouer hors région lui propose parfois un gros tournoi
+ * national, covoiturage compris
+ */
+function proposerVoyage(p: Partie, date: string): Partie {
+  if (rangClassement(meilleurClassement(p)) < rangClassement("R5") || aleaDeCle(`${p.graine}|${date}|voyage`) >= 0.2) return p;
+  const voyageurs = disponibles(p, date).filter(m => !m.jeune && rangClassement(DISCIPLINES.map(d => classementsMembre(m)[d]).reduce((a, b) => (rangClassement(b) > rangClassement(a) ? b : a))) >= rangClassement("N3")
+    && (m.horsRegion ?? HORS_REGION_N) >= 0.3);
+  if (!voyageurs.length) return p;
+  const deja = new Set([...p.inscriptions.map(i => i.tournoiId), ...(p.messages ?? []).flatMap(x => (x.action?.type === "voyage" ? [x.action.tournoiId] : []))]);
+  const t = p.calendrier.find(x => x.distance > 200 && x.gros && x.date >= plusJours(date, 21) && !deja.has(x.id)
+    && x.disciplines.some(d => etatInscription(p, x, d) === "ouverte"));
+  if (!t) return p;
+  const membre = voyageurs[Math.floor(aleaDeCle(`${p.graine}|${date}|voyageur`) * voyageurs.length)];
+  const d = t.disciplines.find(x => etatInscription(p, t, x) === "ouverte" && x === "simple") ?? t.disciplines.find(x => etatInscription(p, t, x) === "ouverte")!;
+  return recevoir(p, [messageVoyage(membre, p.joueur.nom, t, NOMS_DISCIPLINES[d], date)]);
 }

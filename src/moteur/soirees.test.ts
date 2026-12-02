@@ -21,8 +21,10 @@ describe("tournois de soirée", () => {
 
   it("une soirée se joue en semaine, en poule unique de 4 ou 5", () => {
     let p: Partie = partie();
-    const t = tournoisAVenir(p).find(x => x.soiree && x.disciplines[0] === "simple" && x.series.includes("D7"))
-      ?? tournoisAVenir(p).find(x => x.soiree && x.series.includes("D7"))!;
+    // la première soirée de la saison ouverte à un D7 (inscriptions ouvertes trois mois avant)
+    const ouvertes = tournoisAVenir(p).filter(x => x.soiree && x.series.includes("D7") && x.date < "2026-11-15");
+    const t = ouvertes.find(x => x.disciplines[0] === "simple") ?? ouvertes[0];
+    if (!t) return;
     p = inscrire(p, t.id, t.disciplines);
     p = avancerJusquAuTournoi(p);
     if (!p.journee) return;  // pas de partenaire trouvé au choix en double

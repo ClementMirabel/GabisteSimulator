@@ -11,7 +11,9 @@ import type { Discipline } from "./niveau.ts";
 /** un membre du club ; un profil privé (RGPD) n'a que son genre et son classement public */
 export type MembreReel =
   | { anonyme: true; genre: Genre; classements: Classement[] }
-  | { anonyme?: undefined; nom: string; genre: Genre; categorie: string; jeune: boolean; classements: Classement[]; cotes: number[]; equipe: number | null; capitaine?: boolean; partenaire?: string };
+  | { anonyme?: undefined; nom: string; genre: Genre; categorie: string; jeune: boolean; classements: Classement[]; cotes: number[]; equipe: number | null; capitaine?: boolean; partenaire?: string;
+      /** habitudes tirées de l'historique : tournois par saison, part des tournois hors région */
+      habitudes?: { tournoisParSaison: number; horsRegion: number } };
 
 /** un adversaire (simple) ou une paire (double, mixte, l'homme d'abord) déjà rencontré par des joueurs du club */
 export interface AdversaireConnu {
@@ -21,6 +23,27 @@ export interface AdversaireConnu {
   cotes: number[];
   /** nombre de matchs contre des joueurs du club cette saison */
   rencontres: number;
+  /** sigle du club de chaque joueur, quand l'historique le donne */
+  clubs?: string[];
+}
+
+/** un tournoi qui revient chaque saison (historique du club) */
+export interface TournoiRecurrent {
+  /** nom sans l'édition ni l'année */
+  nom: string;
+  dernierNom: string;
+  /** numéro de la dernière édition connue, et sa saison (année de début) */
+  edition: number | null;
+  saison: number;
+  /** jour habituel, compté depuis le 1er septembre */
+  jourDeSaison: number;
+  soiree: boolean;
+  saisons: number;
+  joueursClub: number;
+  disciplines: Discipline[];
+  ville?: string;
+  lat?: number;
+  lon?: number;
 }
 
 export interface TournoiReel {
@@ -40,6 +63,8 @@ export interface DonneesClub {
   membres: MembreReel[];
   adversaires: Record<Discipline, AdversaireConnu[]>;
   tournois: TournoiReel[];
+  /** tournois récurrents, si l'historique a été importé */
+  tournoisRecurrents?: TournoiRecurrent[];
 }
 
 export const DONNEES_CLUB = club as unknown as DonneesClub;

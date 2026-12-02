@@ -831,7 +831,7 @@ function barreFiltres(p: Partie): string {
     <div class="groupe-filtres"><span class="etiquette-filtre">Rechercher</span>
       <input type="search" id="recherche-tournoi" data-action="f-recherche" placeholder="tournoi, ville…" value="${esc(filtres.recherche)}"></div>
     <div class="groupe-filtres"><span class="etiquette-filtre">Où, quand</span>
-      <label>Rayon <select data-action="f-rayon">${[25, 50, 100, 150, 250].map(r => `<option value="${r}" ${filtres.rayon === r ? "selected" : ""}>${r} km</option>`).join("")}</select></label>
+      <label>Rayon <select data-action="f-rayon">${[25, 50, 100, 150, 250, 2000].map(r => `<option value="${r}" ${filtres.rayon === r ? "selected" : ""}>${r === 2000 ? "toute la France" : `${r} km`}</option>`).join("")}</select></label>
       <label>Mois <select data-action="f-mois"><option value="">toute la saison</option>${moisSaison.map(m => `<option value="${m}" ${filtres.mois === m ? "selected" : ""}>${MOIS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}</option>`).join("")}</select></label>
       ${filtres.ville ? `<button class="lien-bouton" data-action="f-ville" data-ville="">${esc(filtres.ville)} ✕</button>` : ""}
       <button class="lien-bouton" data-action="f-defaut">Filtres par défaut</button></div>

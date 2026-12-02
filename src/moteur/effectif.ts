@@ -29,6 +29,8 @@ export interface MembreClub {
   capitaine?: boolean;
   /** partenaire habituel de double ou de mixte (identifiant d'un membre) */
   partenaireHabituel?: string;
+  /** part des tournois joués hors région (historique, ou estimée) */
+  horsRegion?: number;
 }
 
 /** [sexe, jeune, meilleur classement, nombre de joueurs] : répartition réelle du club, sans les noms */
@@ -100,6 +102,7 @@ export function effectifReel(h: Hasard, membres: readonly MembreReel[] = DONNEES
       equipe: m.anonyme ? null : m.equipe,
       ...(!m.anonyme && m.capitaine ? { capitaine: true } : {}),
       ...(!m.anonyme && m.partenaire && ids.has(m.partenaire) ? { partenaireHabituel: ids.get(m.partenaire)! } : {}),
+      ...(!m.anonyme && m.habitudes ? { horsRegion: m.habitudes.horsRegion } : {}),
     };
   });
 }

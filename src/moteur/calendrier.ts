@@ -5,7 +5,7 @@
  */
 import { rangClassement, type Classement } from "./classements.ts";
 import type { TypeCompetition } from "./cote.ts";
-import type { TournoiReel } from "./donnees.ts";
+import type { TournoiRecurrent, TournoiReel } from "./donnees.ts";
 import { choisir, entier, type Hasard } from "./hasard.ts";
 import type { Discipline } from "./niveau.ts";
 
@@ -226,14 +226,67 @@ function genererTournoi(h: Hasard, date: string, n: number, reel?: TournoiReel):
  * 1 à 3 tournois par week-end hors trêve, aucun certains week-ends ; les
  * tournois réels connus (données du club) s'ajoutent à leur week-end
  */
-export function genererCalendrier(h: Hasard, reels: readonly TournoiReel[] = [], saison = 0): Tournoi[] {
+export function genererCalendrier(h: Hasard, reels: readonly TournoiReel[] = [], saison = 0, recurrents: readonly TournoiRecurrent[] = []): Tournoi[] {
   const tournois: Tournoi[] = [];
   for (const samedi of samedisDeLaSaison(saison)) {
     const nb = choisir(h, [0, 1, 1, 2, 2, 3]);
     for (let i = 0; i < nb; i++) tournois.push(genererTournoi(h, samedi, i));
     reels.filter(r => r.date === samedi).forEach((r, i) => tournois.push(genererTournoi(h, samedi, nb + i, r)));
   }
-  return [...tournois, ...genererSoirees(h, saison)].sort((a, b) => a.date.localeCompare(b.date));
+  // les tournois récurrents (historique) à leur semaine habituelle, édition à jour ; les gros tournois nationaux
+  const recurrentsPlaces = placerRecurrents(h, recurrents.filter(r => !reels.some(x => x.nom.includes(r.nom))), saison, tournois.length);
+  return [...tournois, ...recurrentsPlaces, ...genererNationaux(h, saison), ...genererSoirees(h, saison)].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** le samedi le plus proche d'une date */
+const samediProche = (iso: string) => { const j = jourSemaine(iso); return plusJours(iso, j === 6 ? 0 : j === 0 ? -1 : 6 - j <= 3 ? 6 - j : -(j + 1)); };
+
+/** les tournois qui reviennent chaque saison, à leur semaine habituelle, si leur ville est connue */
+function placerRecurrents(h: Hasard, recurrents: readonly TournoiRecurrent[], saison: number, n: number): Tournoi[] {
+  return recurrents.filter(r => r.ville && r.lat != null && r.lon != null && !r.soiree).flatMap((r, i) => {
+    const date = samediProche(plusJours(debutSaison(saison), r.jourDeSaison));
+    if (enTreve(date) || enTreve(plusJours(date, 1)) || date > finSaison(saison)) return [];
+    const edition = r.edition ? r.edition + (2026 + saison - r.saison) : null;
+    const reel: TournoiReel = {
+      nom: edition ? `${edition}e ${r.nom}` : r.nom, date, ville: r.ville!, lat: r.lat!, lon: r.lon!,
+      joueursClub: r.joueursClub, disciplines: r.disciplines.length ? r.disciplines : ["simple", "double"],
+    };
+    return [genererTournoi(h, date, n + i, reel)];
+  });
+}
+
+/** grandes villes pour les gros tournois nationaux, loin de Grenoble */
+const VILLES_NATIONALES: readonly { nom: string; lat: number; lon: number }[] = [
+  { nom: "Marseille", lat: 43.296, lon: 5.370 }, { nom: "Montpellier", lat: 43.611, lon: 3.877 }, { nom: "Toulouse", lat: 43.605, lon: 1.444 },
+  { nom: "Clermont-Ferrand", lat: 45.778, lon: 3.087 }, { nom: "Dijon", lat: 47.322, lon: 5.041 }, { nom: "Strasbourg", lat: 48.573, lon: 7.752 },
+  { nom: "Paris", lat: 48.857, lon: 2.352 }, { nom: "Nantes", lat: 47.218, lon: -1.554 }, { nom: "Bordeaux", lat: 44.838, lon: -0.579 },
+  { nom: "Nice", lat: 43.710, lon: 7.262 }, { nom: "Besançon", lat: 47.238, lon: 6.024 }, { nom: "Lille", lat: 50.629, lon: 3.057 },
+];
+
+/**
+ * gros tournois nationaux, un par mois environ, loin de Grenoble : là où
+ * les joueurs N vont chercher de gros matchs
+ */
+function genererNationaux(h: Hasard, saison: number): Tournoi[] {
+  const samedis = samedisDeLaSaison(saison);
+  const res: Tournoi[] = [];
+  for (let k = 2; k < samedis.length; k += 4) {
+    const date = samedis[Math.min(samedis.length - 1, k + entier(h, 0, 2))];
+    const lieu = choisir(h, VILLES_NATIONALES);
+    const disciplines = choisir<Discipline[]>(h, [["simple", "double"], ["double", "mixte"], ["simple", "double", "mixte"]]);
+    const inscrits: Partial<Record<Discipline, number>> = {}, capacite: Partial<Record<Discipline, number>> = {}, complet: Partial<Record<Discipline, string>> = {};
+    for (const d of disciplines) {
+      inscrits[d] = d === "simple" ? entier(h, 70, 120) : entier(h, 50, 90);
+      capacite[d] = inscrits[d]!;
+      complet[d] = plusJours(date, -entier(h, 25, 70));
+    }
+    res.push({
+      id: `national-${date}`, nom: choisir(h, [`Tournoi National de ${lieu.nom}`, `Grand Prix de ${lieu.nom}`, `International de ${lieu.nom}`]),
+      ville: lieu.nom, distance: Math.round(distanceKm(GRENOBLE, lieu)), lat: lieu.lat, lon: lieu.lon, date, competition: "tournoi",
+      series: ["R5", "R4", "N3", "N2", "N1"], disciplines, inscrits, capacite, gros: true, complet, joueursClub: entier(h, 1, 5),
+    });
+  }
+  return res;
 }
 
 /** vacances scolaires de la zone A (Grenoble) hors Noël : Toussaint, hiver, printemps */
