@@ -15,16 +15,19 @@ import {
 import { CLASSEMENTS, type Classement } from "../moteur/classements.ts";
 import { CRENEAUX_GAB, OBJECTIFS_CLUB, type Genre } from "../moteur/club.ts";
 import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
-import { DISCIPLINES, SEUILS_COTE, type Discipline } from "../moteur/niveau.ts";
+import { DISCIPLINES, SEUILS_COTE, classementDeCote, type Discipline } from "../moteur/niveau.ts";
 import {
-  avancerSemaine, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
+  avancerJour, avancerJusquAuTournoi, avancerSemaine, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
   lectureForme, modifiable, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
-  type EtatInscription, type Evenement, type Partie, type ResultatTableau,
+  type EtatInscription, type Evenement, type Inscription, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
 import { CATALOGUE, chargeDe, typeSeance, type FamilleSeance, type SeanceProgrammee } from "../moteur/seances.ts";
+import type { MatchJoue, Participant } from "../moteur/tournoi.ts";
+import { classementsMembre } from "../moteur/effectif.ts";
+import { CODES_IC, DIVISIONS, classementPoule as classementPouleIC, nomEquipe, type PouleIC } from "../moteur/interclubs.ts";
 import { charger, effacer, enregistrer, exporter, importer } from "./sauvegarde.ts";
 
-type Onglet = "accueil" | "entrainement" | "tournois";
+type Onglet = "accueil" | "entrainement" | "tournois" | "club";
 
 let partie: Partie | null = charger();
 let racine: HTMLElement;
@@ -36,6 +39,16 @@ let jourChoisi: string | null = null;
 /** disciplines cochées par tournoi avant l'inscription */
 const coches = new Map<string, Set<Discipline>>();
 let message: string | null = null;
+/** discipline affichée dans le journal de suivi et dans les résultats de la page joueur */
+let disciplineSuivi: Discipline = "simple";
+let disciplineResultats: Discipline = "simple";
+/** phase affichée dans la vue du tableau du jour : lettre de poule, ou « TF » pour le tableau final */
+let phaseJournee: string | null = null;
+/** onglet Club : sous-onglet, filtres de la liste des joueurs, équipe et rencontre affichées */
+let sousOngletClub: "joueurs" | "interclubs" = "joueurs";
+const filtresClub = { genre: "tous" as "tous" | Genre, categorie: "tous" as "tous" | "adultes" | "jeunes", tri: "simple" as Discipline, recherche: "", limite: 50 };
+let equipeIC = 1;
+let rencontreOuverte: string | null = null;
 /** bilan de la semaine écoulée, affiché dans une fenêtre */
 let bilan: { resultats: ResultatTableau[]; evenements: Evenement[] } | null = null;
 
@@ -116,24 +129,132 @@ function barre(valeur: number, max = 100, classe = "") {
   return `<span class="barre ${classe}"><span style="width:${Math.max(0, Math.min(100, (valeur / max) * 100))}%"></span></span>`;
 }
 
+const niveauClassement = (c: Classement) => (c === "NC" ? "NC" : c[0]);
+
+/** en-tête de la page joueur : identité, club, classements */
+function ficheJoueur(p: Partie): string {
+  const initiales = p.joueur.nom.split(/\s+/).map(x => x[0] ?? "").join("").slice(0, 2).toUpperCase();
+  return `<section class="carte fiche-joueur">
+    <div class="avatar" aria-hidden="true">${esc(initiales)}</div>
+    <div class="identite-joueur">
+      <div class="nom-joueur">${esc(p.joueur.nom)}</div>
+      <div class="discret">${p.joueur.genre === "homme" ? "Senior homme" : "Senior femme"} · Grenoble Alpes Badminton (GAB38)</div>
+    </div>
+    <div class="classements-courts">${DISCIPLINES.map(d => `<span class="badge-classement niveau-${niveauClassement(p.classements[d])}" title="${NOMS_DISCIPLINES[d]}">${p.classements[d]}</span>`).join("")}</div>
+  </section>`;
+}
+
+/** classement actuel : une carte par discipline */
 function blocClassement(p: Partie): string {
   const seuils = SEUILS_COTE[p.joueur.genre === "homme" ? "H" : "F"];
+  const debut = p.historiqueCotes[0]?.cotes ?? p.cotes;
   return `<section class="carte classements">
-    <h2>Classement</h2>
+    <h2>Classement actuel</h2>
     <div class="trois">
       ${DISCIPLINES.map(d => {
         const attente = p.pointsEnAttente[d];
         const suivant = CLASSEMENTS[CLASSEMENTS.indexOf(p.classements[d]) + 1] as Exclude<Classement, "NC"> | undefined;
         const manque = suivant ? seuils[d][suivant] - p.cotes[d] : null;
+        const depuis = p.cotes[d] - debut[d];
         return `<div class="discipline">
           <div class="etiquette">${NOMS_DISCIPLINES[d]}</div>
-          <div class="classement">${p.classements[d]}</div>
-          <div class="cote">${p.cotes[d]} pts${attente ? ` <span class="${attente > 0 ? "plus" : "moins"}">${signe(attente)} en attente</span>` : ""}</div>
-          ${manque != null ? `<div class="discret">${suivant} à ${manque} pts</div>` : ""}
+          <div class="badge-classement grand niveau-${niveauClassement(p.classements[d])}">${p.classements[d]}</div>
+          <div class="cote"><b>${p.cotes[d]}</b> pts</div>
+          ${attente ? `<div class="${attente > 0 ? "plus" : "moins"} petit">${signe(attente)} en attente</div>` : ""}
+          ${depuis ? `<div class="discret petit">${signe(depuis)} depuis septembre</div>` : ""}
+          ${manque != null ? `<div class="discret petit">${suivant} à ${manque} pts</div>` : ""}
         </div>`;
       }).join("")}
     </div>
     <p class="discret">Les points des tournois sont comptés dans la nuit du mercredi au jeudi.</p>
+  </section>`;
+}
+
+const ongletsDiscipline = (action: string, actuelle: Discipline) =>
+  `<div class="onglets-discipline" role="tablist">${DISCIPLINES.map(d => `<button role="tab" aria-selected="${d === actuelle}" class="${d === actuelle ? "actif" : ""}" data-action="${action}" data-discipline="${d}">${NOMS_DISCIPLINES[d]}</button>`).join("")}</div>`;
+
+/** journal de suivi : courbe de la cote sur la saison, avec les seuils de classement */
+function blocSuivi(p: Partie): string {
+  const d = disciplineSuivi;
+  const points = p.historiqueCotes.map(x => ({ date: x.date, cote: x.cotes[d] }));
+  const seuils = SEUILS_COTE[p.joueur.genre === "homme" ? "H" : "F"][d];
+  const L = 960, H = 260, g = 40, dr = 72, h = 14, b = 26;
+  const jours = (x: string) => (jourDe(x).getTime() - jourDe(DEBUT_SAISON).getTime()) / 86400000;
+  const total = jours(FIN_SAISON);
+  const cotes = points.map(x => x.cote);
+  // l'axe montre la plage parcourue et le seuil du classement suivant, pour voir l'objectif
+  const suivant = CLASSEMENTS[CLASSEMENTS.indexOf(p.classements[d]) + 1] as Exclude<Classement, "NC"> | undefined;
+  const haut = Math.max(...cotes, suivant ? seuils[suivant] : 0) + 40;
+  const bas = Math.max(0, Math.min(...cotes) - 80);
+  const X = (date: string) => g + ((L - g - dr) * jours(date)) / total;
+  const Y = (c: number) => h + ((H - h - b) * (haut - c)) / (haut - bas);
+  const lignesSeuils = (Object.entries(seuils) as [Exclude<Classement, "NC">, number][])
+    .filter(([, v]) => v >= bas && v <= haut)
+    .map(([c, v]) => `<g class="seuil"><line x1="${g}" x2="${L - dr}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"></line><text x="${L - dr + 6}" y="${(Y(v) + 3.5).toFixed(1)}">${c} · ${v}</text></g>`).join("");
+  const moisReperes: string[] = [];
+  for (let m = 8; m < 18; m++) {
+    const a = 2026 + Math.floor(m / 12), mm = (m % 12) + 1;
+    const date = `${a}-${String(mm).padStart(2, "0")}-01`;
+    if (date < DEBUT_SAISON || date > FIN_SAISON) continue;
+    moisReperes.push(`<text class="mois" x="${X(date).toFixed(1)}" y="${H - 8}">${MOIS_COURTS[mm - 1]}</text>`);
+  }
+  const chemin = points.map((x, i) => `${i ? "L" : "M"}${X(x.date).toFixed(1)},${Y(x.cote).toFixed(1)}`).join(" ");
+  const dernier = points[points.length - 1];
+  const zones = points.map((x, i) => {
+    const debutZone = i ? (X(points[i - 1].date) + X(x.date)) / 2 : g;
+    const finZone = i < points.length - 1 ? (X(x.date) + X(points[i + 1].date)) / 2 : X(x.date) + 12;
+    return `<rect class="zone" x="${debutZone.toFixed(1)}" y="${h}" width="${Math.max(2, finZone - debutZone).toFixed(1)}" height="${H - h - b}"><title>${dateCourte(x.date)} : ${x.cote} pts (${classementDeCote(x.cote, p.joueur.genre, d)})</title></rect>`;
+  }).join("");
+  return `<section class="carte suivi">
+    <div class="titre-bloc"><h2>Journal de suivi</h2>${ongletsDiscipline("suivi", d)}</div>
+    <svg class="courbe" viewBox="0 0 ${L} ${H}" role="img" aria-label="Évolution de la cote en ${NOMS_DISCIPLINES[d].toLowerCase()} sur la saison">
+      ${lignesSeuils}
+      <line class="axe" x1="${g}" x2="${L - dr}" y1="${H - b}" y2="${H - b}"></line>
+      ${moisReperes.join("")}
+      <path class="trace" d="${chemin}"></path>
+      <circle class="dernier" cx="${X(dernier.date).toFixed(1)}" cy="${Y(dernier.cote).toFixed(1)}" r="4"></circle>
+      <text class="valeur" x="${(X(dernier.date) + 8).toFixed(1)}" y="${(Y(dernier.cote) - 8).toFixed(1)}">${dernier.cote}</text>
+      ${zones}
+    </svg>
+    <p class="discret">${points.length < 2 ? "La courbe se dessine au fil des mises à jour du mercredi soir." : `Cote en ${NOMS_DISCIPLINES[d].toLowerCase()} à chaque mise à jour du classement ; les lignes marquent les seuils des séries.`}</p>
+    <details class="donnees"><summary>Voir les données</summary>
+      <table class="matchs"><tr><th>Date</th><th>Cote</th><th>Classement</th></tr>${points.slice().reverse().map(x => `<tr><td>${dateCourte(x.date)}</td><td class="num">${x.cote}</td><td>${classementDeCote(x.cote, p.joueur.genre, d)}</td></tr>`).join("")}</table>
+    </details>
+  </section>`;
+}
+
+/** résultats de la saison, par discipline, avec le détail des matchs */
+function blocResultatsSaison(p: Partie): string {
+  const d = disciplineResultats;
+  const rs = p.resultats.filter(r => r.discipline === d).slice().reverse();
+  return `<section class="carte resultats-saison">
+    <div class="titre-bloc"><h2>Résultats 2026-2027</h2>${ongletsDiscipline("resultats", d)}</div>
+    ${rs.length ? `<div class="entete-resultats"><span>Date</span><span>Événement</span><span>Tableau</span><span class="num">Points</span></div>
+    ${rs.map(r => `<details class="ligne-resultat">
+      <summary><span>${dateCourte(r.date)}</span><span>${esc(r.tournoi)}</span><span>${esc(r.tableau)} <span class="discret">· ${stadeLisible(r.stade)}</span></span><span class="num ${r.points >= 0 ? "plus" : "moins"}">${signe(r.points)}</span></summary>
+      <table class="matchs">
+        <tr><th>Tour</th><th>Adversaire</th><th>Classement</th><th>Cote</th><th>Score</th><th class="num">Points</th></tr>
+        ${r.matchs.map(m => `<tr class="${m.victoire ? "v" : "d"}"><td>${esc(m.tour)}</td><td>${esc(m.adversaires)}</td>
+          <td>${m.cotesAdverses.map(c => classementDeCote(c, p.joueur.genre, d)).join("/")}</td><td>${m.cotesAdverses.join("/")}</td>
+          <td>${m.victoire ? "V" : "D"} ${m.score}</td><td class="num">${signe(m.points)}</td></tr>`).join("")}
+      </table>
+    </details>`).join("")}` : `<p class="discret">Pas encore de résultat en ${NOMS_DISCIPLINES[d].toLowerCase()} cette saison.</p>`}
+  </section>`;
+}
+
+/** ratio victoires / défaites par discipline */
+function blocRatio(p: Partie): string {
+  return `<section class="carte ratio">
+    <h2>Ratio victoires / défaites</h2>
+    ${DISCIPLINES.map(d => {
+      const rs = p.resultats.filter(r => r.discipline === d);
+      const v = rs.reduce((s, r) => s + r.victoires, 0), dft = rs.reduce((s, r) => s + r.defaites, 0), n = v + dft;
+      return `<div class="ligne-ratio">
+        <span>${NOMS_DISCIPLINES[d]}</span>
+        <span class="barre-ratio" role="img" aria-label="${v} victoires, ${dft} défaites">${n ? `<span class="victoires" style="width:${(100 * v) / n}%"></span><span class="defaites" style="width:${(100 * dft) / n}%"></span>` : ""}</span>
+        <span class="num">${n ? `${v} V · ${dft} D · ${Math.round((100 * v) / n)} %` : "aucun match"}</span>
+      </div>`;
+    }).join("")}
   </section>`;
 }
 
@@ -263,31 +384,37 @@ function blocProchainsTournois(p: Partie): string {
       <div><b>${dateCourte(t.date)}</b> · ${esc(libelleTournoi(t))}</div>
       ${ins.disciplines.map(d => {
         const tirage = ins.tirages?.[d];
-        return `<div class="discret">${NOMS_DISCIPLINES[d]} (${dateDuTableau(t, d) === t.date ? "samedi" : "dimanche"}) : ${tirage ? `<b>${esc(tirage.nom)}</b>, tête de série n°${tirage.teteDeSerie} sur ${tirage.inscrits}` : "tirage la semaine du tournoi"}</div>`;
+        return `<div class="discret">${NOMS_DISCIPLINES[d]} (${dateDuTableau(t, d) === t.date ? "samedi" : "dimanche"}) : ${tirage ? `<b>${esc(tirage.nom)}</b>, tête de série n°${tirage.teteDeSerie} sur ${tirage.inscrits}` : badgeStatut(ins, d)}</div>`;
       }).join("")}
     </li>`).join("")}</ul>` : `<p class="discret">Aucune inscription. Les inscriptions ouvrent 3 mois avant chaque tournoi : rendez-vous dans l'onglet Tournois.</p>`}
   </section>`;
 }
 
 function ongletAccueil(p: Partie): string {
-  return `<div class="grille-accueil">
-    <div class="colonne">
+  return `${ficheJoueur(p)}
+  <div class="grille-joueur">
+    <div class="colonne large">
       ${blocClassement(p)}
+      ${blocSuivi(p)}
+      ${blocResultatsSaison(p)}
+    </div>
+    <div class="colonne">
       ${blocForme(p)}
       ${blocObjectif(p)}
       ${blocProchainsTournois(p)}
+      ${blocRatio(p)}
     </div>
-    <div class="colonne large">
-      <section class="carte">
-        <h2>Calendrier du mois</h2>
-        ${navigationMois(p)}
-        ${calendrierMois(p, false)}
-        <p class="discret">Le programme se règle dans l'onglet Entraînement, les tournois dans l'onglet Tournois.</p>
-      </section>
-      <div class="deux">
-        ${blocAttributs(p)}
-        ${blocJournal(p)}
-      </div>
+  </div>
+  <div class="grille-accueil-bas">
+    <section class="carte">
+      <h2>Calendrier du mois</h2>
+      ${navigationMois(p)}
+      ${calendrierMois(p, false)}
+      <p class="discret">Le programme se règle dans l'onglet Entraînement, les tournois dans l'onglet Tournois.</p>
+    </section>
+    <div class="deux">
+      ${blocAttributs(p)}
+      ${blocJournal(p)}
     </div>
   </div>`;
 }
@@ -357,8 +484,20 @@ function ongletEntrainement(p: Partie): string {
 // ---------------------------------------------------------------- onglet Tournois
 
 const LIBELLES_ETAT: Record<EtatInscription, string> = {
-  "ouverte": "", "pas-ouverte": "pas encore ouvert", "complet": "complet", "close": "clos", "hors-serie": "hors de mes séries", "absente": "",
+  "ouverte": "", "pas-ouverte": "pas encore ouvert", "complet": "complet · liste d'attente", "close": "clos", "hors-serie": "hors de mes séries", "absente": "",
 };
+
+const BADGES_STATUT: Record<StatutInscription, [string, string]> = {
+  envoyee: ["En cours de validation", "neutre"], validee: ["Inscription validée", "ok"],
+  attente: ["Liste d'attente", "presque"], refusee: ["Non retenue", "ko"],
+};
+const dateJJMM = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+function badgeStatut(ins: Inscription, d: Discipline): string {
+  const st = ins.statuts?.[d] ?? "validee";
+  const [libelle, ton] = BADGES_STATUT[st];
+  const quand = ins.traitee?.[d] && st !== "attente" ? ` le ${dateJJMM(ins.traitee[d]!)}` : "";
+  return `<span class="badge-statut ${ton}">${libelle}${quand}</span>`;
+}
 
 const joursEntre = (a: string, b: string) => Math.round((jourDe(b).getTime() - jourDe(a).getTime()) / 86400000);
 
@@ -379,7 +518,7 @@ function ligneTournoi(p: Partie, t: Tournoi): string {
   const ouvertAModif = modifiable(p, t);
   const choix = coches.get(t.id) ?? new Set<Discipline>(ins?.disciplines ?? []);
   const etats = Object.fromEntries(t.disciplines.map(d => [d, etatInscription(p, t, d)])) as Record<Discipline, EtatInscription>;
-  const cochable = (d: Discipline) => ouvertAModif && (etats[d] === "ouverte" || !!ins?.disciplines.includes(d));
+  const cochable = (d: Discipline) => ouvertAModif && (etats[d] === "ouverte" || etats[d] === "complet" || !!ins?.disciplines.includes(d));
   const accessible = t.disciplines.some(d => etats[d] !== "hors-serie");
   const modifie = inscrit && (choix.size !== ins!.disciplines.length || [...choix].some(d => !ins!.disciplines.includes(d)));
   const peutAgir = t.disciplines.some(cochable);
@@ -398,7 +537,8 @@ function ligneTournoi(p: Partie, t: Tournoi): string {
         const nb = remplissage(t, d, p.date), cap = t.capacite[d] ?? nb, taux = cap ? nb / cap : 0;
         const tirage = ins?.tirages?.[d];
         const etat = tirage ? `<span class="tirage">${esc(tirage.nom)} · TS ${tirage.teteDeSerie}/${tirage.inscrits}</span>`
-          : LIBELLES_ETAT[etats[d]] && !ins?.disciplines.includes(d) ? `<span class="discret">${LIBELLES_ETAT[etats[d]]}</span>` : "";
+          : ins?.disciplines.includes(d) ? badgeStatut(ins, d)
+          : LIBELLES_ETAT[etats[d]] ? `<span class="discret">${LIBELLES_ETAT[etats[d]]}</span>` : "";
         return `<label class="lt-discipline ${cochable(d) ? "" : "verrou"}">
           <input type="checkbox" data-action="cocher" data-tournoi="${t.id}" data-discipline="${d}" ${choix.has(d) ? "checked" : ""} ${cochable(d) ? "" : "disabled"}>
           <span class="lt-nom-discipline">${NOMS_DISCIPLINES[d]} <span class="jour-tableau">${dateDuTableau(t, d) === t.date ? "sam." : "dim."}</span></span>
@@ -448,9 +588,13 @@ interface Filtres {
   rayon: number;
   mois: string;
   ville: string | null;
+  recherche: string;
 }
+let affichageTournois: "detail" | "tableau" = "detail";
+/** tournoi déplié dans l'affichage en tableau */
+let tournoiDeplie: string | null = null;
 const filtres: Filtres = {
-  disciplines: new Set(DISCIPLINES), niveaux: null, ouvert: true, bientot: true, places: false, inscrits: false, rayon: 150, mois: "", ville: null,
+  disciplines: new Set(DISCIPLINES), niveaux: null, ouvert: true, bientot: true, places: false, inscrits: false, rayon: 150, mois: "", ville: null, recherche: "",
 };
 
 function niveauxActifs(p: Partie): Set<Niveau> {
@@ -466,6 +610,10 @@ function tournoisFiltres(p: Partie): Tournoi[] {
     if (t.distance > filtres.rayon) return false;
     if (filtres.mois && t.date.slice(0, 7) !== filtres.mois) return false;
     if (filtres.ville && t.ville !== filtres.ville) return false;
+    if (filtres.recherche) {
+      const sansAccent = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      if (!sansAccent(`${t.nom} ${t.ville}`).includes(sansAccent(filtres.recherche))) return false;
+    }
     const ouvertAuj = p.date >= ouvertureInscriptions(t) && p.date <= clotureInscriptions(t);
     const bientot = p.date < ouvertureInscriptions(t);
     if ((filtres.ouvert || filtres.bientot) && !((filtres.ouvert && ouvertAuj) || (filtres.bientot && bientot)) && !inscriptionA(p, t.id)) return false;
@@ -495,6 +643,8 @@ function barreFiltres(p: Partie): string {
       ${interrupteur("f-bientot", filtres.bientot, "Prochainement ouvert")}
       ${interrupteur("f-places", filtres.places, "Places disponibles")}
       ${interrupteur("f-inscrits", filtres.inscrits, "Mes inscriptions")}</div>
+    <div class="groupe-filtres"><span class="etiquette-filtre">Rechercher</span>
+      <input type="search" id="recherche-tournoi" data-action="f-recherche" placeholder="tournoi, ville…" value="${esc(filtres.recherche)}"></div>
     <div class="groupe-filtres"><span class="etiquette-filtre">Où, quand</span>
       <label>Rayon <select data-action="f-rayon">${[25, 50, 100, 150, 250].map(r => `<option value="${r}" ${filtres.rayon === r ? "selected" : ""}>${r} km</option>`).join("")}</select></label>
       <label>Mois <select data-action="f-mois"><option value="">toute la saison</option>${moisSaison.map(m => `<option value="${m}" ${filtres.mois === m ? "selected" : ""}>${MOIS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}</option>`).join("")}</select></label>
@@ -539,21 +689,199 @@ function carteTournois(p: Partie, tournois: Tournoi[]): string {
   </section>`;
 }
 
+/** mes inscriptions à venir : statut d'envoi, validation, tirage */
+function blocMesInscriptions(p: Partie): string {
+  const aVenir = p.inscriptions
+    .map(ins => ({ ins, t: tournoiDe(p, ins.tournoiId)! }))
+    .filter(x => x.t.date >= plusJours(p.date, -1))
+    .sort((a, b) => a.t.date.localeCompare(b.t.date));
+  return `<section class="carte mes-inscriptions">
+    <h2>Mes prochains tournois</h2>
+    ${aVenir.length ? `<table class="table-tournois">
+      <tr><th>Nom du tournoi</th><th>Date</th><th>Statut inscription</th><th>Validation</th><th>Tirage</th></tr>
+      ${aVenir.map(({ ins, t }) => `<tr>
+        <td><a href="#tournoi-${t.id}" class="lien-tournoi" data-action="voir-tournoi" data-tournoi="${t.id}">${esc(libelleTournoi(t))}</a></td>
+        <td>${datesTournoi(t)}</td>
+        <td>${ins.envoyee ? `Inscription envoyée le ${dateJJMM(ins.envoyee)}` : ""}</td>
+        <td>${ins.disciplines.map(d => `<div class="statut-discipline">${NOMS_DISCIPLINES[d]} ${badgeStatut(ins, d)}</div>`).join("")}</td>
+        <td>${ins.disciplines.map(d => ins.tirages?.[d] ? `<div>${esc(ins.tirages[d]!.nom)}, TS ${ins.tirages[d]!.teteDeSerie}/${ins.tirages[d]!.inscrits}</div>` : "").join("") || `<span class="discret">la semaine du tournoi</span>`}</td>
+      </tr>`).join("")}
+    </table>` : `<p class="discret">Aucune inscription à venir.</p>`}
+  </section>`;
+}
+
+/** affichage compact, une ligne par tournoi ; un clic déplie le détail et l'inscription */
+function tableauTournois(p: Partie, tournois: Tournoi[]): string {
+  const badgeLimite = (t: Tournoi) => {
+    const cloture = clotureInscriptions(t);
+    if (p.date < ouvertureInscriptions(t)) return `<span class="badge-statut neutre">ouvre le ${dateCourte(ouvertureInscriptions(t))}</span>`;
+    const reste = joursEntre(p.date, cloture);
+    return `<span class="badge-statut ${reste < 0 ? "ko" : reste <= 7 ? "presque" : "ok"}">${dateCourte(cloture)}</span>`;
+  };
+  const badgeInscrits = (t: Tournoi) => {
+    const nb = t.disciplines.reduce((a, d) => a + remplissage(t, d, p.date), 0);
+    const cap = t.disciplines.reduce((a, d) => a + (t.capacite[d] ?? 0), 0);
+    return `<span class="badge-statut ${nb >= cap ? "ko" : nb >= 0.8 * cap ? "presque" : "ok"}">${nb}/${cap}</span>`;
+  };
+  return `<table class="table-tournois">
+    <tr><th>Nom du tournoi</th><th>Date</th><th>Date limite d'envoi</th><th class="num">Joueurs du club</th><th class="num">Joueurs inscrits</th></tr>
+    ${tournois.map(t => `<tr class="ligne-cliquable ${inscriptionA(p, t.id) ? "inscrit" : ""}" data-action="deplier" data-tournoi="${t.id}" tabindex="0" role="button" aria-expanded="${tournoiDeplie === t.id}">
+      <td><b>${esc(t.nom)}</b> <span class="discret">· ${esc(t.ville)}, ${t.distance} km</span>${inscriptionA(p, t.id) ? ` <span class="pastille ok">Inscrit</span>` : ""}</td>
+      <td>${datesTournoi(t)}</td><td>${badgeLimite(t)}</td>
+      <td class="num">${t.joueursClub}</td><td class="num">${badgeInscrits(t)}</td>
+    </tr>${tournoiDeplie === t.id ? `<tr class="detail-tournoi"><td colspan="5">${ligneTournoi(p, t)}</td></tr>` : ""}`).join("")}
+  </table>`;
+}
+
 function ongletTournois(p: Partie): string {
   const tournois = tournoisFiltres(p);
   const aVenir = p.inscriptions.filter(i => (tournoiDe(p, i.tournoiId)?.date ?? "") >= p.date).length;
-  return `${barreFiltres(p)}
+  return `${blocMesInscriptions(p)}
+  ${barreFiltres(p)}
   <div class="grille-tournois">
     <div class="colonne-carte">
       ${carteTournois(p, tournois)}
       ${blocResultats(p)}
     </div>
     <section class="carte liste-tournois">
-      <div class="barre-outils"><h2>Votre recherche</h2><span class="discret">${tournois.length} tournoi${tournois.length > 1 ? "s" : ""} · ${aVenir} inscription${aVenir > 1 ? "s" : ""} à venir</span></div>
-      <p class="discret">Inscriptions 3 mois avant, clôture 10 jours avant ; les gros tournois affichent complet plus tôt. Un tableau par jour : avec les trois disciplines, simple ou mixte le samedi et double le dimanche ; avec double et mixte, double le samedi et mixte le dimanche. Le tirage, la semaine du tournoi, range les inscrits par cote en tableaux de niveau.</p>
-      ${tournois.map(t => ligneTournoi(p, t)).join("") || `<p class="discret">Aucun tournoi ne correspond à ces filtres.</p>`}
+      <div class="barre-outils"><h2>Votre recherche</h2>
+        <div class="onglets-discipline">${(["detail", "tableau"] as const).map(a => `<button class="${affichageTournois === a ? "actif" : ""}" data-action="affichage" data-affichage="${a}">${a === "detail" ? "Détaillé" : "Tableau"}</button>`).join("")}</div>
+        <span class="discret">${tournois.length} tournoi${tournois.length > 1 ? "s" : ""} · ${aVenir} inscription${aVenir > 1 ? "s" : ""} à venir</span></div>
+      <p class="discret">Inscriptions 3 mois avant, clôture 10 jours avant ; les gros tournois affichent complet plus tôt (liste d'attente possible, tranchée à la clôture). L'organisateur valide les inscriptions sous quelques jours. Un tableau par jour : avec les trois disciplines, simple ou mixte le samedi et double le dimanche ; avec double et mixte, double le samedi et mixte le dimanche. Le tirage, la semaine du tournoi, range les inscrits par cote en tableaux de niveau.</p>
+      ${!tournois.length ? `<p class="discret">Aucun tournoi ne correspond à ces filtres.</p>` : affichageTournois === "tableau" ? tableauTournois(p, tournois) : tournois.map(t => ligneTournoi(p, t)).join("")}
     </section>
   </div>`;
+}
+
+// ---------------------------------------------------------------- onglet Club
+
+interface LigneJoueurClub { id: string; nom: string; genre: Genre; categorie: string; jeune: boolean; cotes: Record<Discipline, number>; equipe: number | null; moi: boolean }
+
+function joueursDuClub(p: Partie): LigneJoueurClub[] {
+  const moi: LigneJoueurClub = { id: "moi", nom: p.joueur.nom, genre: p.joueur.genre, categorie: "Senior", jeune: false, cotes: p.cotes, equipe: p.equipe, moi: true };
+  return [moi, ...p.effectif.map(m => ({ ...m, moi: false }))];
+}
+
+function ongletJoueursClub(p: Partie): string {
+  const f = filtresClub;
+  const sansAccent = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const liste = joueursDuClub(p)
+    .filter(j => f.genre === "tous" || j.genre === f.genre)
+    .filter(j => f.categorie === "tous" || (f.categorie === "jeunes") === j.jeune)
+    .sort((a, b) => b.cotes[f.tri] - a.cotes[f.tri]);
+  const filtres = f.recherche ? liste.filter(j => sansAccent(j.nom).includes(sansAccent(f.recherche))) : liste;
+  const visibles = filtres.slice(0, f.limite);
+  const rangMoi = liste.findIndex(j => j.moi) + 1;
+  const choix = <T extends string>(action: string, actuel: T, options: [T, string][]) =>
+    `<div class="onglets-discipline">${options.map(([v, l]) => `<button class="${v === actuel ? "actif" : ""}" data-action="${action}" data-valeur="${v}">${l}</button>`).join("")}</div>`;
+  return `<section class="carte">
+    <div class="barre-outils">
+      <h2>Les joueurs du club · Grenoble Alpes Badminton</h2>
+      <span class="discret">${liste.length} licenciés${rangMoi ? ` · tu es ${rangMoi}e en ${NOMS_DISCIPLINES[f.tri].toLowerCase()}` : ""}</span>
+    </div>
+    <div class="filtres-club">
+      ${choix("club-genre", f.genre, [["tous", "Tous"], ["homme", "Hommes"], ["femme", "Femmes"]])}
+      ${choix("club-categorie", f.categorie, [["tous", "Toutes catégories"], ["adultes", "Adultes"], ["jeunes", "Jeunes"]])}
+      <span class="discret">Trier par</span>${choix("club-tri", f.tri, DISCIPLINES.map(d => [d, NOMS_DISCIPLINES[d]] as [Discipline, string]))}
+      <input type="search" id="recherche-joueur" data-action="club-recherche" placeholder="nom…" value="${esc(f.recherche)}">
+    </div>
+    <table class="table-tournois table-club">
+      <tr><th class="num">Rang</th><th>Joueur</th><th>Catégorie</th>${DISCIPLINES.map(d => `<th class="${d === f.tri ? "trie" : ""}">${NOMS_DISCIPLINES[d]}</th>`).join("")}<th>Équipe</th></tr>
+      ${visibles.map(j => {
+        const cl = classementsMembre(j);
+        return `<tr class="${j.moi ? "moi" : ""}">
+          <td class="num">${liste.indexOf(j) + 1}</td>
+          <td>${j.moi ? `<span class="pastille-moi"></span>` : ""}<b>${esc(nomComplet(j.nom))}</b> <span class="discret">${j.genre === "homme" ? "H" : "F"}</span></td>
+          <td>${esc(j.categorie)}</td>
+          ${DISCIPLINES.map(d => `<td><span class="badge-classement niveau-${niveauClassement(cl[d])}">${cl[d]}</span> <span class="num discret">${j.cotes[d]}</span></td>`).join("")}
+          <td>${j.equipe ? `<button class="lien-bouton" data-action="voir-equipe" data-equipe="${j.equipe}">Équipe ${j.equipe}</button>` : `<span class="discret">–</span>`}</td>
+        </tr>`;
+      }).join("")}
+    </table>
+    ${filtres.length > visibles.length ? `<button class="lien-bouton" data-action="club-plus">Afficher plus (${filtres.length - visibles.length} restants)</button>` : ""}
+    <p class="discret">Effectif fictif : les niveaux reprennent la répartition réelle du club, les noms sont inventés.</p>
+  </section>`;
+}
+
+function ongletInterclubsClub(p: Partie): string {
+  const poule = p.interclubs.poules.find(x => x.equipeGab === equipeIC)!;
+  const gab = poule.equipes.find(e => e.gab != null)!;
+  const classement = classementPouleIC(poule);
+  const rangGab = classement.findIndex(l => l.equipe.id === gab.id) + 1;
+  const rencontres = poule.rencontres.filter(r => r.domicile === gab.id || r.exterieur === gab.id);
+  const membres = p.effectif.filter(m => m.equipe === equipeIC);
+  // matchs joués et gagnés par joueur de l'équipe
+  const bilan = new Map<string, { j: number; v: number }>();
+  for (const r of rencontres.filter(x => x.matchs)) {
+    const k = r.domicile === gab.id ? 0 : 1;
+    for (const m of r.matchs!) for (const id of m.joueurs[k]) {
+      const b = bilan.get(id) ?? { j: 0, v: 0 };
+      b.j++; if (m.vainqueur === k) b.v++;
+      bilan.set(id, b);
+    }
+  }
+  const scoreGab = (r: (typeof rencontres)[number]) => (r.domicile === gab.id ? r.score! : [r.score![1], r.score![0]]);
+  return `<div class="selecteur-equipes">${DIVISIONS.map(d => `<button class="${d.equipe === equipeIC ? "actif" : ""}" data-action="voir-equipe" data-equipe="${d.equipe}">Équipe ${d.equipe}<span>${d.division}</span></button>`).join("")}</div>
+  <div class="grille-club">
+    <div>
+      <section class="carte">
+        <h2>${esc(poule.libelle)}</h2>
+        <div class="discret">Grenoble Alpes Badminton ${equipeIC} · ${rangGab}e sur ${poule.equipes.length}</div>
+        <table class="table-tournois classement-ic">
+          <tr><th class="num">#</th><th>Équipe</th><th class="num">J</th><th class="num">V</th><th class="num">N</th><th class="num">D</th><th class="num">Matchs</th><th class="num">Pts</th></tr>
+          ${classement.map((l, i) => `<tr class="${l.equipe.gab != null ? "moi" : ""}"><td class="num">${i + 1}</td><td>${esc(l.equipe.nom)} <span class="discret">${esc(l.equipe.sigle)}</span></td>
+            <td class="num">${l.joues}</td><td class="num">${l.victoires}</td><td class="num">${l.nuls}</td><td class="num">${l.defaites}</td>
+            <td class="num">${l.matchsGagnes}-${l.matchsPerdus}</td><td class="num"><b>${l.points}</b></td></tr>`).join("")}
+        </table>
+        <p class="discret">Victoire 3 points, nul 2, défaite 1.</p>
+      </section>
+      <section class="carte">
+        <h2>Effectif de l'équipe ${equipeIC}</h2>
+        <table class="table-tournois">
+          <tr><th>Joueur</th>${DISCIPLINES.map(d => `<th>${NOMS_DISCIPLINES[d]}</th>`).join("")}<th class="num">Matchs</th></tr>
+          ${membres.sort((a, b) => (a.genre === b.genre ? 0 : a.genre === "homme" ? -1 : 1)).map(m => {
+            const cl = classementsMembre(m), b = bilan.get(m.id);
+            return `<tr><td><b>${esc(nomComplet(m.nom))}</b> <span class="discret">${m.genre === "homme" ? "H" : "F"}</span></td>
+              ${DISCIPLINES.map(d => `<td><span class="badge-classement niveau-${niveauClassement(cl[d])}">${cl[d]}</span> <span class="discret num">${m.cotes[d]}</span></td>`).join("")}
+              <td class="num">${b ? `${b.v} V / ${b.j - b.v} D` : "–"}</td></tr>`;
+          }).join("")}
+        </table>
+        ${p.equipe === equipeIC ? `<p>Tu fais partie de cette équipe.</p>` : `<p class="discret">Tu ne fais pas encore partie d'une équipe d'interclubs : la sélection arrive dans une prochaine version.</p>`}
+      </section>
+    </div>
+    <section class="carte">
+      <h2>Rencontres de l'équipe ${equipeIC}</h2>
+      ${rencontres.map(r => {
+        const ouverte = rencontreOuverte === r.id && r.matchs;
+        const [pour, contre] = r.jouee ? scoreGab(r) : [0, 0];
+        const issue = !r.jouee ? "" : pour > contre ? "gagne" : pour === contre ? "nul" : "perdu";
+        return `<div class="rencontre ${issue}">
+          <div class="ligne-rencontre ${r.jouee ? "cliquable" : ""}" ${r.jouee ? `data-action="voir-rencontre" data-rencontre="${r.id}" role="button" tabindex="0" aria-expanded="${!!ouverte}"` : ""}>
+            <span class="discret">J${r.journee} · ${dateCourte(r.date)}</span>
+            <span class="${r.domicile === gab.id ? "moi" : ""}">${esc(nomEquipe(poule, r.domicile))}</span>
+            <span class="score-rencontre">${r.jouee ? `${r.score![0]} - ${r.score![1]}` : "à jouer"}</span>
+            <span class="${r.exterieur === gab.id ? "moi" : ""}">${esc(nomEquipe(poule, r.exterieur))}</span>
+          </div>
+          ${ouverte ? detailRencontre(poule, r) : ""}
+        </div>`;
+      }).join("")}
+    </section>
+  </div>`;
+}
+
+function detailRencontre(poule: PouleIC, r: PouleIC["rencontres"][number]): string {
+  return `<table class="matchs detail-rencontre">${CODES_IC.map(code => {
+    const m = r.matchs!.find(x => x.code === code);
+    if (!m) return "";
+    const camp = (k: 0 | 1) => `<span class="${m.vainqueur === k ? "gagnant" : ""}">${m.noms[k].map(n => esc(nomTableau(n))).join(" / ")}</span>`;
+    return `<tr><td><b>${code}</b></td><td>${camp(0)}</td><td class="num">${m.sets.map(x => `${x.a}-${x.b}`).join(" ")}</td><td>${camp(1)}</td></tr>`;
+  }).join("")}</table>
+  <div class="discret">${esc(nomEquipe(poule, r.domicile))} reçoit ${esc(nomEquipe(poule, r.exterieur))}.</div>`;
+}
+
+function ongletClub(p: Partie): string {
+  return `<div class="sous-onglets">${(["joueurs", "interclubs"] as const).map(o => `<button class="${o === sousOngletClub ? "actif" : ""}" data-action="sous-onglet-club" data-valeur="${o}">${o === "joueurs" ? "Joueurs du club" : "Interclubs"}</button>`).join("")}</div>
+  ${sousOngletClub === "joueurs" ? ongletJoueursClub(p) : ongletInterclubsClub(p)}`;
 }
 
 // ---------------------------------------------------------------- fenêtre de bilan
@@ -578,19 +906,169 @@ function fenetreBilan(): string {
   </div>`;
 }
 
+// ---------------------------------------------------------------- journée de tournoi
+
+/** « Lucas Martin » → « MARTIN L. » */
+function nomTableau(nom: string): string {
+  const mots = nom.trim().split(/\s+/);
+  if (mots.length < 2) return nom.toUpperCase();
+  return `${mots[mots.length - 1].toUpperCase()} ${mots[0][0]}.`;
+}
+/** « Lucas Martin » → « MARTIN Lucas » */
+const nomComplet = (nom: string) => {
+  const mots = nom.trim().split(/\s+/);
+  return mots.length < 2 ? nom.toUpperCase() : `${mots[mots.length - 1].toUpperCase()} ${mots.slice(0, -1).join(" ")}`;
+};
+const coteMoyenne = (x: Participant) => Math.round(x.cotes.reduce((a, b) => a + b, 0) / x.cotes.length);
+const libelleEpreuve = (d: Discipline, genre: Genre) =>
+  d === "mixte" ? "Mixte" : `${d === "simple" ? "Simple" : "Double"} ${genre === "homme" ? "Homme" : "Dame"}`;
+const sigleEpreuve = (d: Discipline, genre: Genre) => (d === "mixte" ? "MX" : `${d === "simple" ? "S" : "D"}${genre === "homme" ? "H" : "D"}`);
+
+/** statistiques d'une poule d'après les matchs joués : M matchs gagnés, S différence de sets, P différence de points */
+function classementPoule(poule: Participant[], joues: MatchJoue[]) {
+  const st = new Map(poule.map(x => [x.id, { x, m: 0, s: 0, pts: 0 }]));
+  for (const m of joues) {
+    const a = st.get(m.a.id), b = st.get(m.b.id);
+    if (!a || !b) continue;
+    (m.vainqueur === "a" ? a : b).m++;
+    for (const set of m.sets) { a.s += set.a > set.b ? 1 : -1; b.s += set.b > set.a ? 1 : -1; a.pts += set.a - set.b; b.pts += set.b - set.a; }
+  }
+  return [...st.values()].sort((x, y) => y.m - x.m || y.s - x.s || y.pts - x.pts || coteMoyenne(y.x) - coteMoyenne(x.x));
+}
+
+/** un camp d'un match : une ligne par joueur (classement, nom, tête de série, club), et ses points par set */
+function campMatch(x: Participant, sets: number[], adverses: number[], gagnant: boolean, joue: boolean, j: JourneeTournoi, genre: Genre): string {
+  return `<div class="camp ${joue && gagnant ? "gagnant" : ""} ${x.joueur ? "moi" : ""}">
+    <div class="camp-noms">${x.noms.map((nom, k) => `<div class="camp-joueur">
+      <span class="mini-classement">${classementDeCote(x.cotes[k], genre, j.discipline)}</span>
+      ${x.joueur && k === 0 ? `<span class="pastille-moi" title="Toi"></span>` : ""}
+      <span class="nom">${esc(nomTableau(nom))}</span>${x.tete && k === 0 ? `<span class="tete">[${x.tete}]</span>` : ""}
+      <span class="club">${esc(x.clubs[k] ?? "")}</span>
+    </div>`).join("")}</div>
+    <div class="camp-scores">${joue ? sets.map((v, k) => `<span class="${v > adverses[k] ? "set-gagne" : ""}">${v}</span>`).join("") : ""}</div>
+  </div>`;
+}
+
+function carteMatch(m: MatchJoue, joue: boolean, j: JourneeTournoi, genre: Genre): string {
+  const setsA = m.sets.map(x => x.a), setsB = m.sets.map(x => x.b);
+  return `<div class="carte-match ${m.a.joueur || m.b.joueur ? "du-joueur" : ""} ${joue ? "" : "a-jouer"}">
+    <div class="duree">${joue ? `${Math.round(m.duree)} min` : "à jouer"}</div>
+    <div class="camps">
+      ${campMatch(m.a, setsA, setsB, m.vainqueur === "a", joue, j, genre)}
+      ${campMatch(m.b, setsB, setsA, m.vainqueur === "b", joue, j, genre)}
+    </div>
+  </div>`;
+}
+
+function ecranJournee(p: Partie, j: JourneeTournoi): string {
+  const t = tournoiDe(p, j.tournoiId)!;
+  const r = j.resultat;
+  const genre = p.joueur.genre;
+  const joues = new Set(r.matchs.slice(0, j.revele));
+  const prochain = prochainMatchDuJoueur(p);
+  const dernier = r.matchs.slice(0, j.revele).reverse().find(m => m.a.joueur || m.b.joueur);
+  const lettre = (i: number) => String.fromCharCode(65 + i);
+  const phases = [...(r.matchs.some(m => !m.tour.startsWith("poule")) ? ["TF"] : []), ...r.poules.map((_, i) => lettre(i))];
+  const dansPhase = (m: MatchJoue, ph: string) => (ph === "TF" ? !m.tour.startsWith("poule") : m.tour === `poule ${ph}`);
+  const phaseDuMatch = (m: MatchJoue | null | undefined) => (m ? (m.tour.startsWith("poule") ? m.tour.slice(6) : "TF") : null);
+  // par défaut : la phase du prochain match du joueur, sinon celle de son dernier match
+  const phase = phaseJournee && phases.includes(phaseJournee) ? phaseJournee
+    : phaseDuMatch(prochain) ?? phaseDuMatch(dernier) ?? phases[phases.length - 1];
+  const joueurDans = (ph: string) => r.matchs.some(m => dansPhase(m, ph) && (m.a.joueur || m.b.joueur));
+  const matchsPhase = r.matchs.filter(m => dansPhase(m, phase));
+  const unite = j.discipline === "simple" ? "joueurs" : "paires";
+
+  // matchs de la phase, groupés par tour (« Tour 1… » en poule ; « Finale », « Demi-finale »… pour le tableau final)
+  const groupes = new Map<string, MatchJoue[]>();
+  for (const m of matchsPhase) {
+    const cle = m.ronde != null ? `Tour ${m.ronde}` : m.tour[0].toUpperCase() + m.tour.slice(1);
+    groupes.set(cle, [...(groupes.get(cle) ?? []), m]);
+  }
+  const ordre = [...groupes.keys()];
+  if (phase === "TF") ordre.reverse();
+  const visibles = (ms: MatchJoue[]) => (phase === "TF" ? ms.filter(m => joues.has(m)) : ms);
+
+  const classement = phase === "TF" ? "" : (() => {
+    const poule = r.poules[phase.charCodeAt(0) - 65];
+    const lignes = classementPoule(poule, matchsPhase.filter(m => joues.has(m)));
+    return `<h3 class="titre-section">Classement</h3>
+      <table class="classement-ebad">
+        <tr><th>Clt</th><th>Joueurs</th><th class="num">M</th><th class="num">S</th><th class="num">P</th></tr>
+        ${lignes.map((l, k) => `<tr class="${l.x.joueur ? "moi" : ""}"><td>${k + 1}</td>
+          <td>${l.x.noms.map((nom, n) => `<div class="ligne-joueur"><span>${l.x.joueur && n === 0 ? `<span class="pastille-moi"></span>` : ""}${esc(nomComplet(nom))}${l.x.tete && n === 0 ? ` <span class="tete">[${l.x.tete}]</span>` : ""}</span><span class="club">${esc(l.x.clubs[n] ?? "")}</span><span class="mini-classement">${classementDeCote(l.x.cotes[n], genre, j.discipline)}</span></div>`).join("")}</td>
+          <td class="num">${l.m}</td><td class="num">${l.s}</td><td class="num">${l.pts}</td></tr>`).join("")}
+      </table>`;
+  })();
+
+  const carteProchain = prochain ? (() => {
+    const jeSuisA = prochain.a.joueur, adv = jeSuisA ? prochain.b : prochain.a;
+    const chances = Math.round(100 * (jeSuisA ? prochain.probaA : 1 - prochain.probaA));
+    return `<div class="prochain-match">
+      <div class="discret">Prochain match · ${esc(prochain.ronde != null ? `${prochain.tour}, tour ${prochain.ronde}` : prochain.tour)}</div>
+      <div class="adversaire">${adv.noms.map(n => esc(nomComplet(n))).join(" / ")}</div>
+      <div class="discret">${adv.noms.map((_, k) => `${classementDeCote(adv.cotes[k], genre, j.discipline)} · ${adv.cotes[k]} pts · ${esc(adv.clubs[k] ?? "")}`).join("<br>")}</div>
+      <div class="discret">Chances estimées : <b>${chances} %</b></div>
+      <div class="boutons"><button class="principal" data-action="jouer">Jouer le match</button><button data-action="terminer-journee">Jouer tous mes matchs</button></div>
+    </div>`;
+  })() : `<div class="prochain-match fini">
+      <div class="stade-grand">${stadeLisible(r.stade)}</div>
+      <div>${r.victoires} victoire${r.victoires > 1 ? "s" : ""}, ${r.defaites} défaite${r.defaites > 1 ? "s" : ""} · <b class="${r.pointsCote >= 0 ? "plus" : "moins"}">${signe(r.pointsCote)} pts</b> <span class="discret">(comptés mercredi soir)</span></div>
+      <div class="boutons"><button class="principal" data-action="terminer-journee">Terminer la journée</button></div>
+    </div>`;
+  const resultatDernier = dernier ? (() => {
+    const gagne = (dernier.vainqueur === "a") === dernier.a.joueur;
+    const adv = dernier.a.joueur ? dernier.b : dernier.a;
+    const score = dernier.sets.map(x => (dernier.a.joueur ? `${x.a}-${x.b}` : `${x.b}-${x.a}`)).join(" ");
+    return `<div class="dernier-match ${gagne ? "gagne" : "perdu"}"><b>${gagne ? "Victoire" : "Défaite"}</b> ${score}<br>contre ${adv.noms.map(n => esc(nomTableau(n))).join(" / ")} · forme ${Math.round(dernier.formeJoueur ?? 0)} · <b>${signe(dernier.pointsJoueur ?? 0)} pts</b></div>`;
+  })() : "";
+
+  return `<div class="journee">
+    <section class="carte entete-journee">
+      <div class="discret">${dateLongue(j.date)} · jour de tournoi · forme du matin ${Math.round(lectureForme(p).forme)}</div>
+      <h2 class="titre-journee">${esc(libelleTournoi(t))}</h2>
+      <div class="tuiles-tableaux" aria-label="Tableaux du tournoi">${Array.from({ length: j.tirage.nombreTableaux }, (_, k) => `<span class="tuile ${k + 1 === j.tirage.numero ? "mien" : ""}" title="${k + 1 === j.tirage.numero ? "Ton tableau" : "Autre tableau de la discipline"}">${sigleEpreuve(j.discipline, genre)} S${k + 1}</span>`).join("")}</div>
+    </section>
+    <div class="grille-journee">
+      <div>${resultatDernier}${carteProchain}</div>
+      <section class="carte tableau-ebad">
+        <div class="tete-tableau">
+          <h2 class="titre-epreuve">${libelleEpreuve(j.discipline, genre)} Série ${j.tirage.numero}</h2>
+          <span class="effectif">${j.tirage.inscrits}/${j.tirage.inscrits} ${unite}</span>
+          <span class="discret">${esc(j.tirage.nom)} · tête de série n°${j.tirage.teteDeSerie}</span>
+        </div>
+        <div class="phases" role="tablist">${phases.map(ph => `<button role="tab" aria-selected="${ph === phase}" class="${ph === phase ? "actif" : ""}" data-action="phase" data-phase="${ph}">${ph === "TF" ? "TF" : ph}${joueurDans(ph) ? `<span class="pastille-moi" title="Tu joues dans cette phase"></span>` : ""}</button>`).join("")}</div>
+        ${classement}
+        <h3 class="titre-section">Matchs</h3>
+        ${ordre.map(g => {
+          const ms = visibles(groupes.get(g)!);
+          return `<div class="groupe-matchs"><h4>${g}</h4>${ms.length ? ms.map(m => carteMatch(m, joues.has(m), j, genre)).join("") : `<p class="discret">à venir</p>`}</div>`;
+        }).join("")}
+      </section>
+    </div>
+  </div>`;
+}
+
 // ---------------------------------------------------------------- écran principal
 
 function ecranPartie(p: Partie): string {
   const fin = p.terminee;
   const l = lectureForme(p);
-  const onglets: [Onglet, string][] = [["accueil", "Accueil"], ["entrainement", "Entraînement"], ["tournois", "Tournois"]];
-  const contenu = onglet === "entrainement" && !fin ? ongletEntrainement(p) : onglet === "tournois" && !fin ? ongletTournois(p) : ongletAccueil(p);
+  const onglets: [Onglet, string][] = [["accueil", "Accueil"], ["entrainement", "Entraînement"], ["tournois", "Tournois"], ["club", "Club"]];
+  const contenu = p.journee ? ecranJournee(p, p.journee)
+    : onglet === "entrainement" && !fin ? ongletEntrainement(p) : onglet === "tournois" && !fin ? ongletTournois(p)
+    : onglet === "club" ? ongletClub(p) : ongletAccueil(p);
+  const aVenir = p.inscriptions.some(i => (tournoiDe(p, i.tournoiId)?.date ?? "") >= plusJours(p.date, -1));
+  const boutons = fin ? "" : p.journee ? `<span class="pastille gros">Jour de tournoi</span>` : `<div class="avancer">
+      <button data-action="jour" title="Passer au lendemain">Jour suivant</button>
+      <button data-action="jusquau" ${aVenir ? "" : "disabled"} title="${aVenir ? "Avancer jusqu'au matin de ton prochain tournoi" : "Aucune inscription à venir"}">Jusqu'au tournoi</button>
+      <button class="principal" data-action="suivante" title="Avancer jusqu'à lundi prochain">Semaine suivante →</button>
+    </div>`;
   return `
   <header class="entete">
     <div class="identite"><h1>Gabiste Simulateur</h1><div class="discret">${esc(p.joueur.nom)} · ${p.classements.simple}/${p.classements.double}/${p.classements.mixte} · forme ${Math.round(l.forme)}</div></div>
-    <nav class="onglets">${onglets.map(([id, nom]) => `<button class="${onglet === id ? "actif" : ""}" data-action="onglet" data-onglet="${id}">${nom}</button>`).join("")}</nav>
-    <div class="date">${fin ? "Saison terminée" : `Semaine du ${dateLongue(p.date)}`}</div>
-    ${fin ? "" : `<button class="principal" data-action="suivante">Semaine suivante →</button>`}
+    <nav class="onglets">${p.journee ? "" : onglets.map(([id, nom]) => `<button class="${onglet === id ? "actif" : ""}" data-action="onglet" data-onglet="${id}">${nom}</button>`).join("")}</nav>
+    <div class="date">${fin ? "Saison terminée" : dateLongue(p.date)}</div>
+    ${boutons}
     <details class="menu"><summary aria-label="Menu">⋯</summary><div>
       <button data-action="exporter">Exporter la partie</button>
       <button data-action="nouvelle">Nouvelle partie</button>
@@ -603,7 +1081,13 @@ function ecranPartie(p: Partie): string {
 }
 
 function rendre() {
+  const actif = document.activeElement as HTMLInputElement | null;
+  const idActif = actif?.id, curseur = actif?.selectionStart ?? null;
   racine.innerHTML = partie ? ecranPartie(partie) : ecranNouvellePartie();
+  if (idActif) {
+    const el = document.getElementById(idActif) as HTMLInputElement | null;
+    if (el) { el.focus(); if (curseur != null && "setSelectionRange" in el) el.setSelectionRange(curseur, curseur); }
+  }
 }
 
 // ---------------------------------------------------------------- actions sur le programme
@@ -623,13 +1107,15 @@ function modifierProgramme(p: Partie, cible: string, f: (creneaux: string[], per
 
 // ---------------------------------------------------------------- événements
 
-function semaineSuivante(p: Partie) {
+/** exécute une avancée dans le temps, puis montre le bilan : résultats de tournoi et événements marquants */
+function avancer(p: Partie, f: (p: Partie) => Partie, avecResultats = true) {
   const nbResultats = p.resultats.length, nbJournal = p.journal.length;
   coches.clear();
-  agir(() => avancerSemaine(p));
+  agir(() => f(p));
   const q = partie!;
-  const resultats = q.resultats.slice(nbResultats);
-  const evenements = q.journal.slice(nbJournal).filter(e => ["classement", "objectif", "creneau", "saison", "tirage"].includes(e.type));
+  const resultats = avecResultats ? q.resultats.slice(nbResultats) : [];
+  const evenements = q.journal.slice(nbJournal).filter(e => ["classement", "objectif", "creneau", "saison", "tirage", "interclubs"].includes(e.type)
+    || (e.type === "inscription" && !/validée/.test(e.texte)));
   if (resultats.length || evenements.length) { bilan = { resultats, evenements }; rendre(); }
 }
 
@@ -645,13 +1131,43 @@ function surClic(ev: Event) {
   switch (el.dataset.action) {
     case "onglet": onglet = el.dataset.onglet as Onglet; message = null; return rendre();
     case "mois": mois = el.dataset.mois!; return rendre();
+    case "phase": phaseJournee = el.dataset.phase!; return rendre();
+    case "sous-onglet-club": sousOngletClub = el.dataset.valeur as "joueurs" | "interclubs"; return rendre();
+    case "club-genre": filtresClub.genre = el.dataset.valeur as "tous" | Genre; filtresClub.limite = 50; return rendre();
+    case "club-categorie": filtresClub.categorie = el.dataset.valeur as "tous" | "adultes" | "jeunes"; filtresClub.limite = 50; return rendre();
+    case "club-tri": filtresClub.tri = el.dataset.valeur as Discipline; return rendre();
+    case "club-plus": filtresClub.limite += 50; return rendre();
+    case "voir-equipe": onglet = "club"; sousOngletClub = "interclubs"; equipeIC = Number(el.dataset.equipe); rencontreOuverte = null; return rendre();
+    case "voir-rencontre": rencontreOuverte = rencontreOuverte === el.dataset.rencontre ? null : el.dataset.rencontre!; return rendre();
+    case "affichage": affichageTournois = el.dataset.affichage as "detail" | "tableau"; return rendre();
+    case "deplier": tournoiDeplie = tournoiDeplie === t ? null : t; return rendre();
+    case "voir-tournoi": {
+      ev.preventDefault();
+      Object.assign(filtres, { inscrits: true });
+      affichageTournois = "tableau"; tournoiDeplie = t;
+      return rendre();
+    }
+    case "suivi": disciplineSuivi = el.dataset.discipline as Discipline; return rendre();
+    case "resultats": disciplineResultats = el.dataset.discipline as Discipline; return rendre();
     case "choisir-jour": jourChoisi = el.dataset.date!; return rendre();
     case "jour-type": return agir(() => definirJour(p, el.dataset.date!, null));
-    case "suivante": return semaineSuivante(p);
+    case "suivante": return avancer(p, avancerSemaine);
+    case "jour": return avancer(p, avancerJour);
+    case "jusquau": phaseJournee = null; return avancer(p, avancerJusquAuTournoi);
+    case "jouer": phaseJournee = null; return agir(() => jouerProchainMatch(p));
+    case "terminer-journee": {
+      // « jouer tous mes matchs » révèle la fin de la journée ; « terminer » l'applique
+      if (prochainMatchDuJoueur(p)) {
+        let q = p;
+        while (prochainMatchDuJoueur(q)) q = jouerProchainMatch(q);
+        return agir(() => q);
+      }
+      return avancer(p, terminerJournee, false);
+    }
     case "fermer-bilan": bilan = null; return rendre();
     case "f-ville": filtres.ville = el.dataset.ville && filtres.ville !== el.dataset.ville ? el.dataset.ville : null; return rendre();
     case "f-defaut":
-      Object.assign(filtres, { disciplines: new Set(DISCIPLINES), niveaux: null, ouvert: true, bientot: true, places: false, inscrits: false, rayon: 150, mois: "", ville: null });
+      Object.assign(filtres, { disciplines: new Set(DISCIPLINES), niveaux: null, ouvert: true, bientot: true, places: false, inscrits: false, rayon: 150, mois: "", ville: null, recherche: "" });
       return rendre();
     case "inscrire": {
       const choix = [...(coches.get(t) ?? [])];
@@ -715,6 +1231,7 @@ function surChangement(ev: Event) {
     }
     case "f-rayon": filtres.rayon = Number(el.value); return rendre();
     case "f-mois": filtres.mois = el.value; return rendre();
+    case "f-recherche": filtres.recherche = el.value.trim(); return rendre();
   }
 }
 
@@ -743,6 +1260,11 @@ export function demarrer(el: HTMLElement) {
   racine = el;
   racine.addEventListener("click", surClic);
   racine.addEventListener("change", surChangement);
+  racine.addEventListener("input", ev => {
+    const el = ev.target as HTMLInputElement;
+    if (el.dataset.action === "f-recherche") { filtres.recherche = el.value.trim(); rendre(); }
+    if (el.dataset.action === "club-recherche") { filtresClub.recherche = el.value.trim(); filtresClub.limite = 50; rendre(); }
+  });
   racine.addEventListener("submit", surEnvoi);
   document.addEventListener("keydown", surTouche);
   rendre();

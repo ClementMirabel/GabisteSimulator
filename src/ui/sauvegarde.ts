@@ -8,7 +8,9 @@ export function charger(): Partie | null {
     const brut = localStorage.getItem(CLE);
     if (!brut) return null;
     const p = JSON.parse(brut) as Partie;
-    return p.version === 4 ? p : null;
+    if (p.version !== 7) return null;
+    p.historiqueCotes ??= [{ date: p.date, cotes: p.cotes }];
+    return p;
   } catch {
     return null;
   }
@@ -32,6 +34,6 @@ export function exporter(p: Partie): void {
 
 export async function importer(fichier: File): Promise<Partie> {
   const p = JSON.parse(await fichier.text()) as Partie;
-  if (p.version !== 4 || !p.etat || !p.calendrier) throw new Error("fichier de sauvegarde invalide");
+  if (p.version !== 7 || !p.etat || !p.calendrier) throw new Error("fichier de sauvegarde invalide");
   return p;
 }
