@@ -14,7 +14,7 @@ import { COEFFICIENTS_COMPETITION, COTE_MAX, COTE_MIN, pointsMatchDouble, points
 import { ajouterCharge, avancerJour, lireForme, type EtatForme } from "./forme.ts";
 import { choisir, entier, gaussienne, type Hasard } from "./hasard.ts";
 import type { Attributs } from "./attributs.ts";
-import { niveauJoueur, probaVictoire, SEUILS_COTE, type Discipline } from "./niveau.ts";
+import { classementDeCote, niveauJoueur, probaVictoire, SEUILS_COTE, type Discipline } from "./niveau.ts";
 
 /**
  * formats de tableau (Guide du Badminton, annexe 03.01.A12) :
@@ -100,6 +100,8 @@ export interface ResultatTournoi {
   participants: Participant[];
   poules: Participant[][];
   matchs: MatchJoue[];
+  /** place du joueur parmi les têtes de série (1 = meilleure cote du tableau) */
+  teteDeSerie: number;
   /** stade atteint par le joueur : « poule », « quart de finale »…, ou « vainqueur » */
   stade: string;
   vainqueur: Participant;
@@ -139,22 +141,87 @@ function coteDansSerie(h: Hasard, serie: Classement, genre: Genre, d: Discipline
   return entier(h, bas, Math.max(bas, haut - 1));
 }
 
-function genererAdversaire(h: Hasard, cfg: ConfigTableau, id: number): Participant {
-  const nb = cfg.discipline === "simple" ? 1 : 2;
-  const genres: Genre[] = cfg.discipline === "mixte" ? ["homme", "femme"] : [cfg.genre, cfg.genre];
+/**
+ * part de chaque série parmi les compétiteurs (annexe 03.06.A01 § 4.1),
+ * adoucie par une racine carrée : les tournois attirent un peu plus les
+ * joueurs des séries hautes que leur poids dans la population
+ */
+const PART_SERIE: Record<Classement, number> = {
+  N1: 0.2, N2: 0.4, N3: 0.8, R4: 1.0, R5: 1.6, R6: 2.6, D7: 3.4, D8: 5.5, D9: 14.5, P10: 15, P11: 25, P12: 30, NC: 30,
+};
+
+function tirerSerie(h: Hasard, series: readonly Classement[]): Classement {
+  const poids = series.map(s => Math.sqrt(PART_SERIE[s]));
+  let x = h.suivant() * poids.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < series.length; i++) { x -= poids[i]; if (x < 0) return series[i]; }
+  return series[series.length - 1];
+}
+
+/** un adversaire avant le tournoi : noms, cotes officielles, niveau réel (moyenne pour une paire) */
+export interface Inscrit {
+  noms: string[];
+  cotes: number[];
+  niveau: number;
+}
+
+/** un inscrit (joueur ou paire) d'une série tirée parmi `series`, selon leur poids dans la population */
+export function genererInscrit(h: Hasard, discipline: Discipline, genre: Genre, series: readonly Classement[]): Inscrit {
+  const nb = discipline === "simple" ? 1 : 2;
+  const genres: Genre[] = discipline === "mixte" ? ["homme", "femme"] : [genre, genre];
+  const serie = tirerSerie(h, series);
   const noms: string[] = [], cotes: number[] = [], niveaux: number[] = [];
   for (let i = 0; i < nb; i++) {
     const g = genres[i];
     noms.push(`${choisir(h, g === "homme" ? PRENOMS_H : PRENOMS_F)} ${choisir(h, NOMS)}`);
-    const cote = coteDansSerie(h, choisir(h, cfg.series), g, cfg.discipline);
+    const cote = coteDansSerie(h, serie, g, discipline);
     cotes.push(cote);
     niveaux.push(Math.max(COTE_MIN, cote + gaussienne(h, 0, ECART_NIVEAU)));
   }
-  const moyenne = niveaux.reduce((a, b) => a + b, 0) / nb;
-  return { id, noms, cotes, niveau: moyenne, formeDuJour: gaussienne(h, 0, ECART_FORME_DU_JOUR), joueur: false };
+  return { noms, cotes, niveau: niveaux.reduce((a, b) => a + b, 0) / nb };
 }
 
-const coteOfficielle = (p: Participant) => p.cotes.reduce((a, b) => a + b, 0) / p.cotes.length;
+const enParticipant = (h: Hasard, x: Inscrit, id: number): Participant =>
+  ({ id, ...x, formeDuJour: gaussienne(h, 0, ECART_FORME_DU_JOUR), joueur: false });
+
+const moyenneCotes = (cotes: readonly number[]) => cotes.reduce((a, b) => a + b, 0) / cotes.length;
+
+/** un tableau composé par l'organisateur : son nom (séries de ses inscrits) et ses adversaires pour le joueur */
+export interface TableauCompose {
+  nom: string;
+  adversaires: Inscrit[];
+}
+
+/** nombre d'inscrits visé par tableau */
+const TAILLE_TABLEAU = 12;
+
+/**
+ * compose les tableaux d'une discipline : tous les inscrits du tournoi sont
+ * rangés par cote (moyenne pour une paire) puis répartis en tableaux de
+ * niveau d'une douzaine d'inscrits. Renvoie le tableau où tombe le joueur.
+ */
+export function composerTableau(
+  h: Hasard, discipline: Discipline, genre: Genre, series: readonly Classement[], inscrits: number, cotesJoueur: readonly number[],
+): TableauCompose & { nombreTableaux: number; numero: number; teteDeSerie: number } {
+  const autres = Array.from({ length: inscrits - 1 }, () => genererInscrit(h, discipline, genre, series));
+  const tous: (Inscrit | null)[] = [...autres, null];  // null = le joueur
+  const cote = (x: Inscrit | null) => moyenneCotes(x ? x.cotes : cotesJoueur);
+  tous.sort((a, b) => cote(b) - cote(a));
+  const nombreTableaux = Math.max(1, Math.round(inscrits / TAILLE_TABLEAU));
+  const rang = tous.indexOf(null);
+  // tableaux de tailles équilibrées, du plus fort au plus faible
+  const bornes = Array.from({ length: nombreTableaux + 1 }, (_, i) => Math.round((i * inscrits) / nombreTableaux));
+  const numero = bornes.findIndex((b, i) => rang >= b && rang < bornes[i + 1]);
+  const membres = tous.slice(bornes[numero], bornes[numero + 1]);
+  const classementDe = (x: Inscrit | null) => classementDeCote(cote(x), discipline === "mixte" ? "homme" : genre, discipline);
+  const fort = classementDe(membres[0]), faible = classementDe(membres[membres.length - 1]);
+  return {
+    nom: fort === faible ? fort : `${faible}/${fort}`,
+    adversaires: membres.filter((x): x is Inscrit => x !== null),
+    nombreTableaux, numero: numero + 1, teteDeSerie: rang - bornes[numero] + 1,
+  };
+}
+
+const coteOfficielle = (p: Participant) => moyenneCotes(p.cotes);
 
 // ---------------------------------------------------------------- score
 
@@ -337,15 +404,22 @@ function placementSortants(premiers: Participant[], seconds: Participant[], poul
   return place;
 }
 
-export function simulerTableau(h: Hasard, cfg: ConfigTableau, joueur: JoueurInscrit): ResultatTournoi {
-  verifierFormat(cfg.format, cfg.inscrits);
+/**
+ * simule un tableau. Sans `adversaires`, ils sont générés dans les séries de
+ * `cfg.series` ; avec, ce sont eux qui jouent (tableau composé par
+ * l'organisateur), et le nombre d'inscrits en découle.
+ */
+export function simulerTableau(h: Hasard, cfg: ConfigTableau, joueur: JoueurInscrit, adversaires?: Inscrit[]): ResultatTournoi {
+  const inscrits = adversaires ? adversaires.length + 1 : cfg.inscrits;
+  verifierFormat(cfg.format, inscrits);
   const moi: Participant = {
     id: 0,
     noms: joueur.partenaire ? [joueur.nom, joueur.partenaire.nom] : [joueur.nom],
     cotes: joueur.partenaire ? [joueur.cote, joueur.partenaire.cote] : [joueur.cote],
     niveau: 0, formeDuJour: 0, joueur: true,
   };
-  const participants = [moi, ...Array.from({ length: cfg.inscrits - 1 }, (_, i) => genererAdversaire(h, cfg, i + 1))];
+  const participants = [moi, ...(adversaires ?? Array.from({ length: inscrits - 1 }, () => genererInscrit(h, cfg.discipline, cfg.genre, cfg.series)))
+    .map((x, i) => enParticipant(h, x, i + 1))];
   const tetes = [...participants].sort((x, y) => coteOfficielle(y) - coteOfficielle(x));
   const ctx: Contexte = {
     h, cfg, joueur, matchs: [], jour: 0, etatDuJour: joueur.forme, chargeDuJour: 0, chargesParJour: [],
@@ -360,7 +434,7 @@ export function simulerTableau(h: Hasard, cfg: ConfigTableau, joueur: JoueurInsc
     stade = r.stade ?? "vainqueur";
   } else {
     // poules de 3 ou 4 (ou poule unique), têtes de série réparties en serpentin
-    const nbPoules = cfg.format === "poule-unique" ? 1 : nombrePoules(cfg.inscrits);
+    const nbPoules = cfg.format === "poule-unique" ? 1 : nombrePoules(inscrits);
     poules = Array.from({ length: nbPoules }, () => []);
     tetes.forEach((p, i) => {
       const rang = Math.floor(i / nbPoules), pos = i % nbPoules;
@@ -391,7 +465,7 @@ export function simulerTableau(h: Hasard, cfg: ConfigTableau, joueur: JoueurInsc
   const pointsCote = mesMatchs.reduce((s, m) => s + m.pointsJoueur!, 0);
   const victoires = mesMatchs.filter(m => gagnant(m).joueur).length;
   return {
-    config: cfg, participants, poules, matchs: ctx.matchs, stade, vainqueur,
+    config: cfg, participants, poules, matchs: ctx.matchs, stade, vainqueur, teteDeSerie: tetes.indexOf(moi) + 1,
     victoires, defaites: mesMatchs.length - victoires, pointsCote,
     coteAvant: joueur.cote,
     coteApres: Math.max(COTE_MIN, Math.min(COTE_MAX[joueur.genre][cfg.discipline], joueur.cote + pointsCote)),
