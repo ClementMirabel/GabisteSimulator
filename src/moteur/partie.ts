@@ -473,6 +473,12 @@ export function jouerProchainMatch(p: Partie): Partie {
   revele = Math.min(matchs.length, revele + 1);
   // s'il ne reste plus de match du joueur, le reste du tableau se termine
   if (!matchs.slice(revele).some(estMatchDuJoueur)) revele = matchs.length;
+  // si son prochain match est en tableau final, les poules se terminent : le tableau final se remplit
+  const suivant = matchs.slice(revele).find(estMatchDuJoueur);
+  if (suivant && !suivant.tour.startsWith("poule")) {
+    const debutFinal = matchs.findIndex(m => !m.tour.startsWith("poule"));
+    if (debutFinal > revele) revele = debutFinal;
+  }
   return { ...p, journee: { ...j, revele } };
 }
 

@@ -986,7 +986,16 @@ function ecranJournee(p: Partie, j: JourneeTournoi): string {
   }
   const ordre = [...groupes.keys()];
   if (phase === "TF") ordre.reverse();
-  const visibles = (ms: MatchJoue[]) => (phase === "TF" ? ms.filter(m => joues.has(m)) : ms);
+  // tableau final : un match apparaît dès que ses deux joueurs sont connus, c'est-à-dire quand les poules
+  // sont terminées et que les matchs qui y mènent sont joués
+  const poulesFinies = r.matchs.filter(m => m.tour.startsWith("poule")).every(m => joues.has(m));
+  const connu = (m: MatchJoue) => {
+    if (joues.has(m)) return true;
+    if (!poulesFinies) return false;
+    const i = r.matchs.indexOf(m);
+    return [m.a.id, m.b.id].every(id => r.matchs.slice(0, i).every(x => x.tour.startsWith("poule") || (x.a.id !== id && x.b.id !== id) || joues.has(x)));
+  };
+  const visibles = (ms: MatchJoue[]) => (phase === "TF" ? ms.filter(connu) : ms);
 
   const classement = phase === "TF" ? "" : (() => {
     const poule = r.poules[phase.charCodeAt(0) - 65];
