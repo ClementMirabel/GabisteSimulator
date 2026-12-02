@@ -22,6 +22,8 @@ export interface MembreClub {
   niveau: Cotes;
   /** équipe d'interclubs (1 = la première), null si aucune */
   equipe: number | null;
+  /** créneaux du club suivis (voir relations.ts) */
+  creneaux?: string[];
 }
 
 /** [sexe, jeune, meilleur classement, nombre de joueurs] : répartition réelle du club, sans les noms */

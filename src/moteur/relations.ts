@@ -1,0 +1,121 @@
+/**
+ * Relations au sein du club. Chaque membre suit les créneaux que son niveau
+ * lui ouvre (mêmes règles que pour le joueur). À chaque séance, le joueur
+ * joue avec quelques membres présents et l'affinité monte ; elle s'estompe
+ * lentement sans contact. À partir d'un seuil, un membre accepte de jouer
+ * en double ou en mixte avec lui ; et une paire qui joue souvent ensemble
+ * gagne en efficacité (synergie), alors qu'un partenaire trouvé « au choix »
+ * pénalise la paire.
+ */
+import { aleaDeCle, creneauxAccessibles, CRENEAUX_GAB } from "./club.ts";
+import { classementsMembre, valeurIC, type MembreClub } from "./effectif.ts";
+import type { Classement } from "./classements.ts";
+import { rangClassement } from "./classements.ts";
+import { DISCIPLINES } from "./niveau.ts";
+
+export interface Relation {
+  /** 0 à 100 */
+  affinite: number;
+  /** séances partagées et matchs joués ensemble */
+  seances: number;
+  matchs: number;
+  /** défaites consécutives en tournoi avec ce partenaire */
+  serieDefaites?: number;
+  dernierContact?: string;
+}
+
+export type Relations = Record<string, Relation>;
+
+/** affinité à partir de laquelle un membre accepte de jouer en tournoi avec le joueur */
+export const SEUIL_PARTENAIRE = 40;
+/** chance de trouver un partenaire en s'inscrivant « au choix » */
+export const CHANCE_PARTENAIRE_AU_CHOIX = 0.4;
+/** effet sur la cote de niveau d'une paire qui ne se connaît pas (partenaire trouvé au choix) */
+export const SYNERGIE_AU_CHOIX = -60;
+/** baisse hebdomadaire de l'affinité */
+export const ESTOMPE_HEBDO = 0.3;
+
+/** synergie d'une paire selon l'affinité, en points de cote : −40 à 0, neutre à 40, +60 à 100 */
+export const synergie = (affinite: number): number => Math.round(Math.max(-40, Math.min(60, affinite - 40)));
+
+const meilleurClassementMembre = (m: MembreClub): Classement =>
+  DISCIPLINES.map(d => classementsMembre(m)[d]).reduce((a, b) => (rangClassement(b) > rangClassement(a) ? b : a));
+
+/** créneaux suivis par chaque membre : ceux que son niveau lui ouvre, 3 fois sur 4 ; le jeu libre du midi pour quelques adultes */
+export function affecterCreneaux(effectif: MembreClub[], graine: number): MembreClub[] {
+  return effectif.map(m => {
+    const profil = { meilleurClassement: meilleurClassementMembre(m), genre: m.genre, equipe: m.equipe };
+    const creneaux = creneauxAccessibles(profil).filter(c => {
+      const tirage = aleaDeCle(`${graine}|${m.id}|${c.id}|creneau`);
+      if (c.seance === "jeu-libre") return !m.jeune && tirage < 0.12;
+      // les débutants (P12) viennent un peu moins souvent
+      return tirage < (rangClassement(profil.meilleurClassement) <= rangClassement("P11") ? 0.55 : 0.75);
+    }).map(c => c.id);
+    return { ...m, creneaux };
+  });
+}
+
+/**
+ * membres avec qui le joueur joue pendant une séance du club : 3 à 5 parmi les
+ * présents ce jour-là, plutôt de son niveau ; gain d'affinité pour chacun
+ */
+export function rencontresDeSeance(
+  effectif: MembreClub[], creneauId: string, date: string, graine: number, valeurJoueur: number,
+): { id: string; gain: number }[] {
+  const presents = effectif.filter(m => m.creneaux?.includes(creneauId) && aleaDeCle(`${graine}|${date}|${m.id}|present`) < 0.85);
+  const proximite = (m: MembreClub) => Math.max(0.15, 1 - Math.abs(valeurIC(m) - valeurJoueur) / 600);
+  const tries = presents
+    .map(m => ({ m, score: proximite(m) * aleaDeCle(`${graine}|${date}|${creneauId}|${m.id}|choix`) }))
+    .sort((a, b) => b.score - a.score);
+  const nombre = 3 + Math.floor(aleaDeCle(`${graine}|${date}|${creneauId}|nombre`) * 3);
+  return tries.slice(0, nombre).map(({ m }) => ({
+    id: m.id,
+    gain: 2 + Math.floor(aleaDeCle(`${graine}|${date}|${m.id}|gain`) * 4) + (proximite(m) > 0.7 ? 1 : 0),
+  }));
+}
+
+/** ajoute de l'affinité ; renvoie aussi les membres qui viennent de passer le seuil de partenaire */
+export function renforcer(
+  relations: Relations, gains: { id: string; gain: number; matchs?: number; serieDefaites?: number }[], date: string, seance = true,
+): { relations: Relations; nouveauxPartenaires: string[]; partenairesPerdus: string[] } {
+  const suite = { ...relations };
+  const nouveauxPartenaires: string[] = [], partenairesPerdus: string[] = [];
+  for (const { id, gain, matchs, serieDefaites } of gains) {
+    const avant = suite[id] ?? { affinite: 0, seances: 0, matchs: 0 };
+    const affinite = Math.max(0, Math.min(100, avant.affinite + gain));
+    if (avant.affinite < SEUIL_PARTENAIRE && affinite >= SEUIL_PARTENAIRE) nouveauxPartenaires.push(id);
+    if (avant.affinite >= SEUIL_PARTENAIRE && affinite < SEUIL_PARTENAIRE) partenairesPerdus.push(id);
+    suite[id] = {
+      ...avant, affinite, seances: avant.seances + (seance ? 1 : 0), matchs: avant.matchs + (matchs ?? 0), dernierContact: date,
+      ...(serieDefaites != null ? { serieDefaites } : {}),
+    };
+  }
+  return { relations: suite, nouveauxPartenaires, partenairesPerdus };
+}
+
+/**
+ * effet d'une journée de tournoi jouée ensemble : +1 pour la participation,
+ * +2 par victoire ; une défaite coûte 1 point, puis de plus en plus au fil
+ * d'une série (−1, −2, −3… jusqu'à −5) ; +3 pour une finale, +10 pour un titre
+ */
+export function journeeEnPaire(relation: Relation | undefined, victoires: boolean[], stade: string): { gain: number; serieDefaites: number } {
+  let gain = 1, serie = relation?.serieDefaites ?? 0;
+  for (const v of victoires) {
+    if (v) { gain += 2; serie = 0; } else { serie++; gain -= Math.min(5, serie); }
+  }
+  if (stade === "finale") gain += 3;
+  if (stade === "vainqueur") gain += 10;
+  return { gain, serieDefaites: serie };
+}
+
+/** l'affinité s'estompe un peu chaque semaine */
+export function estomper(relations: Relations): Relations {
+  return Object.fromEntries(Object.entries(relations).map(([id, r]) => [id, { ...r, affinite: Math.max(0, r.affinite - ESTOMPE_HEBDO) }]));
+}
+
+export const libelleCreneau = (id: string) => {
+  const c = CRENEAUX_GAB.find(x => x.id === id);
+  if (!c) return id;
+  const jours = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+  return c.seance === "jeu-libre" ? `${jours[c.jour]} midi` : `${jours[c.jour]} ${c.debut.replace(":", "h")}`;
+};
