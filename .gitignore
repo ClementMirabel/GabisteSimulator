@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# sorties des scripts d equilibrage
+scripts/sortie
