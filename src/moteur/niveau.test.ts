@@ -74,7 +74,8 @@ describe("probabilité de victoire", () => {
   });
 
   it("la forme du jour pèse : en grande forme, on bat plus souvent le même adversaire", () => {
-    expect(modificateurForme(50)).toBe(0);
+    expect(modificateurForme(65)).toBe(0);
+    expect(modificateurForme(50)).toBeLessThan(0);
     const adversaire = coteDeNote(55, "homme", "simple");
     const enForme = niveauJoueur(PROFIL_D7, "homme", 85).simple.cote;
     const fatigue = niveauJoueur(PROFIL_D7, "homme", 30).simple.cote;

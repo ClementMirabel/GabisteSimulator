@@ -84,9 +84,16 @@ export function classementDeCote(cote: number, genre: Genre, d: Discipline): Cla
   return res;
 }
 
-/** points de note gagnés ou perdus le jour du match selon la forme (0-100, 50 = neutre) */
+/**
+ * forme d'un compétiteur ordinaire (entraînement régulier et compétitions) :
+ * la note de discipline représente le niveau à cette forme, celle sur
+ * laquelle les cotes des adversaires sont calibrées
+ */
+export const FORME_DE_REFERENCE = 65;
+
+/** points de note gagnés ou perdus le jour du match selon la forme (0-100) */
 export function modificateurForme(forme: number): number {
-  return Math.max(-5, Math.min(4, (forme - 50) * 0.1));
+  return Math.max(-5, Math.min(3, (forme - FORME_DE_REFERENCE) * 0.1));
 }
 
 /**
