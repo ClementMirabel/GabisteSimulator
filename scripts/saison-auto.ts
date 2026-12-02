@@ -19,15 +19,15 @@ interface Strategie {
 }
 
 const STRATEGIES: Strategie[] = [
-  { nom: "Mardi, 1 tournoi / mois", programme: { creneaux: ["mardi"], perso: {} }, rythme: 4 },
-  { nom: "Mardi, tournoi / 2 sem.", programme: { creneaux: ["mardi"], perso: {} }, rythme: 2 },
-  { nom: "+ 2 midis, / 2 sem.", programme: { creneaux: ["mardi", "midi-1", "midi-4"], perso: {} }, rythme: 2 },
+  { nom: "Mardi, 1 tournoi / mois", programme: { creneaux: ["mardi"], perso: {}, exceptions: {} }, rythme: 4 },
+  { nom: "Mardi, tournoi / 2 sem.", programme: { creneaux: ["mardi"], perso: {}, exceptions: {} }, rythme: 2 },
+  { nom: "+ 2 midis, / 2 sem.", programme: { creneaux: ["mardi", "midi-1", "midi-4"], perso: {}, exceptions: {} }, rythme: 2 },
   {
     nom: "+ midis + perso, / 2 s.",
-    programme: { creneaux: ["mardi", "midi-1", "midi-4"], perso: { 5: [{ id: "mv-revers" }], 0: [{ id: "pma-30-30" }] } },
+    programme: { creneaux: ["mardi", "midi-1", "midi-4"], perso: { 5: [{ id: "mv-revers" }], 0: [{ id: "pma-30-30" }] }, exceptions: {} },
     rythme: 2,
   },
-  { nom: "+ 2 midis, chaque sem.", programme: { creneaux: ["mardi", "midi-1", "midi-4"], perso: {} }, rythme: 1 },
+  { nom: "+ 2 midis, chaque sem.", programme: { creneaux: ["mardi", "midi-1", "midi-4"], perso: {}, exceptions: {} }, rythme: 1 },
 ];
 
 function jouerSaison(s: Strategie, graine: number): Partie {

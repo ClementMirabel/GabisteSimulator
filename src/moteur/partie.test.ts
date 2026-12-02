@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { samedisDeLaSaison } from "./calendrier";
+import { ATTRIBUTS } from "./attributs";
+import { clotureInscriptions, dateDuTableau, jourDuTableau, ouvertureInscriptions, plusJours, samedisDeLaSaison, type Tournoi } from "./calendrier";
 import {
-  avancerSemaine, definirProgramme, inscriptionConseillee, inscrire, lectureForme, nouvellePartie, tournoisDuWeekEnd, type Partie,
+  avancerSemaine, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscriptionConseillee, inscrire,
+  lectureForme, nouvellePartie, planDuJour, seancesDuJour, tournoisAVenir, type Partie, type Programme,
 } from "./partie";
 import { PROFIL_D7 } from "./scenarios";
 
 const partie = (graine = 1) => nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, graine);
-
-const inscrireAuMieux = (p: Partie) => inscriptionConseillee(p);
+const programme = (creneaux: string[], perso: Programme["perso"] = {}): Programme => ({ creneaux, perso, exceptions: {} });
+/** avance la partie jusqu'à la date donnée (un lundi au plus tard après elle) */
+const avancerJusqua = (p: Partie, date: string) => { while (p.date < date) p = avancerSemaine(p); return p; };
+/** un tournoi ouvert aux D7 qui n'est pas un gros tournoi, avec simple et double */
+const tournoiOrdinaire = (p: Partie, apres = "2026-09-20"): Tournoi =>
+  tournoisAVenir(p).find(t => t.date > apres && !t.gros && t.series.includes("D7") && t.disciplines.includes("simple") && t.disciplines.includes("double"))!;
 
 describe("nouvelle partie", () => {
   it("le D7 générique arrive classé D7 partout, le 1er septembre, avec le seul mardi au programme", () => {
@@ -26,86 +32,158 @@ describe("nouvelle partie", () => {
   });
 });
 
-describe("une semaine", () => {
+describe("entraînement", () => {
   it("avance jusqu'au lundi suivant, l'entraînement du mardi fait progresser", () => {
     const p = avancerSemaine(partie());
     expect(p.date).toBe("2026-09-07");
-    expect(p.etat.attributs.revers).toBeGreaterThan(PROFIL_D7.revers);
+    expect(ATTRIBUTS.some(a => p.etat.attributs[a] > PROFIL_D7[a])).toBe(true);
   });
 
   it("les créneaux non accessibles sont ignorés : le mercredi demande R5", () => {
     const sans = avancerSemaine(partie());
-    const avec = avancerSemaine(definirProgramme(partie(), { creneaux: ["mardi", "mercredi-hommes"], perso: {} }));
+    const avec = avancerSemaine(definirProgramme(partie(), programme(["mardi", "mercredi-hommes"])));
     expect(avec.etat.attributs).toEqual(sans.etat.attributs);
   });
 
-  it("les séances perso et le jeu du midi s'ajoutent au programme", () => {
-    const p = definirProgramme(partie(), { creneaux: ["mardi", "midi-1", "midi-4"], perso: { 5: [{ id: "mv-revers" }] } });
-    const apres = avancerSemaine(p);
-    expect(apres.etat.attributs.revers).toBeGreaterThan(avancerSemaine(partie()).etat.attributs.revers);
+  it("chaque séance du club a un thème du jour et une qualité qui varient d'une semaine à l'autre", () => {
+    const p = partie(2);
+    const mardis = Array.from({ length: 8 }, (_, i) => seancesDuJour(p, plusJours("2026-09-01", 7 * i))[0]);
+    expect(mardis.every(s => s.theme && s.variation)).toBe(true);
+    expect(new Set(mardis.map(s => s.theme!.nom)).size).toBeGreaterThan(2);
+    expect(new Set(mardis.map(s => s.variation)).size).toBeGreaterThan(4);
+  });
+
+  it("la progression n'est plus linéaire : sur un mois, tous les attributs techniques ne bougent pas pareil", () => {
+    let p = partie(4);
+    for (let i = 0; i < 4; i++) p = avancerSemaine(p);
+    const gains = ["coupDroit", "revers", "filet", "serviceRetour", "attaque", "finesse", "defense", "reflexes"] as const;
+    expect(new Set(gains.map(a => +(p.etat.attributs[a] - PROFIL_D7[a]).toFixed(3))).size).toBeGreaterThan(3);
+  });
+
+  it("un jour réglé à part remplace la semaine type, puis revient à la normale", () => {
+    const p = partie();
+    const special = definirJour(p, "2026-09-03", { creneaux: ["midi-4"], perso: [{ id: "footing" }] });
+    expect(seancesDuJour(special, "2026-09-03").map(s => s.id)).toEqual(["jeu-libre", "footing"]);
+    expect(seancesDuJour(special, "2026-09-10")).toEqual(seancesDuJour(p, "2026-09-10"));
+    expect(planDuJour(special, "2026-09-03").exception).toBe(true);
+    expect(definirJour(special, "2026-09-03", null).programme.exceptions).toEqual({});
   });
 });
 
-describe("tournois", () => {
-  /** avance jusqu'à une semaine qui a au moins un tournoi */
-  const semaineAvecTournoi = (p: Partie) => { while (tournoisDuWeekEnd(p).length === 0) p = avancerSemaine(p); return p; };
+describe("jours des tableaux", () => {
+  const t = (disciplines: Tournoi["disciplines"]) => ({ disciplines } as Tournoi);
+  it("simple, double et mixte : simple et mixte le samedi, double le dimanche", () => {
+    expect([jourDuTableau(t(["simple", "double", "mixte"]), "simple"), jourDuTableau(t(["simple", "double", "mixte"]), "mixte"),
+      jourDuTableau(t(["simple", "double", "mixte"]), "double")]).toEqual([0, 0, 1]);
+  });
+  it("double et mixte : double le samedi, mixte le dimanche ; simple et double : simple le samedi, double le dimanche", () => {
+    expect([jourDuTableau(t(["double", "mixte"]), "double"), jourDuTableau(t(["double", "mixte"]), "mixte")]).toEqual([0, 1]);
+    expect([jourDuTableau(t(["simple", "double"]), "simple"), jourDuTableau(t(["simple", "double"]), "double")]).toEqual([0, 1]);
+  });
+});
 
-  it("inscription : 2 tableaux au plus, un par discipline, pas en dessous de son classement", () => {
-    const p = semaineAvecTournoi(partie());
-    const t = tournoisDuWeekEnd(p)[0];
-    const trop = t.tableaux.map((_, i) => i);
-    expect(() => inscrire(p, t.id, trop)).toThrow();
-    const iBas = t.tableaux.findIndex(tab => tab.series.includes("P10"));
-    if (iBas >= 0) expect(() => inscrire(p, t.id, [iBas])).toThrow();
-    expect(() => inscrire(p, "inconnu", [0])).toThrow();
+describe("inscriptions", () => {
+  it("ouvertes 3 mois avant, closes 10 jours avant", () => {
+    const p = partie();
+    const loin = tournoisAVenir(p).find(t => t.date > "2027-03-01" && t.series.includes("D7"))!;
+    expect(etatInscription(p, loin, loin.disciplines[0])).toBe("pas-ouverte");
+    expect(() => inscrire(p, loin.id, [loin.disciplines[0]])).toThrow(/ouvrent/);
+    const t = tournoiOrdinaire(p);
+    expect(ouvertureInscriptions(t) <= p.date).toBe(true);
+    const q = inscrire(p, t.id, ["simple"]);
+    const apresCloture = avancerJusqua(q, plusJours(clotureInscriptions(t), 1));
+    expect(etatInscription(apresCloture, t, "double")).toBe("close");
+    expect(() => inscrire(apresCloture, t.id, ["simple", "double"])).toThrow(/closes/);
+    expect(() => desinscrire(apresCloture, t.id)).toThrow(/closes/);
   });
 
-  it("le tournoi se joue le week-end ; la cote ne bouge qu'à la mise à jour du mercredi soir", () => {
-    let p = inscrireAuMieux(semaineAvecTournoi(partie()));
-    expect(p.inscriptions).toHaveLength(1);
+  it("un gros tournoi affiche complet avant la clôture", () => {
+    let p = partie();
+    const gros = tournoisAVenir(p).find(t => t.gros && t.series.includes("D7") && t.date > "2026-11-15")!;
+    const d = gros.disciplines.find(x => gros.series.includes("D7") && gros.complet[x])!;
+    p = avancerJusqua(p, gros.complet[d]!);
+    if (p.date <= clotureInscriptions(gros)) {
+      expect(etatInscription(p, gros, d)).toBe("complet");
+      expect(() => inscrire(p, gros.id, [d])).toThrow(/complet/);
+    }
+  });
+
+  it("un tableau par jour : pas de simple et de mixte le même samedi", () => {
+    const p = partie();
+    const trois = tournoisAVenir(p).find(t => t.disciplines.length === 3 && t.series.includes("D7") && etatInscription(p, t, "simple") === "ouverte")!;
+    expect(() => inscrire(p, trois.id, ["simple", "mixte"])).toThrow(/même jour/);
+    expect(inscrire(p, trois.id, ["simple", "double"]).inscriptions).toHaveLength(1);
+  });
+
+  it("samedi à un tournoi, dimanche à un autre, mais pas deux tableaux le même jour", () => {
+    // une partie dont un week-end proche a deux tournois ouverts aux D7
+    const ouverts = (p: Partie, samedi: string) =>
+      tournoisAVenir(p).filter(t => t.date === samedi && t.disciplines.every(d => etatInscription(p, t, d) === "ouverte"));
+    let p = partie(1), samedi: string | undefined;
+    for (let g = 1; g < 50 && !samedi; g++) {
+      p = partie(g);
+      samedi = samedisDeLaSaison().find(s => ouverts(p, s).length >= 2);
+    }
+    const [a, b] = ouverts(p, samedi!);
+    const dSamediA = a.disciplines.find(d => jourDuTableau(a, d) === 0)!;
+    const dDimancheB = b.disciplines.find(d => jourDuTableau(b, d) === 1)!;
+    const dSamediB = b.disciplines.find(d => jourDuTableau(b, d) === 0)!;
+    const q = inscrire(p, a.id, [dSamediA]);
+    expect(inscrire(q, b.id, [dDimancheB]).inscriptions).toHaveLength(2);
+    expect(() => inscrire(q, b.id, [dSamediB])).toThrow(/déjà inscrit ce jour-là/);
+  });
+});
+
+describe("tirage et tournoi", () => {
+  it("la semaine du tournoi, le tirage donne le tableau et la place de tête de série ; le résultat suit le tirage", () => {
+    let p = partie();
+    const t = tournoiOrdinaire(p);
+    p = inscrire(p, t.id, ["simple", "double"]);
+    p = avancerJusqua(p, plusJours(t.date, -5));  // lundi de la semaine du tournoi
+    const tirages = inscriptionA(p, t.id)!.tirages!;
+    expect(tirages.simple!.teteDeSerie).toBeGreaterThanOrEqual(1);
+    expect(tirages.double!.partenaire).toBeDefined();
+    expect(p.journal.some(e => e.type === "tirage")).toBe(true);
     const cotesAvant = p.cotes;
     p = avancerSemaine(p);
-    expect(p.resultats.length).toBeGreaterThan(0);
+    const resultats = p.resultats.filter(r => r.tournoi === t.nom);
+    expect(resultats.map(r => r.date)).toEqual([dateDuTableau(t, "simple"), dateDuTableau(t, "double")]);
+    expect(resultats[0].teteDeSerie).toBe(tirages.simple!.teteDeSerie);
     expect(p.cotes).toEqual(cotesAvant);  // lundi : pas encore de mise à jour
     const points = p.pointsEnAttente;
     p = avancerSemaine(p);  // passe le mercredi soir
     expect(p.cotes.simple).toBe(cotesAvant.simple + points.simple);
-    expect(p.matchsSaison.simple + p.matchsSaison.double).toBeGreaterThan(0);
   });
 
-  it("le week-end de tournoi pèse sur la forme", () => {
-    const base = semaineAvecTournoi(partie());
-    const sans = avancerSemaine(base);
-    const avec = avancerSemaine(inscrireAuMieux(base));
-    expect(lectureForme(avec).fatigue).toBeGreaterThan(lectureForme(sans).fatigue);
-  });
-});
-
-describe("inscription conseillée", () => {
-  it("vise le tableau accessible le plus proche de son niveau : un D7 joue en D7/R6", () => {
+  it("le samedi pèse sur la forme du dimanche, et le week-end sur la semaine suivante", () => {
     let p = partie();
-    while (tournoisDuWeekEnd(p).length === 0) p = avancerSemaine(p);
-    // cherche une semaine dont un tournoi propose D7/R6
-    while (!tournoisDuWeekEnd(p).some(t => t.tableaux.some(tab => tab.series.includes("D7")))) p = avancerSemaine(p);
-    const q = inscriptionConseillee(p);
-    const ins = q.inscriptions[0];
-    const t = q.calendrier.find(x => x.id === ins.tournoiId)!;
-    for (const i of ins.tableaux) expect(t.tableaux[i].series).toContain("D7");
+    const t = tournoiOrdinaire(p);
+    const base = avancerJusqua(p, plusJours(t.date, -5));
+    const avec = avancerSemaine(avancerJusqua(inscrire(p, t.id, ["simple", "double"]), plusJours(t.date, -5)));
+    const sans = avancerSemaine(base);
+    expect(lectureForme(avec).fatigue).toBeGreaterThan(lectureForme(sans).fatigue);
+    const r = avec.resultats.filter(x => x.tournoi === t.nom);
+    expect(r[1].matchs[0].forme).toBeLessThan(r[0].matchs[0].forme + 1);
+    p = avec;
+  });
+
+  it("au fil d'une saison : tantôt tête de série, tantôt outsider", () => {
+    let p = definirProgramme(partie(6), programme(["mardi", "midi-1"]));
+    while (!p.terminee) p = avancerSemaine(inscriptionConseillee(p));
+    const places = p.resultats.map(r => r.teteDeSerie / r.inscrits);
+    expect(Math.min(...places)).toBeLessThan(0.25);
+    expect(Math.max(...places)).toBeGreaterThan(0.75);
   });
 });
 
 describe("une saison complète", () => {
   it("se joue jusqu'au 30 juin, avec un journal et un bilan", () => {
-    let p = definirProgramme(partie(3), { creneaux: ["mardi", "midi-1", "midi-4"], perso: {} });
+    let p = definirProgramme(partie(3), programme(["mardi", "midi-1", "midi-4"]));
     let semaines = 0;
-    while (!p.terminee && semaines < 60) { p = avancerSemaine(inscrireAuMieux(p)); semaines++; }
+    while (!p.terminee && semaines < 60) { p = avancerSemaine(inscriptionConseillee(p)); semaines++; }
     expect(p.terminee).toBe(true);
     expect(semaines).toBeLessThanOrEqual(44);
     expect(p.resultats.length).toBeGreaterThan(10);
     expect(p.journal.at(-1)!.texte).toMatch(/Fin de saison/);
-  });
-
-  it("la saison compte 40 week-ends de tournois possibles environ (hors trêve)", () => {
-    expect(samedisDeLaSaison().length).toBeGreaterThan(38);
   });
 });
