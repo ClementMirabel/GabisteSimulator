@@ -10,6 +10,17 @@ export interface Hasard {
   etat(): number;
 }
 
+/** entier uniforme dans [min, max] */
+export const entier = (h: Hasard, min: number, max: number): number => min + Math.floor(h.suivant() * (max - min + 1));
+
+/** tirage gaussien (Box-Muller) */
+export function gaussienne(h: Hasard, moyenne = 0, ecartType = 1): number {
+  const u = Math.max(h.suivant(), 1e-12), v = h.suivant();
+  return moyenne + ecartType * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+export const choisir = <T>(h: Hasard, xs: readonly T[]): T => xs[Math.floor(h.suivant() * xs.length)];
+
 export function creerHasard(graine: number): Hasard {
   let a = graine >>> 0;
   return {
