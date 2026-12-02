@@ -18,7 +18,7 @@ import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
 import { DISCIPLINES, SEUILS_COTE, classementDeCote, probaVictoire, type Discipline } from "../moteur/niveau.ts";
 import {
   avancerJour, avancerJusquAuTournoi, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
-  lectureForme, lireFil, modifiable, etatSelection, avancerJusquAuLundi, rencontreAVenir, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
+  lectureForme, lireFil, modifiable, etatSelection, avancerJusquAuLundi, rencontreAVenir, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   AU_CHOIX, partenairesPossibles, projeterForme, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
 import { CATALOGUE, chargeDe, typeSeance, type FamilleSeance, type SeanceProgrammee } from "../moteur/seances.ts";
@@ -58,7 +58,7 @@ const filtresClub = { genre: "tous" as "tous" | Genre, categorie: "tous" as "tou
 let equipeIC = 1;
 let rencontreOuverte: string | null = null;
 /** bilan de la semaine écoulée, affiché dans une fenêtre */
-let bilan: { resultats: ResultatTableau[]; evenements: Evenement[] } | null = null;
+let bilan: { resultats: ResultatTableau[]; evenements: Evenement[]; messages: Message[] } | null = null;
 /** le téléphone, et les messages arrivés depuis la dernière action (notifications) */
 const telephone: EtatTelephone = { ouvert: false, app: null, fil: null };
 let nouveauxMessages: Message[] = [];
@@ -1131,10 +1131,12 @@ function blocSelection(p: Partie): string {
 
 function fenetreBilan(): string {
   if (!bilan) return "";
-  const { resultats, evenements } = bilan;
+  const { resultats, evenements, messages } = bilan;
+  const titre = resultats.length ? `Le week-end · ${[...new Set(resultats.map(r => r.tournoi))].map(esc).join(" et ")}`
+    : evenements.some(estMajeur) || messages.length ? "À ne pas manquer" : "La semaine en bref";
   return `<div class="voile" data-action="fermer-bilan">
     <div class="fenetre" role="dialog" aria-modal="true" aria-labelledby="titre-bilan" data-stop>
-      <h2 id="titre-bilan">${resultats.length ? `Le week-end · ${[...new Set(resultats.map(r => r.tournoi))].map(esc).join(" et ")}` : "La semaine en bref"}</h2>
+      <h2 id="titre-bilan">${titre}</h2>
       ${resultats.map(r => `<div class="resultat-tableau">
         <div class="tete-resultat">
           <div><b>${esc(r.tableau)}</b> <span class="discret">· ${dateCourte(r.date)}${resultats.some(x => x.tournoi !== r.tournoi) ? ` · ${esc(r.tournoi)}` : ""}</span><div class="discret">Tête de série n°${r.teteDeSerie} sur ${r.inscrits} · tableau ${r.numeroTableau} sur ${r.nombreTableaux}</div></div>
@@ -1143,7 +1145,10 @@ function fenetreBilan(): string {
         ${tableMatchs(r)}
         <div class="pied-resultat">${r.victoires} victoire${r.victoires > 1 ? "s" : ""}, ${r.defaites} défaite${r.defaites > 1 ? "s" : ""} · <b class="${r.points >= 0 ? "plus" : "moins"}">${signe(r.points)} pts</b> <span class="discret">(comptés mercredi soir)</span></div>
       </div>`).join("")}
-      ${evenements.length ? `<ul class="evenements">${evenements.map(e => `<li class="ev-${e.type}">${esc(e.texte)}</li>`).join("")}</ul>` : ""}
+      ${evenements.length ? `<ul class="evenements">${evenements.map(e => `<li class="ev-${e.type} ${estMajeur(e) ? "majeur" : ""}">${esc(e.texte)}</li>`).join("")}</ul>` : ""}
+      ${messages.length ? `<div class="messages-bilan">${messages.map(m => `<button class="notification" data-action="tel-ouvrir" data-canal="${m.canal}" data-fil="${esc(m.fil)}">
+        <span class="tel-resume"><span class="tel-ligne"><b>${esc(m.titreFil)}</b><span class="tel-quand">à répondre</span></span>
+        <span class="tel-apercu">${esc(m.texte)}</span></span></button>`).join("")}</div>` : ""}
       <button class="principal" data-action="fermer-bilan">Continuer</button>
     </div>
   </div>`;
@@ -1317,6 +1322,11 @@ function ecranJourneeIC(p: Partie, j: JourneeIC): string {
   const dernier = mesDevoiles.at(-1);
   const victoires = mesDevoiles.filter(m => m.vainqueur === campDuJoueur(m)).length;
 
+  // un clic par match : « Match suivant » pour ceux des autres, « Jouer mon match » pour le sien
+  const suivant = j.ordre[j.revele];
+  const boutonsIC = !suivant ? "" : suivant.joueur
+    ? `<button class="principal" data-action="match-ic">Jouer mon match (${suivant.code})</button>`
+    : `<button class="principal" data-action="match-ic">Match suivant · ${suivant.code}</button>${prochain ? `<button data-action="aller-ic">Passer à mon match</button>` : ""}`;
   const carteProchain = prochain ? (() => {
     const m = matchDe(prochain.rencontre, prochain.code), k = campDuJoueur(m);
     const r = rencontres.find(x => x.id === prochain.rencontre)!;
@@ -1330,12 +1340,14 @@ function ecranJourneeIC(p: Partie, j: JourneeIC): string {
       <div class="discret">${m.noms[1 - k].map((_, n) => `${classementDeCote(m.cotes[1 - k][n], p.joueur.genre, d)} · ${m.cotes[1 - k][n]} pts`).join("<br>")}</div>
       ${partenaire.length ? `<div class="discret">Avec ${partenaire.map(n => esc(nomComplet(n))).join(", ")}</div>` : ""}
       <div class="discret">Chances estimées : <b>${chances} %</b></div>
-      <div class="boutons"><button class="principal" data-action="jouer-ic">Jouer le match</button><button data-action="terminer-ic">Jouer tous mes matchs</button></div>
+      <div class="boutons">${boutonsIC}</div>
     </div>`;
   })() : `<div class="prochain-match fini">
       <div class="stade-grand">${victoires}/${mesDevoiles.length}</div>
       <div>${victoires} victoire${victoires > 1 ? "s" : ""}, ${mesDevoiles.length - victoires} défaite${mesDevoiles.length - victoires > 1 ? "s" : ""} pour toi ; points comptés mercredi soir.</div>
-      <div class="boutons"><button class="principal" data-action="terminer-ic">${j.revele < j.ordre.length ? "Voir la fin de la journée" : "Terminer la journée"}</button></div>
+      <div class="boutons">${j.revele < j.ordre.length
+        ? `<button class="principal" data-action="match-ic">Match suivant · ${suivant!.code}</button><button data-action="terminer-ic">Voir la fin de la journée</button>`
+        : `<button class="principal" data-action="terminer-ic">Terminer la journée</button>`}</div>
     </div>`;
   const resultatDernier = dernier ? (() => {
     const k = campDuJoueur(dernier), gagne = dernier.vainqueur === k;
@@ -1466,15 +1478,23 @@ function modifierProgramme(p: Partie, cible: string, f: (creneaux: string[], per
 // ---------------------------------------------------------------- événements
 
 /** exécute une avancée dans le temps, puis montre le bilan : résultats de tournoi et événements marquants */
+/** ce qui concerne le joueur dans le journal : ses interclubs (pas ceux des autres équipes), les vrais tournants de ses relations */
+function concerneLeJoueur(q: Partie, e: Evenement): boolean {
+  if (e.type === "interclubs") return e.texte.startsWith("Tes matchs") || e.texte.startsWith("Interclubs demain") || (q.equipe != null && e.texte.includes(`équipe ${q.equipe} :`));
+  if (e.type === "relation") return /accepte désormais|n'a plus envie|Verre|verre|sortie|rejoins/.test(e.texte);
+  return ["classement", "objectif", "creneau", "saison", "tirage", "succes", "progres"].includes(e.type) || (e.type === "inscription" && !/validée/.test(e.texte));
+}
+
+/** exécute une avancée dans le temps, puis montre le bilan : résultats de tournoi, événements marquants (les majeurs d'abord), messages à ne pas manquer */
 function avancer(p: Partie, f: (p: Partie) => Partie, avecResultats = true) {
   const nbResultats = p.resultats.length, nbJournal = p.journal.length;
   coches.clear();
   agir(() => f(p));
   const q = partie!;
   const resultats = avecResultats ? q.resultats.slice(nbResultats) : [];
-  const evenements = q.journal.slice(nbJournal).filter(e => ["classement", "objectif", "creneau", "saison", "tirage", "interclubs", "succes", "progres", "relation"].includes(e.type)
-    || (e.type === "inscription" && !/validée/.test(e.texte)));
-  if (resultats.length || evenements.length) { bilan = { resultats, evenements }; rendre(); }
+  const evenements = q.journal.slice(nbJournal).filter(e => concerneLeJoueur(q, e)).sort((a, b) => Number(estMajeur(b)) - Number(estMajeur(a)));
+  const messages = evenementsMajeurs(p, q).messages;
+  if (resultats.length || evenements.length || messages.length) { bilan = { resultats, evenements, messages }; rendre(); }
 }
 
 function surClic(ev: Event) {
@@ -1517,6 +1537,8 @@ function surClic(ev: Event) {
     case "jusquau": phaseJournee = null; return avancer(p, avancerJusquAuTournoi);
     case "jouer": phaseJournee = null; return agir(() => jouerProchainMatch(p));
     case "jouer-ic": return agir(() => jouerProchainMatchIC(p));
+    case "match-ic": return agir(() => jouerMatchSuivantIC(p));
+    case "aller-ic": return agir(() => allerAMonMatchIC(p));
     case "terminer-ic": {
       // « jouer tous mes matchs » dévoile la fin de la journée ; « terminer » l'applique
       if (p.journeeIC && p.journeeIC.revele < p.journeeIC.ordre.length) {
@@ -1541,7 +1563,7 @@ function surClic(ev: Event) {
     case "tel-retour": Object.assign(telephone, { app: null, fil: null }); return rendre();
     case "tel-fil": telephone.fil = el.dataset.fil!; return agir(() => lireFil(p, el.dataset.fil!));
     case "tel-ouvrir":
-      Object.assign(telephone, { ouvert: true, app: el.dataset.canal as Canal, fil: el.dataset.fil! }); nouveauxMessages = [];
+      Object.assign(telephone, { ouvert: true, app: el.dataset.canal as Canal, fil: el.dataset.fil! }); nouveauxMessages = []; bilan = null;
       return agir(() => lireFil(p, el.dataset.fil!));
     case "notif-fermer": nouveauxMessages = []; return rendre();
     case "tel-repondre": return agir(() => repondre(p, el.dataset.id!, el.dataset.choix!));

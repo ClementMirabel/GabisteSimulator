@@ -1087,7 +1087,7 @@ export function reponseExpiree(m: Message, date: string): boolean {
 }
 
 /** délai pour répondre à l'entraîneur après une séance */
-export const DELAI_RETOUR = 3;
+export const DELAI_RETOUR = 7;
 
 const HEURE_REPONSE = (m: Message, p: Partie) => (m.date === p.date ? heureApres(m.heure, `${m.id}|moi`, 1, 15) : heureApres("07:50", `${m.id}|moi`, 0, 60));
 
@@ -1348,6 +1348,18 @@ export const prochainMatchICDuJoueur = (p: Partie) => {
   return i >= 0 ? { ...j.ordre[i], index: i } : null;
 };
 
+/** dévoile le match suivant de la journée d'interclubs, quel qu'il soit */
+export function jouerMatchSuivantIC(p: Partie): Partie {
+  const j = p.journeeIC;
+  return j ? { ...p, journeeIC: { ...j, revele: Math.min(j.ordre.length, j.revele + 1) } } : p;
+}
+
+/** dévoile les matchs qui précèdent le prochain match du joueur, sans jouer le sien */
+export function allerAMonMatchIC(p: Partie): Partie {
+  const j = p.journeeIC, prochain = prochainMatchICDuJoueur(p);
+  return j && prochain ? { ...p, journeeIC: { ...j, revele: prochain.index } } : p;
+}
+
 /** joue jusqu'au prochain match du joueur inclus (les matchs qui le précèdent se jouent avant) */
 export function jouerProchainMatchIC(p: Partie): Partie {
   const j = p.journeeIC;
@@ -1373,12 +1385,33 @@ export function terminerJourneeIC(p: Partie): Partie {
 export const avancerJourAuto = (p: Partie): Partie =>
   p.journee ? terminerJournee(p) : p.journeeIC ? terminerJourneeIC(p) : avancerJour(p);
 
-/** avance jusqu'au lundi suivant, mais s'arrête le matin d'un jour de match (tournoi, interclubs) pour le jouer */
+/** événements qui méritent qu'on s'arrête : sélection, objectif, classement, créneau, fin de saison, tirage */
+const TYPES_MAJEURS: readonly TypeEvenement[] = ["objectif", "classement", "creneau", "saison", "tirage"];
+export const estMajeur = (e: Evenement) => TYPES_MAJEURS.includes(e.type);
+/** messages auxquels il faut répondre avant une date */
+const ACTIONS_MAJEURES = ["sortie", "invitation-verre", "rejoindre"];
+
+/** ce qui s'est passé de majeur entre deux états de la partie */
+export function evenementsMajeurs(avant: Partie, apres: Partie): { journal: Evenement[]; messages: Message[] } {
+  return {
+    journal: apres.journal.slice(avant.journal.length).filter(estMajeur),
+    messages: (apres.messages ?? []).slice((avant.messages ?? []).length).filter(m => m.action && ACTIONS_MAJEURES.includes(m.action.type)),
+  };
+}
+
+/**
+ * avance jusqu'au lundi suivant, mais s'arrête le matin d'un jour de match
+ * (tournoi, interclubs) pour le jouer, et après un jour qui apporte un
+ * événement majeur, pour ne pas le manquer
+ */
 export function avancerJusquAuLundi(p: Partie): Partie {
   let partie = p;
   do {
     if (partie.terminee || partie.journee || partie.journeeIC) return partie;
+    const avant = partie;
     partie = avancerJour(partie);
+    const majeurs = evenementsMajeurs(avant, partie);
+    if (majeurs.journal.length || majeurs.messages.length) return partie;
   } while (jourSemaine(partie.date) !== 1 && !partie.journee && !partie.journeeIC);
   return partie;
 }

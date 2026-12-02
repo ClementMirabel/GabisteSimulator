@@ -575,3 +575,7 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .tete-rencontre-ic .score-rencontre { font-size: 1.3rem; }
 .detail-rencontre tr.du-joueur { background: var(--accent-doux); }
 .detail-rencontre tr.a-jouer td { color: var(--discret); }
+.evenements li.majeur { font-weight: 600; }
+.evenements li.majeur::marker { content: "★ "; color: var(--accent); }
+.messages-bilan { display: grid; gap: 0.5rem; margin: 0.8rem 0; }
+.messages-bilan .notification { box-shadow: none; border: 1px solid var(--bordure); animation: none; }
