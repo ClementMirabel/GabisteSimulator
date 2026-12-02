@@ -8,7 +8,9 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "equilibrage": "node scripts/equilibrage-forme.ts"
+    "equilibrage:forme": "node scripts/equilibrage-forme.ts",
+    "equilibrage:progression": "node scripts/equilibrage-progression.ts",
+    "equilibrage": "npm run equilibrage:forme && npm run equilibrage:progression"
   },
   "devDependencies": {
     "typescript": "~7.0.2",

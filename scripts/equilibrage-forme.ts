@@ -3,7 +3,7 @@
  * affiche, mois par mois, la forme moyenne du samedi matin (jour de match).
  * Écrit aussi les courbes jour par jour dans scripts/sortie/forme.json.
  *
- *   npm run equilibrage
+ *   npm run equilibrage:forme
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { ETAT_FORME_REPOS, avancerJour, lireForme } from "../src/moteur/forme.ts";

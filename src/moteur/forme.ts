@@ -85,6 +85,13 @@ export function avancerJour(e: EtatForme, charge: number, p: ParametresForme = P
   };
 }
 
+/**
+ * état juste après une séance dans la journée (sans la nuit de récupération) :
+ * sert à lire la forme avant une 2e séance ou un 2e match le même jour
+ */
+export const ajouterCharge = (e: EtatForme, charge: number): EtatForme =>
+  ({ ...e, condition: e.condition + charge, fatigue: e.fatigue + charge, usure: e.usure + charge });
+
 /** condition brute (UA) d'un joueur qui tient la charge de référence depuis longtemps */
 function conditionRef(p: ParametresForme): number {
   const e1 = decroissance(p.tauCondition);

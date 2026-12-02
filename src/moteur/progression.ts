@@ -1,0 +1,179 @@
+/**
+ * Progression des attributs par l'entraînement et les matchs.
+ *
+ * Gain d'une séance sur un attribut :
+ *   taux × effet × durée^0,8 × pratique × qualité × rendement × variété × quota × coach
+ *
+ * - pratique : efficacité du type de pratique selon le niveau de l'attribut
+ *   (BWF L2 : la pratique bloquée sert surtout au début de l'apprentissage,
+ *   la pratique aléatoire aux stades avancés) ;
+ * - qualité : on travaille mal quand on est fatigué (forme sous 45) ; la
+ *   vitesse y est plus sensible (BWF : arrêter dès que la qualité baisse) ;
+ * - rendement : plus l'attribut approche du potentiel, plus il progresse
+ *   lentement ;
+ * - variété : refaire la même séance dans la semaine rapporte de moins en moins ;
+ * - quota : au-delà de la fréquence hebdomadaire conseillée par la BWF pour
+ *   une filière (lactique 3, vitesse 4, force 3), la séance ne rapporte presque plus ;
+ * - coach : séance encadrée par un coach, plus efficace ; et qualité du
+ *   créneau (niveau de l'entraîneur, nombre de joueurs), propre à chaque club.
+ *
+ * Double séance : la 2e séance d'une journée se fait avec la forme entamée
+ * par la 1re (fatigue du jour sans la nuit de récupération).
+ *
+ * Désentraînement : sans entretien pendant 2 semaines, les attributs
+ * physiques (explosivité, endurance, récupération) redescendent lentement.
+ * Toute séance d'intensité 5 ou plus entretient l'explosivité et l'endurance,
+ * toute séance entretient la récupération. La technique se conserve.
+ */
+import { ATTRIBUTS, ATTRIBUTS_PHYSIQUES, type Attribut, type Attributs } from "./attributs.ts";
+import { ETAT_FORME_REPOS, ajouterCharge, avancerJour, chargeSeance, lireForme, type EtatForme, type LectureForme } from "./forme.ts";
+import { chargeDe, typeSeance, type Filiere, type Pratique, type SeanceProgrammee } from "./seances.ts";
+
+export interface ParametresProgression {
+  /** points gagnés par heure, pour un effet 1, à efficacité 1 */
+  taux: number;
+  exposantDuree: number;
+  /** plafond de progression (deviendra un attribut caché du profil) */
+  potentiel: number;
+  /** niveau sous lequel on ne descend pas, et origine du rendement */
+  plancher: number;
+  /** multiplicateur par répétition de la même séance dans les 7 jours */
+  monotonie: number;
+  maxParFiliere: Partial<Record<Filiere, number>>;
+  /** multiplicateur d'une séance au-delà du quota de sa filière */
+  horsQuota: number;
+  bonusCoach: number;
+  /** jours sans stimulation avant que le désentraînement commence */
+  delaiDesentrainement: number;
+  /** part de l'écart au plancher perdue chaque jour de désentraînement */
+  tauxDesentrainement: number;
+}
+
+export const PARAMETRES_PROGRESSION: ParametresProgression = {
+  taux: 0.11,
+  exposantDuree: 0.8,
+  potentiel: 80,
+  plancher: 30,
+  monotonie: 0.85,
+  maxParFiliere: { lactique: 3, vitesse: 4, force: 3 },
+  horsQuota: 0.3,
+  bonusCoach: 1.5,
+  delaiDesentrainement: 14,
+  tauxDesentrainement: 0.001,
+};
+
+const borne = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x));
+
+/** efficacité d'un type de pratique pour un attribut de niveau `x` */
+export function efficacitePratique(pratique: Pratique, x: number): number {
+  switch (pratique) {
+    case "bloquee": return borne(1.3 - (x - 40) / 40, 0.25, 1.4);   // 40 → 1,3 ; 52 → 1,0 ; 70 → 0,55
+    case "aleatoire": return borne(0.6 + (x - 40) / 50, 0.5, 1.5);  // 40 → 0,6 ; 60 → 1,0 ; 80 → 1,4
+    case "hors-terrain": return 0.5;  // regarder ou analyser apprend moins que faire, mais ne fatigue pas
+    default: return 1;
+  }
+}
+
+/** qualité du travail selon la forme du matin (0-100) */
+export function qualiteDuJour(forme: number, filiere?: Filiere): number {
+  const q = borne(0.3 + (0.7 * (forme - 25)) / 25, 0.3, 1);  // 1 dès 50, 0,3 à 25
+  return filiere === "vitesse" ? q * q : q;
+}
+
+export function rendement(x: number, p: ParametresProgression = PARAMETRES_PROGRESSION): number {
+  return borne((p.potentiel - x) / (p.potentiel - p.plancher), 0, 1);
+}
+
+export interface EtatJoueur {
+  attributs: Attributs;
+  forme: EtatForme;
+  /** séances des 7 derniers jours (pour la variété et les quotas) */
+  semaine: { jour: number; id: string; filiere?: Filiere }[];
+  /** dernier jour où chaque attribut physique a été entretenu */
+  dernierStimulus: Partial<Record<Attribut, number>>;
+  /** numéro du jour courant depuis le début de la simulation */
+  jour: number;
+}
+
+export const nouveauJoueur = (attributs: Attributs, forme: EtatForme = ETAT_FORME_REPOS): EtatJoueur =>
+  ({ attributs: { ...attributs }, forme, semaine: [], dernierStimulus: {}, jour: 0 });
+
+/** gains (par attribut) d'une séance, selon la forme au moment de la séance */
+export function gainsSeance(
+  e: EtatJoueur, sp: SeanceProgrammee, lecture: LectureForme, p: ParametresProgression = PARAMETRES_PROGRESSION,
+): Partial<Attributs> {
+  const t = typeSeance(sp.id);
+  const effets = t.cibleLibre && sp.cible ? { ...t.effets, [sp.cible]: 2 } : t.effets;
+  const heures = (sp.duree ?? t.duree) / 60;
+  // contenu varié (matchs, jeu libre…) : seule la répétition dans la même journée use
+  const repetitions = e.semaine.filter(s => s.id === t.id && (!t.contenuVarie || s.jour === e.jour)).length;
+  const max = t.filiere ? p.maxParFiliere[t.filiere] : undefined;
+  const auQuota = max != null && e.semaine.filter(s => s.filiere === t.filiere).length >= max;
+  const commun = p.taux * Math.pow(heures, p.exposantDuree) * qualiteDuJour(lecture.forme, t.filiere)
+    * Math.pow(p.monotonie, repetitions) * (auQuota ? p.horsQuota : 1) * (t.encadrement === "coach" ? p.bonusCoach : 1) * (sp.qualiteEncadrement ?? 1);
+  const gains: Partial<Attributs> = {};
+  for (const [a, effet] of Object.entries(effets) as [Attribut, number][]) {
+    const x = e.attributs[a];
+    gains[a] = commun * effet * efficacitePratique(t.pratique, x) * rendement(x, p);
+  }
+  return gains;
+}
+
+/** applique une journée : séances dans l'ordre, puis désentraînement et forme du lendemain */
+export function avancerJourJoueur(
+  e: EtatJoueur, seances: SeanceProgrammee[], p: ParametresProgression = PARAMETRES_PROGRESSION,
+): EtatJoueur {
+  const attributs = { ...e.attributs };
+  const dernierStimulus = { ...e.dernierStimulus };
+  let semaine = e.semaine.filter(s => s.jour > e.jour - 7);
+  let charge = 0;
+  for (const sp of seances) {
+    const gains = gainsSeance({ ...e, attributs, semaine }, sp, lireForme(ajouterCharge(e.forme, charge)), p);
+    for (const [a, g] of Object.entries(gains) as [Attribut, number][]) {
+      attributs[a] = Math.min(100, attributs[a] + g);
+      if (g > 0) dernierStimulus[a] = e.jour;
+    }
+    const t = typeSeance(sp.id);
+    dernierStimulus.recuperation = e.jour;
+    if (t.intensite >= 5) dernierStimulus.explosivite = dernierStimulus.endurance = e.jour;
+    semaine = [...semaine, { jour: e.jour, id: t.id, filiere: t.filiere }];
+    charge += chargeSeance(chargeDe(sp));
+  }
+  for (const a of ATTRIBUTS_PHYSIQUES) {
+    const depuis = e.jour - (dernierStimulus[a] ?? -Infinity);
+    if (depuis > p.delaiDesentrainement && attributs[a] > p.plancher)
+      attributs[a] -= p.tauxDesentrainement * (attributs[a] - p.plancher);
+  }
+  return { attributs, forme: avancerJour(e.forme, charge), semaine, dernierStimulus, jour: e.jour + 1 };
+}
+
+export interface JourProgression extends LectureForme {
+  date: string;
+  seances: SeanceProgrammee[];
+  /** attributs le matin */
+  attributs: Attributs;
+}
+
+const plusJours = (iso: string, n: number) => {
+  const d = new Date(iso + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+export function simulerProgression(
+  debut: string, fin: string, programme: (date: string) => SeanceProgrammee[], depart: EtatJoueur,
+  p: ParametresProgression = PARAMETRES_PROGRESSION,
+): { jours: JourProgression[]; fin: EtatJoueur } {
+  const jours: JourProgression[] = [];
+  let e = depart;
+  for (let d = debut; d <= fin; d = plusJours(d, 1)) {
+    const seances = programme(d);
+    jours.push({ date: d, seances, attributs: e.attributs, ...lireForme(e.forme) });
+    e = avancerJourJoueur(e, seances, p);
+  }
+  return { jours, fin: e };
+}
+
+/** écart d'attributs entre deux états */
+export const ecarts = (avant: Attributs, apres: Attributs): Attributs =>
+  Object.fromEntries(ATTRIBUTS.map(a => [a, apres[a] - avant[a]])) as Attributs;
