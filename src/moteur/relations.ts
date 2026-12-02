@@ -46,7 +46,7 @@ const meilleurClassementMembre = (m: MembreClub): Classement =>
 /** créneaux suivis par chaque membre : ceux que son niveau lui ouvre, 3 fois sur 4 ; le jeu libre du midi pour quelques adultes */
 export function affecterCreneaux(effectif: MembreClub[], graine: number): MembreClub[] {
   return effectif.map(m => {
-    const profil = { meilleurClassement: meilleurClassementMembre(m), genre: m.genre, equipe: m.equipe };
+    const profil = { meilleurClassement: meilleurClassementMembre(m), genre: m.genre, equipe: m.equipe, jeune: m.jeune };
     const creneaux = creneauxAccessibles(profil).filter(c => {
       const tirage = aleaDeCle(`${graine}|${m.id}|${c.id}|creneau`);
       if (c.seance === "jeu-libre") return !m.jeune && tirage < 0.12;

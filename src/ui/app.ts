@@ -28,6 +28,7 @@ import { CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, libell
 import { classementsMembre } from "../moteur/effectif.ts";
 import { CODES_IC, DIVISIONS, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
 import { charger, effacer, enregistrer, exporter, importer } from "./sauvegarde.ts";
+import { PROFILS, type Profil } from "../moteur/profils.ts";
 import { boutonTelephone, notifications, panneauTelephone, type EtatTelephone } from "./telephone.ts";
 import { SEUIL_PLAN, peutDemanderPlan, tauxPresence, SUIVI_INITIAL, DELAI_PLAN } from "../moteur/entraineur.ts";
 import { AFFINITE_SOUTIEN, CONFIANCE_SOUTIEN, MARGE_NIVEAU, MATCHS_SOUTIEN, PRESENCE_SOUTIEN, SEMAINES_TRIMESTRE, TAUX_VICTOIRES_SOUTIEN } from "../moteur/selection.ts";
@@ -136,6 +137,14 @@ function ecranNouvellePartie(): string {
         <label><input type="radio" name="genre" value="homme" checked> Homme</label>
         <label><input type="radio" name="genre" value="femme"> Femme</label>
       </fieldset>
+      <fieldset class="profils">
+        <legend>Profil</legend>
+        ${(Object.keys(PROFILS) as Profil[]).map((id, i) => {
+          const def = PROFILS[id];
+          return `<label class="choix-profil"><input type="radio" name="profil" value="${id}" ${i === 1 ? "checked" : ""}>
+            <span><b>${def.nom}</b> <span class="discret">· ${def.ages[0]}-${def.ages[1]} ans · potentiel ${def.potentielVisible}</span><br><span class="discret">${esc(def.description)}</span></span></label>`;
+        }).join("")}
+      </fieldset>
       <button class="principal" type="submit">Commencer la saison 2026-2027</button>
     </form>
     <label class="lien">Reprendre une partie depuis un fichier <input type="file" id="import" accept=".json,application/json" hidden></label>
@@ -157,7 +166,7 @@ function ficheJoueur(p: Partie): string {
     <div class="avatar" aria-hidden="true">${esc(initiales)}</div>
     <div class="identite-joueur">
       <div class="nom-joueur">${esc(p.joueur.nom)}</div>
-      <div class="discret">${p.joueur.genre === "homme" ? "Senior homme" : "Senior femme"} · Grenoble Alpes Badminton (GAB38)</div>
+      <div class="discret">${p.joueur.profil ? `${PROFILS[p.joueur.profil].nom} · ${p.joueur.age} ans` : p.joueur.genre === "homme" ? "Senior homme" : "Senior femme"} · Grenoble Alpes Badminton (GAB38)</div>
     </div>
     <div class="classements-courts">${DISCIPLINES.map(d => `<span class="badge-classement niveau-${niveauClassement(p.classements[d])}" title="${NOMS_DISCIPLINES[d]}">${p.classements[d]}</span>`).join("")}</div>
   </section>`;
@@ -1686,9 +1695,10 @@ function surEnvoi(ev: Event) {
   const donnees = new FormData(form);
   const nom = String(donnees.get("nom") || "Moi").trim();
   const genre = donnees.get("genre") as Genre;
+  const profil = (donnees.get("profil") as Profil | null) ?? "etudiant";
   const graine = Math.floor(Math.random() * 2 ** 31);
   onglet = "accueil";
-  sauver(nouvellePartie({ nom, genre, attributs: PROFIL_DEPART }, graine));
+  sauver(nouvellePartie({ nom, genre, attributs: PROFIL_DEPART, profil }, graine));
 }
 
 function surTouche(ev: KeyboardEvent) {

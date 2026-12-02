@@ -24,6 +24,8 @@ export interface ProfilAcces {
   genre: Genre;
   /** équipe d'interclubs (1 = la première), null si le joueur n'est dans aucune */
   equipe: number | null;
+  /** lycéen ou collégien : en cours le midi */
+  jeune?: boolean;
 }
 
 export type Entraineur = "debutant" | "diplome-etat";
@@ -86,9 +88,14 @@ export const CRENEAUX_GAB: readonly Creneau[] = [
     entraineur: "diplome-etat", conditions: "joueurs des équipes 1 et 2",
     accessible: enEquipe1ou2,
   },
+  {
+    id: "jeunes", nom: "Entraînement jeunes", jour: 3, debut: "17:00", fin: "18:30", seance: "club-dirige",
+    entraineur: "diplome-etat", capacite: 24, conditions: "réservé aux jeunes (moins de 19 ans)",
+    accessible: p => !!p.jeune,
+  },
   ...[1, 2, 3, 4, 5].map((jour): Creneau => ({
     id: `midi-${jour}`, nom: "Jeu libre du midi", jour, debut: "12:00", fin: "13:30", seance: "jeu-libre",
-    entraineur: null, conditions: "ouvert à tous", accessible: () => true,
+    entraineur: null, conditions: "ouvert à tous (sauf les jeunes, en cours)", accessible: p => !p.jeune,
   })),
 ];
 

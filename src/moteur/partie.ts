@@ -57,6 +57,7 @@ import {
 } from "./relations.ts";
 import { effetDuMatch, succesDebloques, versMatchDuJoueur, type MatchDuJoueur } from "./succes.ts";
 import { ATTRIBUTS, INFOS_ATTRIBUTS, type Attribut } from "./attributs.ts";
+import { ageDeDepart, attributsDuProfil, enPartiels, parametresDuJoueur, periodesPartiels, type Profil } from "./profils.ts";
 import {
   CODES_IC, ID_JOUEUR, bilanInterclubs, composer, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type BilanEquipeIC, type CodeMatchIC, type Interclubs,
   type PouleIC, type RencontreIC,
@@ -199,7 +200,7 @@ export interface Partie {
   palmares?: (BilanEquipeIC & { saison: number })[];
   /** graine de la partie : thèmes et qualité des séances du club */
   graine: number;
-  joueur: { nom: string; genre: Genre };
+  joueur: { nom: string; genre: Genre; profil?: Profil; age?: number };
   /** jour courant (le matin) */
   date: string;
   etat: EtatJoueur;
@@ -262,6 +263,8 @@ export interface OptionsPartie {
   nom: string;
   genre: Genre;
   attributs: Attributs;
+  /** profil de départ : potentiel, vitesse de progression, âge ; sans profil, les réglages communs */
+  profil?: Profil;
 }
 
 const zeros = (): Cotes => ({ simple: 0, double: 0, mixte: 0 });
@@ -275,13 +278,14 @@ export const meilleurClassement = (p: Partie): Classement =>
   DISCIPLINES.map(d => p.classements[d]).reduce((a, b) => (rangClassement(b) > rangClassement(a) ? b : a));
 
 export const profilAcces = (p: Partie): ProfilAcces =>
-  ({ meilleurClassement: meilleurClassement(p), genre: p.joueur.genre, equipe: p.equipe });
+  ({ meilleurClassement: meilleurClassement(p), genre: p.joueur.genre, equipe: p.equipe, jeune: p.joueur.profil === "jeune" && (p.joueur.age ?? 0) < 19 });
 
 export const lectureForme = (p: Partie): LectureForme => lireForme(p.etat.forme);
 
 const formatClassements = (c: Record<Discipline, Classement>) => `${c.simple}/${c.double}/${c.mixte}`;
 
 export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
+  if (options.profil) options = { ...options, attributs: attributsDuProfil(options.attributs, options.profil) };
   const h = creerHasard(graine);
   const calendrier = genererCalendrier(h, DONNEES_CLUB.tournois);
   const effectif = affecterCreneaux(effectifReel(h), graine);
@@ -297,7 +301,10 @@ export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
   return {
     version: 8,
     graine,
-    joueur: { nom: options.nom, genre: options.genre },
+    joueur: {
+      nom: options.nom, genre: options.genre,
+      ...(options.profil ? { profil: options.profil, age: ageDeDepart(options.profil, aleaDeCle(`${graine}|age`)) } : {}),
+    },
     date: DEBUT_SAISON,
     etat: nouveauJoueur(options.attributs, forme),
     cotes, classements, pointsEnAttente: zeros(), matchsSaison: zeros(),
@@ -355,7 +362,11 @@ export function definirJour(p: Partie, date: string, jour: JourProgramme | null)
 /** séances d'entraînement d'un jour selon le programme et les créneaux accessibles : midi, perso, puis soir */
 export function seancesDuJour(p: Partie, date: string): SeanceProgrammee[] {
   if (enTreve(date)) return [];
-  const { creneaux, perso } = programmeDuJour(p, date);
+  const prog = programmeDuJour(p, date);
+  // partiels (étudiant) : ni midi ni séance perso, une séance du club sur deux sautée
+  const partiels = enPartiels(p.joueur.profil, date, p.saison ?? 0);
+  const creneaux = partiels ? prog.creneaux.filter(c => !c.startsWith("midi-") && aleaDeCle(`${p.graine}|${date}|${c}|partiels`) < 0.5) : prog.creneaux;
+  const perso = partiels ? [] : prog.perso;
   const js = jourSemaine(date);
   const accessibles = creneauxAccessibles(profilAcces(p)).filter(c => c.jour === js && creneaux.includes(c.id));
   // l'entraîneur adapte ses thèmes aux demandes du joueur et le conseille plus volontiers s'il lui fait confiance
@@ -858,9 +869,12 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
   };
   const enClub = seances.some(sp => sp.id === "match-competition") ? p : seancesEnClub(p, date);
   let partie: Partie = jouerInterclubsDuJour({
-    ...enClub, etat: avancerJourJoueur(p.etat, seances), historiqueForme: [...(p.historiqueForme ?? []), point],
+    ...enClub, etat: avancerJourJoueur(p.etat, seances, parametresDuJoueur(p.joueur.profil, p.joueur.age)), historiqueForme: [...(p.historiqueForme ?? []), point],
   }, date);
   partie = vieDuJour(partie, date, seances);
+  if (p.joueur.profil === "etudiant" && periodesPartiels(p.saison ?? 0).some(x => x.debut === plusJours(date, 1))) {
+    partie = { ...partie, journal: [...partie.journal, { date, type: "info", texte: "Partiels pendant deux semaines : pas de midi ni de séance perso, et une séance du club sur deux." }] };
+  }
   if (jourSemaine(date) === 3) partie = examinerSelection(miseAJourClassement(partie, date), date);
   partie = annoncerComposition(partie, date);
   const lendemain = plusJours(date, 1);
@@ -1024,7 +1038,7 @@ function vieDuJour(p: Partie, date: string, seances: SeanceProgrammee[]): Partie
     const encadres = creneauxAccessibles(profilAcces(p)).filter(c => c.jour === jourSemaine(date) && c.entraineur);
     for (const c of encadres) {
       const present = suivis.some(x => x.id === c.id);
-      if (!present && !p.programme.creneaux.includes(c.id)) continue;
+      if (!present && (!p.programme.creneaux.includes(c.id) || enPartiels(p.joueur.profil, date, p.saison ?? 0))) continue;
       suivi = noterSeance(suivi, present);
       if (!present && suivi.absencesDeSuite === 2) recus.push(messageAbsences(p.joueur.nom, date));
       const enAttente = (p.messages ?? []).some(m => m.action?.type === "retour-seance" && !m.reponse && !reponseExpiree(m, date));
@@ -1492,6 +1506,7 @@ export function saisonSuivante(p: Partie): Partie {
   return {
     ...p,
     saison, date: debut, terminee: false, hasard: h.etat(),
+    joueur: p.joueur.age != null ? { ...p.joueur, age: p.joueur.age + 1 } : p.joueur,
     calendrier, interclubs, effectif, relations, entraineur,
     etat: { ...p.etat, forme: etePasse() },
     attributsDebutSaison: { ...p.etat.attributs },
