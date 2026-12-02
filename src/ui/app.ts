@@ -19,10 +19,12 @@ import { DISCIPLINES, SEUILS_COTE, classementDeCote, type Discipline } from "../
 import {
   avancerJour, avancerJusquAuTournoi, avancerSemaine, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
   lectureForme, modifiable, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
-  type EtatInscription, type Evenement, type Inscription, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
+  AU_CHOIX, partenairesPossibles, projeterForme, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
 import { CATALOGUE, chargeDe, typeSeance, type FamilleSeance, type SeanceProgrammee } from "../moteur/seances.ts";
 import type { MatchJoue, Participant } from "../moteur/tournoi.ts";
+import { SUCCES } from "../moteur/succes.ts";
+import { CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, libelleCreneau, synergie } from "../moteur/relations.ts";
 import { classementsMembre } from "../moteur/effectif.ts";
 import { CODES_IC, DIVISIONS, classementPoule as classementPouleIC, nomEquipe, type PouleIC } from "../moteur/interclubs.ts";
 import { charger, effacer, enregistrer, exporter, importer } from "./sauvegarde.ts";
@@ -38,6 +40,8 @@ let mois: string | null = null;
 let jourChoisi: string | null = null;
 /** disciplines cochées par tournoi avant l'inscription */
 const coches = new Map<string, Set<Discipline>>();
+/** partenaires choisis par tournoi avant l'inscription (identifiant de membre, ou « choix ») */
+const partenairesChoisis = new Map<string, Partial<Record<Discipline, string>>>();
 let message: string | null = null;
 /** discipline affichée dans le journal de suivi et dans les résultats de la page joueur */
 let disciplineSuivi: Discipline = "simple";
@@ -45,7 +49,7 @@ let disciplineResultats: Discipline = "simple";
 /** phase affichée dans la vue du tableau du jour : lettre de poule, ou « TF » pour le tableau final */
 let phaseJournee: string | null = null;
 /** onglet Club : sous-onglet, filtres de la liste des joueurs, équipe et rencontre affichées */
-let sousOngletClub: "joueurs" | "interclubs" = "joueurs";
+let sousOngletClub: "joueurs" | "relations" | "interclubs" = "joueurs";
 const filtresClub = { genre: "tous" as "tous" | Genre, categorie: "tous" as "tous" | "adultes" | "jeunes", tri: "simple" as Discipline, recherche: "", limite: 50 };
 let equipeIC = 1;
 let rencontreOuverte: string | null = null;
@@ -233,12 +237,26 @@ function blocResultatsSaison(p: Partie): string {
     ${rs.map(r => `<details class="ligne-resultat">
       <summary><span>${dateCourte(r.date)}</span><span>${esc(r.tournoi)}</span><span>${esc(r.tableau)} <span class="discret">· ${stadeLisible(r.stade)}</span></span><span class="num ${r.points >= 0 ? "plus" : "moins"}">${signe(r.points)}</span></summary>
       <table class="matchs">
-        <tr><th>Tour</th><th>Adversaire</th><th>Classement</th><th>Cote</th><th>Score</th><th class="num">Points</th></tr>
+        <tr><th>Tour</th><th>Adversaire</th><th>Classement</th><th>Cote</th><th class="num">Chances</th><th>Score</th><th class="num">Points</th></tr>
         ${r.matchs.map(m => `<tr class="${m.victoire ? "v" : "d"}"><td>${esc(m.tour)}</td><td>${esc(m.adversaires)}</td>
-          <td>${m.cotesAdverses.map(c => classementDeCote(c, p.joueur.genre, d)).join("/")}</td><td>${m.cotesAdverses.join("/")}</td>
+          <td>${m.cotesAdverses.map(c => classementDeCote(c, p.joueur.genre, d)).join("/")}</td><td>${m.cotesAdverses.join("/")}</td><td class="num">${m.chances != null ? `${m.chances} %` : ""}</td>
           <td>${m.victoire ? "V" : "D"} ${m.score}</td><td class="num">${signe(m.points)}</td></tr>`).join("")}
       </table>
+      ${r.effets?.length ? `<ul class="effets">${r.effets.map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}
     </details>`).join("")}` : `<p class="discret">Pas encore de résultat en ${NOMS_DISCIPLINES[d].toLowerCase()} cette saison.</p>`}
+  </section>`;
+}
+
+/** succès débloqués et à débloquer */
+function blocSucces(p: Partie): string {
+  const obtenus = new Map((p.succes ?? []).map(x => [x.id, x.date]));
+  const liste = [...SUCCES].sort((a, b) => Number(obtenus.has(b.id)) - Number(obtenus.has(a.id)));
+  return `<section class="carte succes">
+    <div class="titre-bloc"><h2>Succès</h2><span class="discret">${obtenus.size} / ${SUCCES.length}</span></div>
+    <ul>${liste.map(s => `<li class="${obtenus.has(s.id) ? "obtenu" : ""}" title="${esc(s.description)}">
+      <span class="medaille" aria-hidden="true">${obtenus.has(s.id) ? "★" : "☆"}</span>
+      <span><b>${esc(s.nom)}</b><br><span class="discret">${esc(s.description)}${obtenus.has(s.id) ? ` · ${dateCourte(obtenus.get(s.id)!)}` : ""}</span></span>
+    </li>`).join("")}</ul>
   </section>`;
 }
 
@@ -403,6 +421,7 @@ function ongletAccueil(p: Partie): string {
       ${blocObjectif(p)}
       ${blocProchainsTournois(p)}
       ${blocRatio(p)}
+      ${blocSucces(p)}
     </div>
   </div>
   <div class="grille-accueil-bas">
@@ -445,6 +464,109 @@ function editeurJour(p: Partie, js: number, creneauxCoches: string[], perso: Sea
     <select data-action="ajouter-perso" data-cible="${cible}"><option value="">+ séance perso</option>${optionsSeances()}</select>`;
 }
 
+// ---------------------------------------------------------------- forme et charge (onglet Entraînement)
+
+const SERIES_FORME: { cle: "forme" | "condition" | "fatigue"; nom: string; couleur: string }[] = [
+  { cle: "forme", nom: "Forme", couleur: "var(--serie-1)" },
+  { cle: "condition", nom: "Condition", couleur: "var(--serie-3)" },
+  { cle: "fatigue", nom: "Fatigue", couleur: "var(--serie-2)" },
+];
+
+/** courbes de forme : historique en trait plein, projection en pointillés, tournois marqués */
+function courbeForme(p: Partie, passe: PointForme[], futur: PointForme[]): string {
+  const tous = [...passe, ...futur];
+  const L = 960, H = 280, g = 34, dr = 116, h = 12, b = 30;
+  const debut = tous[0].date, fin = tous[tous.length - 1].date;
+  const jours = (x: string) => (jourDe(x).getTime() - jourDe(debut).getTime()) / 86400000;
+  const total = Math.max(1, jours(fin));
+  const haut = Math.max(100, ...tous.flatMap(x => [x.forme, x.condition, x.fatigue])) + 5;
+  const X = (d: string) => g + ((L - g - dr) * jours(d)) / total;
+  const Y = (v: number) => h + ((H - h - b) * (haut - v)) / haut;
+  const grille = [25, 50, 75, 100].filter(v => v <= haut).map(v => `<g class="grille"><line x1="${g}" x2="${L - dr}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"></line><text x="${g - 6}" y="${(Y(v) + 3.5).toFixed(1)}">${v}</text></g>`).join("");
+  const chemin = (pts: PointForme[], cle: "forme" | "condition" | "fatigue") => pts.map((x, i) => `${i ? "L" : "M"}${X(x.date).toFixed(1)},${Y(x[cle]).toFixed(1)}`).join(" ");
+  // la projection repart du dernier point connu
+  const raccord = passe.length ? [passe[passe.length - 1], ...futur] : futur;
+  const traces = SERIES_FORME.map(s => `
+    ${passe.length > 1 ? `<path class="trace" style="stroke:${s.couleur}" d="${chemin(passe, s.cle)}"></path>` : ""}
+    <path class="trace projection" style="stroke:${s.couleur}" d="${chemin(raccord, s.cle)}"></path>`).join("");
+  // étiquettes directes en bout de courbe, écartées pour ne pas se chevaucher
+  const dernier = tous[tous.length - 1];
+  const etiquettes = SERIES_FORME.map(s => ({ s, y: Y(dernier[s.cle]) })).sort((a, c) => a.y - c.y);
+  for (let i = 1; i < etiquettes.length; i++) etiquettes[i].y = Math.max(etiquettes[i].y, etiquettes[i - 1].y + 14);
+  const labels = etiquettes.map(({ s, y }) => `<g class="etiquette"><circle cx="${L - dr + 10}" cy="${(y - 3.5).toFixed(1)}" r="4" style="fill:${s.couleur}"></circle><text x="${L - dr + 18}" y="${y.toFixed(1)}">${s.nom} ${dernier[s.cle]}</text></g>`).join("");
+  const mois: string[] = [];
+  for (let d = debut; d <= fin; d = plusJours(d, 1)) if (d.endsWith("-01")) mois.push(`<text class="mois" x="${X(d).toFixed(1)}" y="${H - 10}">${MOIS_COURTS[Number(d.slice(5, 7)) - 1]}</text>`);
+  const tournois = tous.filter(x => x.tournoi).map(x => `<g class="marque-tournoi"><path d="M${X(x.date).toFixed(1)},${H - b - 2} l-5,9 l10,0 z"></path><title>${dateCourte(x.date)} : ${esc(x.tournoi!)} · forme ${x.forme}</title></g>`).join("");
+  const zones = tous.map((x, i) => {
+    const debutZone = i ? (X(tous[i - 1].date) + X(x.date)) / 2 : g;
+    const finZone = i < tous.length - 1 ? (X(x.date) + X(tous[i + 1].date)) / 2 : X(x.date);
+    return `<rect class="zone" x="${debutZone.toFixed(1)}" y="${h}" width="${Math.max(1, finZone - debutZone).toFixed(1)}" height="${H - h - b}"><title>${dateCourte(x.date)}${x.date >= p.date ? " (prévu)" : ""} : forme ${x.forme} · condition ${x.condition} · fatigue ${x.fatigue} · charge ${x.charge}${x.tournoi ? ` · ${esc(x.tournoi)}` : ""}</title></rect>`;
+  }).join("");
+  return `<svg class="courbe courbe-forme" viewBox="0 0 ${L} ${H}" role="img" aria-label="Forme, condition et fatigue : historique et projection sur 8 semaines">
+    ${grille}
+    <line class="axe" x1="${g}" x2="${L - dr}" y1="${H - b}" y2="${H - b}"></line>
+    ${mois.join("")}
+    <g class="aujourdhui"><line x1="${X(p.date).toFixed(1)}" x2="${X(p.date).toFixed(1)}" y1="${h}" y2="${H - b}"></line><text x="${(X(p.date) + 4).toFixed(1)}" y="${h + 10}">aujourd'hui · prévu →</text></g>
+    ${traces}${tournois}${labels}${zones}
+  </svg>`;
+}
+
+/** charge par semaine (lundi → dimanche), réelle puis prévue, avec la charge optimale en repère */
+function barresCharge(p: Partie, passe: PointForme[], futur: PointForme[]): string {
+  const lundi = (d: string) => { let x = d; while (jourDe(x).getUTCDay() !== 1) x = plusJours(x, -1); return x; };
+  const semaines = new Map<string, { charge: number; prevu: boolean }>();
+  for (const x of [...passe, ...futur]) {
+    const cle = lundi(x.date), s = semaines.get(cle) ?? { charge: 0, prevu: false };
+    s.charge += x.charge; if (x.date >= p.date) s.prevu = true;
+    semaines.set(cle, s);
+  }
+  const liste = [...semaines.entries()];
+  const optimum = PARAMETRES_FORME.chargeRefHebdo;
+  const L = 960, H = 150, g = 34, dr = 116, h = 10, b = 24;
+  const max = Math.max(optimum * 1.3, ...liste.map(([, s]) => s.charge));
+  const pas = (L - g - dr) / liste.length;
+  const Y = (v: number) => h + ((H - h - b) * (max - v)) / max;
+  const barres = liste.map(([cle, s], i) => {
+    const x = g + i * pas + 2, w = Math.max(2, pas - 4);
+    return `<g class="barre-semaine ${s.prevu ? "prevue" : ""}"><rect x="${x.toFixed(1)}" y="${Y(s.charge).toFixed(1)}" width="${w.toFixed(1)}" height="${(H - b - Y(s.charge)).toFixed(1)}" rx="3"></rect>
+      <title>Semaine du ${dateCourte(cle)} : ${Math.round(s.charge)} UA${s.prevu ? " (prévue)" : ""}</title>
+      ${i % 2 === 0 ? `<text class="mois" x="${(x + w / 2).toFixed(1)}" y="${H - 8}">${jourDe(cle).getUTCDate()} ${MOIS_COURTS[jourDe(cle).getUTCMonth()]}</text>` : ""}</g>`;
+  }).join("");
+  return `<svg class="courbe barres-charge" viewBox="0 0 ${L} ${H}" role="img" aria-label="Charge d'entraînement et de compétition par semaine">
+    ${barres}
+    <g class="optimum"><line x1="${g}" x2="${L - dr}" y1="${Y(optimum).toFixed(1)}" y2="${Y(optimum).toFixed(1)}"></line><text x="${L - dr + 8}" y="${(Y(optimum) + 3.5).toFixed(1)}">optimum ${optimum}</text></g>
+    <line class="axe" x1="${g}" x2="${L - dr}" y1="${H - b}" y2="${H - b}"></line>
+  </svg>`;
+}
+
+function blocFormeEtCharge(p: Partie): string {
+  const debut = (() => { const d = plusJours(p.date, -42); return d < DEBUT_SAISON ? DEBUT_SAISON : d; })();
+  const passe = (p.historiqueForme ?? []).filter(x => x.date >= debut && x.date < p.date);
+  const futur = projeterForme(p, 56);
+  // ce que la projection annonce pour les tournois inscrits
+  const avenir = futur.filter(x => x.tournoi).slice(0, 4);
+  const conseil = (f: number) => (f >= 70 ? ["frais et en forme", "ok"] : f >= 55 ? ["correct", "neutre"] : ["fatigué", "ko"]);
+  return `<section class="carte forme-charge">
+    <div class="titre-bloc"><h2>Forme et charge</h2>
+      <div class="legende-series">${SERIES_FORME.map(s => `<span><i style="background:${s.couleur}"></i>${s.nom}</span>`).join("")}<span><i class="pointille"></i>prévu</span><span>▲ tournoi</span></div>
+    </div>
+    ${courbeForme(p, passe, futur)}
+    <h3 class="titre-section">Charge par semaine</h3>
+    ${barresCharge(p, passe, futur)}
+    <div class="previsions">
+      ${avenir.length ? `<div><b>Tes prochains tournois, d'après ton programme :</b><ul>${avenir.map(x => {
+        const [txt, ton] = conseil(x.forme);
+        return `<li>${dateCourte(x.date)} · ${esc(x.tournoi!)} : forme prévue <b>${x.forme}</b> <span class="badge-statut ${ton}">${txt}</span> <span class="discret">(condition ${x.condition}, fatigue ${x.fatigue})</span></li>`;
+      }).join("")}</ul></div>` : `<p class="discret">Aucun tournoi inscrit dans les 8 prochaines semaines.</p>`}
+      <p class="discret">La projection suit ta semaine type, tes jours réglés à part, tes midis et tes tournois inscrits (une journée de tableau compte environ ${3.5} matchs). Modifie ton programme : la courbe se met à jour aussitôt.</p>
+    </div>
+    <details class="donnees"><summary>Voir les données</summary>
+      <table class="matchs"><tr><th>Date</th><th class="num">Forme</th><th class="num">Condition</th><th class="num">Fatigue</th><th class="num">Charge</th><th></th></tr>
+      ${[...passe, ...futur].map(x => `<tr><td>${dateCourte(x.date)}${x.date >= p.date ? " <span class=\"discret\">prévu</span>" : ""}</td><td class="num">${x.forme}</td><td class="num">${x.condition}</td><td class="num">${x.fatigue}</td><td class="num">${x.charge}</td><td>${x.tournoi ? esc(x.tournoi) : ""}</td></tr>`).join("")}</table>
+    </details>
+  </section>`;
+}
+
 function ongletEntrainement(p: Partie): string {
   const semaineType = JOURS_SEMAINE_TYPE.map(js => `<div class="jour">
       <div class="nom-jour">${JOURS[js]}</div>
@@ -464,6 +586,7 @@ function ongletEntrainement(p: Partie): string {
     </section>`;
   })() : `<section class="carte"><p class="discret">Clique sur un jour du calendrier pour le régler à part : une séance en plus, du repos avant un tournoi…</p></section>`;
   return `<div class="pile">
+    ${blocFormeEtCharge(p)}
     <section class="carte programme">
       <h2>Semaine type</h2>
       <p class="discret">Appliquée chaque semaine, sauf aux jours réglés à part. Charge prévue cette semaine : <b>${Math.round(chargeSemaine(p))}</b> (optimum tenu dans la durée ≈ ${PARAMETRES_FORME.chargeRefHebdo}).</p>
@@ -489,7 +612,7 @@ const LIBELLES_ETAT: Record<EtatInscription, string> = {
 
 const BADGES_STATUT: Record<StatutInscription, [string, string]> = {
   envoyee: ["En cours de validation", "neutre"], validee: ["Inscription validée", "ok"],
-  attente: ["Liste d'attente", "presque"], refusee: ["Non retenue", "ko"],
+  attente: ["Liste d'attente", "presque"], recherche: ["Recherche de partenaire", "neutre"], refusee: ["Non retenue", "ko"],
 };
 const dateJJMM = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 function badgeStatut(ins: Inscription, d: Discipline): string {
@@ -520,9 +643,25 @@ function ligneTournoi(p: Partie, t: Tournoi): string {
   const etats = Object.fromEntries(t.disciplines.map(d => [d, etatInscription(p, t, d)])) as Record<Discipline, EtatInscription>;
   const cochable = (d: Discipline) => ouvertAModif && (etats[d] === "ouverte" || etats[d] === "complet" || !!ins?.disciplines.includes(d));
   const accessible = t.disciplines.some(d => etats[d] !== "hors-serie");
-  const modifie = inscrit && (choix.size !== ins!.disciplines.length || [...choix].some(d => !ins!.disciplines.includes(d)));
+  const partenaireDe = (d: Discipline) => partenairesChoisis.get(t.id)?.[d] ?? ins?.partenaires?.[d] ?? AU_CHOIX;
+  const modifie = inscrit && (choix.size !== ins!.disciplines.length || [...choix].some(d => !ins!.disciplines.includes(d))
+    || [...choix].some(d => d !== "simple" && partenaireDe(d) !== (ins!.partenaires?.[d] ?? AU_CHOIX)));
   const peutAgir = t.disciplines.some(cochable);
   const ouverture = ouvertureInscriptions(t), cloture = clotureInscriptions(t);
+  const choixPartenaire = (d: Discipline) => {
+    if (d === "simple" || !cochable(d)) {
+      const choisi = ins?.partenaires?.[d];
+      if (!choisi) return "";
+      const m = p.effectif.find(x => x.id === choisi);
+      return `<span class="partenaire-choisi">avec ${m ? esc(nomComplet(m.nom)) : "un partenaire au choix"}</span>`;
+    }
+    const possibles = partenairesPossibles(p, t, d);
+    const actuel = partenaireDe(d);
+    return `<select class="choix-partenaire" data-action="partenaire" data-tournoi="${t.id}" data-discipline="${d}" title="Partenaire">
+      <option value="${AU_CHOIX}" ${actuel === AU_CHOIX ? "selected" : ""}>Au choix (${Math.round(CHANCE_PARTENAIRE_AU_CHOIX * 100)} % de chances, malus)</option>
+      ${possibles.map(m => `<option value="${m.id}" ${actuel === m.id ? "selected" : ""}>${esc(nomComplet(m.nom))} · ${classementsMembre(m)[d]} ${m.cotes[d]} · affinité ${Math.round(p.relations[m.id]?.affinite ?? 0)}</option>`).join("")}
+    </select>`;
+  };
   const delai = p.date < ouverture ? `ouvre dans ${joursEntre(p.date, ouverture)} j`
     : p.date <= cloture ? (() => { const n = joursEntre(p.date, cloture); return `⏱ ${n} jour${n > 1 ? "s" : ""} restant${n > 1 ? "s" : ""}`; })() : "inscriptions closes";
   return `<div class="ligne-tournoi ${inscrit ? "inscrit" : ""} ${accessible ? "" : "ferme"}" id="tournoi-${t.id}">
@@ -545,7 +684,7 @@ function ligneTournoi(p: Partie, t: Tournoi): string {
           <span class="remplissage ${tonRemplissage(taux)}" title="${nb} inscrits sur ${cap} places"><span style="width:${Math.min(100, taux * 100)}%"></span></span>
           <span class="num lt-compte">${nb}/${cap}</span>
           ${etat}
-        </label>`;
+        </label>${d !== "simple" ? `<div class="ligne-partenaire">${choixPartenaire(d)}</div>` : ""}`;
       }).join("")}
     </div>
     <div class="lt-actions">
@@ -558,7 +697,8 @@ function ligneTournoi(p: Partie, t: Tournoi): string {
 }
 
 function tableMatchs(r: ResultatTableau): string {
-  return `<table class="matchs">${r.matchs.map(m => `<tr class="${m.victoire ? "v" : "d"}"><td>${esc(m.tour)}</td><td>${esc(m.adversaires)} <span class="discret">${m.cotesAdverses.join("/")}</span></td><td>${m.victoire ? "V" : "D"} ${m.score}</td><td class="discret">forme ${m.forme}</td><td class="num">${signe(m.points)}</td></tr>`).join("")}</table>`;
+  return `<table class="matchs">${r.matchs.map(m => `<tr class="${m.victoire ? "v" : "d"}"><td>${esc(m.tour)}</td><td>${esc(m.adversaires)} <span class="discret">${m.cotesAdverses.join("/")}</span></td><td>${m.victoire ? "V" : "D"} ${m.score}</td><td class="discret">${m.chances != null ? `${m.chances} % · ` : ""}forme ${m.forme}</td><td class="num">${signe(m.points)}</td></tr>`).join("")}</table>
+  ${r.effets?.length ? `<ul class="effets">${r.effets.map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}`;
 }
 
 function blocResultats(p: Partie, nombre = 10): string {
@@ -703,7 +843,11 @@ function blocMesInscriptions(p: Partie): string {
         <td><a href="#tournoi-${t.id}" class="lien-tournoi" data-action="voir-tournoi" data-tournoi="${t.id}">${esc(libelleTournoi(t))}</a></td>
         <td>${datesTournoi(t)}</td>
         <td>${ins.envoyee ? `Inscription envoyée le ${dateJJMM(ins.envoyee)}` : ""}</td>
-        <td>${ins.disciplines.map(d => `<div class="statut-discipline">${NOMS_DISCIPLINES[d]} ${badgeStatut(ins, d)}</div>`).join("")}</td>
+        <td>${ins.disciplines.map(d => {
+          const choisi = ins.partenaires?.[d];
+          const m = choisi && choisi !== AU_CHOIX ? p.effectif.find(x => x.id === choisi) : null;
+          return `<div class="statut-discipline">${NOMS_DISCIPLINES[d]} ${badgeStatut(ins, d)}${choisi ? ` <span class="discret">avec ${m ? esc(nomComplet(m.nom)) : "partenaire au choix"}</span>` : ""}</div>`;
+        }).join("")}</td>
         <td>${ins.disciplines.map(d => ins.tirages?.[d] ? `<div>${esc(ins.tirages[d]!.nom)}, TS ${ins.tirages[d]!.teteDeSerie}/${ins.tirages[d]!.inscrits}</div>` : "").join("") || `<span class="discret">la semaine du tournoi</span>`}</td>
       </tr>`).join("")}
     </table>` : `<p class="discret">Aucune inscription à venir.</p>`}
@@ -762,6 +906,40 @@ function joueursDuClub(p: Partie): LigneJoueurClub[] {
   return [moi, ...p.effectif.map(m => ({ ...m, moi: false }))];
 }
 
+/** petit disque d'affinité : il se remplit et passe du rouge au vert ; la valeur est au survol */
+function jaugeAffinite(a: number): string {
+  const v = Math.max(0, Math.min(100, a));
+  const teinte = Math.round(1.2 * v);  // 0 = rouge, 120 = vert
+  return `<span class="disque-affinite ${v >= SEUIL_PARTENAIRE ? "partenaire" : ""}" role="img" aria-label="Affinité ${Math.round(v)} sur 100"
+    title="Affinité ${Math.round(v)} / 100${v >= SEUIL_PARTENAIRE ? " · prêt à jouer avec toi" : ` · partenaire possible dès ${SEUIL_PARTENAIRE}`}"
+    style="--remplissage:${v}%;--teinte:${teinte}"></span>`;
+}
+
+/** relations : les membres que le joueur connaît, avec qui il peut jouer */
+function ongletRelationsClub(p: Partie): string {
+  const connus = p.effectif
+    .filter(m => (p.relations?.[m.id]?.affinite ?? 0) > 0 || (p.relations?.[m.id]?.matchs ?? 0) > 0)
+    .sort((a, b) => (p.relations[b.id]?.affinite ?? 0) - (p.relations[a.id]?.affinite ?? 0));
+  const partants = connus.filter(m => (p.relations[m.id]?.affinite ?? 0) >= SEUIL_PARTENAIRE).length;
+  return `<section class="carte">
+    <div class="barre-outils"><h2>Mes relations au club</h2><span class="discret">${connus.length} membres côtoyés · ${partants} prêt${partants > 1 ? "s" : ""} à jouer avec toi</span></div>
+    <p class="discret">À chaque séance, tu joues avec quelques membres présents et l'affinité monte (plus vite avec ceux de ton niveau) ; elle s'estompe un peu chaque semaine. Dès ${SEUIL_PARTENAIRE}, un membre accepte de jouer en double ou en mixte avec toi. En tournoi, les victoires rapprochent (un titre beaucoup), les défaites éloignent, et une série de défaites de plus en plus. Synergie de la paire : de ${synergie(0)} à +${synergie(100)} points de cote selon l'affinité ; un partenaire trouvé au choix : ${SYNERGIE_AU_CHOIX}.</p>
+    ${connus.length ? `<table class="table-tournois table-club">
+      <tr><th>Membre</th>${DISCIPLINES.map(d => `<th>${NOMS_DISCIPLINES[d]}</th>`).join("")}<th>Créneaux</th><th>Affinité</th><th class="num">Séances</th><th class="num">Matchs ensemble</th><th class="num">Synergie</th></tr>
+      ${connus.map(m => {
+        const r = p.relations[m.id], cl = classementsMembre(m);
+        return `<tr class="${r.affinite >= SEUIL_PARTENAIRE ? "partant" : ""}">
+          <td><b>${esc(nomComplet(m.nom))}</b> <span class="discret">${m.genre === "homme" ? "H" : "F"}${m.equipe ? ` · équipe ${m.equipe}` : ""}</span>${r.affinite >= SEUIL_PARTENAIRE ? ` <span class="pastille ok">Partant</span>` : ""}${(r.serieDefaites ?? 0) >= 2 ? ` <span class="pastille ko" title="Défaites consécutives ensemble">${r.serieDefaites} défaites de suite</span>` : ""}</td>
+          ${DISCIPLINES.map(d => `<td><span class="badge-classement niveau-${niveauClassement(cl[d])}">${cl[d]}</span> <span class="discret num">${m.cotes[d]}</span></td>`).join("")}
+          <td class="petit">${(m.creneaux ?? []).map(libelleCreneau).join(", ")}</td>
+          <td>${jaugeAffinite(r.affinite)}</td><td class="num">${r.seances}</td><td class="num">${r.matchs}</td>
+          <td class="num">${signe(synergie(r.affinite))}</td>
+        </tr>`;
+      }).join("")}
+    </table>` : `<p class="discret">Tu ne connais encore personne : va aux entraînements du club et au jeu libre du midi pour te faire des partenaires.</p>`}
+  </section>`;
+}
+
 function ongletJoueursClub(p: Partie): string {
   const f = filtresClub;
   const sansAccent = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -786,7 +964,7 @@ function ongletJoueursClub(p: Partie): string {
       <input type="search" id="recherche-joueur" data-action="club-recherche" placeholder="nom…" value="${esc(f.recherche)}">
     </div>
     <table class="table-tournois table-club">
-      <tr><th class="num">Rang</th><th>Joueur</th><th>Catégorie</th>${DISCIPLINES.map(d => `<th class="${d === f.tri ? "trie" : ""}">${NOMS_DISCIPLINES[d]}</th>`).join("")}<th>Équipe</th></tr>
+      <tr><th class="num">Rang</th><th>Joueur</th><th>Catégorie</th>${DISCIPLINES.map(d => `<th class="${d === f.tri ? "trie" : ""}">${NOMS_DISCIPLINES[d]}</th>`).join("")}<th>Équipe</th><th>Créneaux</th><th>Affinité</th></tr>
       ${visibles.map(j => {
         const cl = classementsMembre(j);
         return `<tr class="${j.moi ? "moi" : ""}">
@@ -795,6 +973,8 @@ function ongletJoueursClub(p: Partie): string {
           <td>${esc(j.categorie)}</td>
           ${DISCIPLINES.map(d => `<td><span class="badge-classement niveau-${niveauClassement(cl[d])}">${cl[d]}</span> <span class="num discret">${j.cotes[d]}</span></td>`).join("")}
           <td>${j.equipe ? `<button class="lien-bouton" data-action="voir-equipe" data-equipe="${j.equipe}">Équipe ${j.equipe}</button>` : `<span class="discret">–</span>`}</td>
+          <td class="petit">${j.moi ? "" : (p.effectif.find(m => m.id === j.id)?.creneaux ?? []).map(libelleCreneau).join(", ")}</td>
+          <td>${j.moi ? "" : jaugeAffinite(p.relations?.[j.id]?.affinite ?? 0)}</td>
         </tr>`;
       }).join("")}
     </table>
@@ -880,8 +1060,9 @@ function detailRencontre(poule: PouleIC, r: PouleIC["rencontres"][number]): stri
 }
 
 function ongletClub(p: Partie): string {
-  return `<div class="sous-onglets">${(["joueurs", "interclubs"] as const).map(o => `<button class="${o === sousOngletClub ? "actif" : ""}" data-action="sous-onglet-club" data-valeur="${o}">${o === "joueurs" ? "Joueurs du club" : "Interclubs"}</button>`).join("")}</div>
-  ${sousOngletClub === "joueurs" ? ongletJoueursClub(p) : ongletInterclubsClub(p)}`;
+  const noms = { joueurs: "Joueurs du club", relations: "Relations", interclubs: "Interclubs" };
+  return `<div class="sous-onglets">${(["joueurs", "relations", "interclubs"] as const).map(o => `<button class="${o === sousOngletClub ? "actif" : ""}" data-action="sous-onglet-club" data-valeur="${o}">${noms[o]}</button>`).join("")}</div>
+  ${sousOngletClub === "joueurs" ? ongletJoueursClub(p) : sousOngletClub === "relations" ? ongletRelationsClub(p) : ongletInterclubsClub(p)}`;
 }
 
 // ---------------------------------------------------------------- fenêtre de bilan
@@ -1123,7 +1304,7 @@ function avancer(p: Partie, f: (p: Partie) => Partie, avecResultats = true) {
   agir(() => f(p));
   const q = partie!;
   const resultats = avecResultats ? q.resultats.slice(nbResultats) : [];
-  const evenements = q.journal.slice(nbJournal).filter(e => ["classement", "objectif", "creneau", "saison", "tirage", "interclubs"].includes(e.type)
+  const evenements = q.journal.slice(nbJournal).filter(e => ["classement", "objectif", "creneau", "saison", "tirage", "interclubs", "succes", "progres", "relation"].includes(e.type)
     || (e.type === "inscription" && !/validée/.test(e.texte)));
   if (resultats.length || evenements.length) { bilan = { resultats, evenements }; rendre(); }
 }
@@ -1141,7 +1322,7 @@ function surClic(ev: Event) {
     case "onglet": onglet = el.dataset.onglet as Onglet; message = null; return rendre();
     case "mois": mois = el.dataset.mois!; return rendre();
     case "phase": phaseJournee = el.dataset.phase!; return rendre();
-    case "sous-onglet-club": sousOngletClub = el.dataset.valeur as "joueurs" | "interclubs"; return rendre();
+    case "sous-onglet-club": sousOngletClub = el.dataset.valeur as "joueurs" | "relations" | "interclubs"; return rendre();
     case "club-genre": filtresClub.genre = el.dataset.valeur as "tous" | Genre; filtresClub.limite = 50; return rendre();
     case "club-categorie": filtresClub.categorie = el.dataset.valeur as "tous" | "adultes" | "jeunes"; filtresClub.limite = 50; return rendre();
     case "club-tri": filtresClub.tri = el.dataset.valeur as Discipline; return rendre();
@@ -1179,9 +1360,10 @@ function surClic(ev: Event) {
       Object.assign(filtres, { disciplines: new Set(DISCIPLINES), niveaux: null, ouvert: true, bientot: true, places: false, inscrits: false, rayon: 150, mois: "", ville: null, recherche: "" });
       return rendre();
     case "inscrire": {
-      const choix = [...(coches.get(t) ?? [])];
-      coches.delete(t);
-      return agir(() => inscrire(p, t, choix));
+      const choix = [...(coches.get(t) ?? inscriptionA(p, t)?.disciplines ?? [])];
+      const partenaires = partenairesChoisis.get(t) ?? {};
+      coches.delete(t); partenairesChoisis.delete(t);
+      return agir(() => inscrire(p, t, choix, partenaires));
     }
     case "desinscrire": coches.delete(t); return agir(() => desinscrire(p, t));
     case "retirer-perso": {
@@ -1236,6 +1418,12 @@ function surChangement(ev: Event) {
       else if (el.dataset.action === "f-bientot") filtres.bientot = coche;
       else if (el.dataset.action === "f-places") filtres.places = coche;
       else filtres.inscrits = coche;
+      return rendre();
+    }
+    case "partenaire": {
+      const t = el.dataset.tournoi!, d = el.dataset.discipline as Discipline;
+      partenairesChoisis.set(t, { ...partenairesChoisis.get(t), [d]: el.value });
+      if (!coches.has(t)) coches.set(t, new Set(inscriptionA(p, t)?.disciplines ?? []));
       return rendre();
     }
     case "f-rayon": filtres.rayon = Number(el.value); return rendre();

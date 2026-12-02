@@ -14,6 +14,10 @@
   --condition: #3a9d63;
   --fatigue: #d26a4a;
   --rayon: 10px;
+  /* séries des graphiques (palette validée, lisible par les daltoniens) */
+  --serie-1: #257de0;
+  --serie-2: #f47230;
+  --serie-3: #00b894;
   color-scheme: light dark;
   font: 15px/1.45 system-ui, "Segoe UI", Roboto, sans-serif;
   color: var(--texte);
@@ -36,6 +40,9 @@
     --neutre-doux: #262b35;
     --condition: #4fc283;
     --fatigue: #ef8a6a;
+    --serie-1: #338ced;
+    --serie-2: #e76624;
+    --serie-3: #00a888;
   }
 }
 
@@ -425,3 +432,45 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .score-rencontre { text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
 .detail-rencontre { margin: 0.2rem 0 0.4rem 0.5rem; width: calc(100% - 0.5rem); }
 .detail-rencontre .gagnant { font-weight: 700; }
+
+/* forme et charge */
+.legende-series { display: flex; gap: 0.9rem; flex-wrap: wrap; font-size: 0.82rem; color: var(--discret); align-items: center; }
+.legende-series i { display: inline-block; width: 0.9rem; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 0.3rem; }
+.legende-series i.pointille { background: repeating-linear-gradient(90deg, var(--discret) 0 3px, transparent 3px 6px); }
+.courbe-forme .trace.projection { stroke-dasharray: 5 4; }
+.courbe .grille line { stroke: var(--bordure); }
+.courbe .grille text { font-size: 10px; fill: var(--discret); text-anchor: end; }
+.courbe .aujourdhui line { stroke: var(--texte); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.6; }
+.courbe .aujourdhui text { font-size: 10px; fill: var(--discret); }
+.courbe .marque-tournoi path { fill: var(--texte); }
+.courbe .etiquette text { font-size: 11px; fill: var(--texte); font-weight: 600; }
+.barres-charge .barre-semaine rect { fill: var(--serie-1); }
+.barres-charge .barre-semaine.prevue rect { fill: color-mix(in srgb, var(--serie-1) 40%, transparent); stroke: var(--serie-1); stroke-dasharray: 3 2; }
+.barres-charge .optimum line { stroke: var(--texte); stroke-dasharray: 4 4; opacity: 0.5; }
+.barres-charge .optimum text { font-size: 10px; fill: var(--discret); }
+.barres-charge text.mois { font-size: 9px; }
+.previsions ul { margin: 0.3rem 0 0.6rem; padding-left: 1.2rem; }
+.previsions li { margin: 0.2rem 0; }
+
+/* succès et effets des matchs */
+.succes ul { list-style: none; margin: 0; padding: 0; max-height: 22rem; overflow: auto; }
+.succes li { display: flex; gap: 0.6rem; padding: 0.35rem 0; border-bottom: 1px solid var(--bordure); opacity: 0.55; font-size: 0.88rem; }
+.succes li.obtenu { opacity: 1; }
+.succes .medaille { font-size: 1.1rem; color: var(--discret); line-height: 1.2; }
+.succes li.obtenu .medaille { color: #e0a000; }
+.effets { margin: 0.3rem 0; padding-left: 1.2rem; font-size: 0.85rem; color: var(--ok); }
+.evenements .ev-succes { font-weight: 700; }
+.evenements .ev-progres { color: var(--ok); }
+.journal li.ev-succes { font-weight: 600; }
+.journal li.ev-progres { color: var(--ok); }
+
+/* relations : disque d'affinité */
+.disque-affinite { display: inline-block; width: 1.05rem; height: 1.05rem; border-radius: 50%; vertical-align: middle;
+  background: conic-gradient(hsl(var(--teinte) 70% 45%) var(--remplissage), var(--neutre-doux) 0);
+  box-shadow: inset 0 0 0 1px var(--bordure); }
+.disque-affinite.partenaire { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px hsl(var(--teinte) 70% 45%); }
+.table-club tr.partant td:first-child { box-shadow: inset 3px 0 0 var(--ok); }
+.ligne-partenaire { padding-left: 1.6rem; margin: -0.1rem 0 0.2rem; }
+.choix-partenaire { font-size: 0.8rem; max-width: 100%; }
+.partenaire-choisi { font-size: 0.8rem; color: var(--discret); }
+.journal li.ev-relation, .evenements .ev-relation { color: var(--accent); }
