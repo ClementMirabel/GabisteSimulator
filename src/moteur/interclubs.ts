@@ -247,15 +247,17 @@ export function composer(joueurs: Aligne[]): Record<CodeMatchIC, Aligne[]> {
   const c = {} as Record<CodeMatchIC, Aligne[]>;
   c.SH1 = prendre(hommesS.slice(0, 1)); c.SH2 = prendre(hommesS.slice(1, 2));
   c.SD1 = prendre(femmesS.slice(0, 1)); c.SD2 = prendre(femmesS.slice(1, 2));
-  c.DH1 = prendre(par("homme", "double").filter(j => libre(j, [])).slice(0, 2));
-  c.DD1 = prendre(par("femme", "double").filter(j => libre(j, [])).slice(0, 2));
+  // une paire incomplète n'est pas alignée (le match sera perdu par forfait)
+  const paire = (liste: Aligne[]) => (liste.length === 2 ? prendre(liste) : []);
+  c.DH1 = paire(par("homme", "double").filter(j => libre(j, [])).slice(0, 2));
+  c.DD1 = paire(par("femme", "double").filter(j => libre(j, [])).slice(0, 2));
   const mixtes: Aligne[] = [];
   for (const code of ["DX1", "DX2"] as const) {
     const h = par("homme", "mixte").find(j => libre(j, mixtes));
     const f = par("femme", "mixte").find(j => libre(j, mixtes));
-    const paire = [h, f].filter((x): x is Aligne => !!x);
-    mixtes.push(...paire);
-    c[code] = prendre(paire);
+    if (!h || !f) { c[code] = []; continue; }
+    mixtes.push(h, f);
+    c[code] = prendre([h, f]);
   }
   return c;
 }
@@ -291,8 +293,16 @@ export function jouerRencontres(
       const matchs: MatchIC[] = [];
       for (const code of CODES_IC) {
         const [a, b] = [compo[0][code], compo[1][code]];
-        if (!a.length || !b.length) continue;
+        if (!a.length && !b.length) continue;
         const d = DISCIPLINE_DU_CODE[code];
+        // une équipe qui ne peut pas présenter le match le perd par forfait (sans points de cote)
+        if (!a.length || !b.length) {
+          matchs.push({
+            code, joueurs: [a.map(j => j.id), b.map(j => j.id)], noms: [a.length ? a.map(j => j.nom) : ["forfait"], b.length ? b.map(j => j.nom) : ["forfait"]],
+            cotes: [a.map(j => j.cotes[d]), b.map(j => j.cotes[d])], sets: [], vainqueur: a.length ? 0 : 1,
+          });
+          continue;
+        }
         const p = probaVictoire(moyenne(a.map(j => j.niveau[d])) + gaussienne(h, 0, 50), moyenne(b.map(j => j.niveau[d])) + gaussienne(h, 0, 50), d);
         const { vainqueur, sets } = tirerMatch(h, p);
         const v: 0 | 1 = vainqueur === "a" ? 0 : 1;

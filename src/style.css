@@ -587,3 +587,11 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .profils { display: grid; gap: 0.5rem; border: none; padding: 0; margin: 0.6rem 0; }
 .choix-profil { display: grid; grid-template-columns: auto 1fr; gap: 0.6rem; align-items: start; padding: 0.6rem 0.7rem; border: 1px solid var(--bordure); border-radius: 8px; cursor: pointer; text-align: left; }
 .choix-profil:has(input:checked) { border-color: var(--accent); background: var(--accent-doux); }
+
+/* ---------------------------------------------------------------- blessures */
+.carte.blessure { border-color: var(--ko); background: var(--ko-doux); }
+.carte.blessure h2 { color: var(--ko); margin-top: 0; }
+.pastille.blesse { background: var(--ko-doux); color: var(--ko); }
+.seance.blesse { background: var(--ko-doux); color: var(--ko); }
+.etat-blesse { font-size: 0.78rem; color: var(--ko); white-space: nowrap; }
+.entete .date { white-space: nowrap; }

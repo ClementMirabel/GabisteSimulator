@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  allerAMonMatchIC, avancerJourAuto, avancerJusquAuLundi, definirProgramme, evenementsMajeurs, inscriptionConseillee, jouerMatchSuivantIC, nouvellePartie,
+  allerAMonMatchIC, avancerJour, avancerJourAuto, matchsICDuJoueur, avancerJusquAuLundi, definirProgramme, evenementsMajeurs, inscriptionConseillee, jouerMatchSuivantIC, nouvellePartie,
   prochainMatchICDuJoueur, terminerJournee, terminerJourneeIC, type Partie,
 } from "./partie";
 import { jourSemaine } from "./calendrier";
@@ -35,9 +35,10 @@ describe("avancer sans rien manquer", () => {
 
 describe("journée d'interclubs : un clic par match", () => {
   it("« match suivant » dévoile un seul match ; « passer à mon match » s'arrête juste avant le sien", () => {
-    let p = jusquA(partie(), "2026-10-04");
-    p = avancerJourAuto(p);  // le matin de la rencontre : la journée est préparée
-    if (!p.journeeIC) p = jusquA(p, "2026-10-04");
+    let p = jusquA(partie(), "2026-09-03");
+    const date = [...new Set(p.interclubs.poules.find(x => x.equipeGab === 6)!.rencontres.map(r => r.date))].find(d => matchsICDuJoueur(p, d).length > 0)!;
+    p = jusquA(p, date);
+    p = avancerJour(p);  // le matin de la rencontre : la journée est préparée
     expect(p.journeeIC).toBeTruthy();
     p = jouerMatchSuivantIC(p);
     expect(p.journeeIC!.revele).toBe(1);

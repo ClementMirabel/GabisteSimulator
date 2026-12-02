@@ -11,6 +11,10 @@ import { attributsUniformes } from "./attributs";
 
 const partie = (attributs = PROFIL_D7, graine = 1) => nouvellePartie({ nom: "Moi", genre: "homme", attributs }, graine);
 const jusquA = (p: Partie, date: string) => { while (p.date < date && !p.terminee) p = avancerJourAuto(p); return p; };
+/** la première rencontre de l'équipe 6 où le joueur est réellement aligné (des absents peuvent le priver de partenaire) */
+const premiereRencontreJouee = (p: Partie) =>
+  [...new Set(p.interclubs.poules.find(x => x.equipeGab === 6)!.rencontres.map(r => r.date))].find(d => matchsICDuJoueur(p, d).length > 0)!;
+
 /** un joueur faible, sous les titulaires de l'équipe 6 */
 const faible = () => partie(attributsUniformes(38));
 
@@ -37,7 +41,7 @@ describe("sélection en interclubs", () => {
     expect(p.equipe).toBe(6);
     expect(p.messages!.some(m => m.fil === "equipe-6")).toBe(true);
     // la veille de la première rencontre, la composition ; le jour venu, ses matchs comptent
-    const premiere = p.interclubs.poules.find(x => x.equipeGab === 6)!.rencontres[0].date;
+    const premiere = premiereRencontreJouee(p);
     expect(matchsICDuJoueur(p, premiere).length).toBeGreaterThan(0);
     p = jusquA(p, plusJours(premiere, 1));
     expect(p.messages!.some(m => m.fil === "equipe-6" && /Compo/.test(m.texte))).toBe(true);
@@ -97,7 +101,7 @@ describe("sélection en interclubs", () => {
 
   it("une journée d'interclubs se joue match par match : arrêt le matin, matchs dévoilés jusqu'au sien, puis résultats", () => {
     let p = jusquA(partie(), "2026-09-03");
-    const premiere = p.interclubs.poules.find(x => x.equipeGab === 6)!.rencontres[0].date;
+    const premiere = premiereRencontreJouee(p);
     p = jusquA(p, premiere);
     p = avancerJour(p);
     expect(p.date).toBe(premiere);
@@ -114,12 +118,12 @@ describe("sélection en interclubs", () => {
     p = jouerProchainMatchIC(p);
     expect(p.journeeIC!.revele).toBe(prochain.index + 1);
     // rien n'est encore appliqué tant que la journée n'est pas terminée
-    expect(p.interclubs.poules.find(x => x.equipeGab === 6)!.rencontres[0].jouee).toBe(false);
+    expect(p.interclubs.poules.find(x => x.equipeGab === 6)!.rencontres.find(r => r.date === premiere)!.jouee).toBe(false);
     const avant = p.pointsEnAttente;
     p = terminerJourneeIC(p);
     expect(p.journeeIC).toBeNull();
     expect(p.date).toBe(plusJours(premiere, 1));
-    expect(p.interclubs.poules.find(x => x.equipeGab === 6)!.rencontres[0].jouee).toBe(true);
+    expect(p.interclubs.poules.find(x => x.equipeGab === 6)!.rencontres.find(r => r.date === premiere)!.jouee).toBe(true);
     expect(p.pointsEnAttente).not.toEqual(avant);
     expect(p.historiqueForme!.at(-1)).toMatchObject({ date: premiere, tournoi: "Interclubs" });
   });
@@ -130,10 +134,12 @@ describe("sélection en interclubs", () => {
   });
 
   it("« semaine suivante » s'arrête le matin d'une rencontre pour la jouer", () => {
-    let p = jusquA(partie(), "2026-09-28");  // la semaine de la première rencontre (dimanche 4 octobre)
+    let p = jusquA(partie(), "2026-09-03");
+    const premiere = premiereRencontreJouee(p);
+    p = jusquA(p, plusJours(premiere, -6));  // la semaine de la rencontre
     // on relance après chaque arrêt sur un événement majeur, jusqu'au matin de la rencontre
-    for (let i = 0; i < 10 && !p.journeeIC && p.date <= "2026-10-04"; i++) p = avancerJusquAuLundi(p);
-    expect(p.journeeIC?.date).toBe("2026-10-04");
+    for (let i = 0; i < 10 && !p.journeeIC && p.date <= premiere; i++) p = avancerJusquAuLundi(p);
+    expect(p.journeeIC?.date).toBe(premiere);
     expect(avancerJusquAuLundi(p)).toBe(p);
   });
 });

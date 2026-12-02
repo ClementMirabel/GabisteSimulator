@@ -18,7 +18,7 @@ import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
 import { DISCIPLINES, SEUILS_COTE, classementDeCote, probaVictoire, type Discipline } from "../moteur/niveau.ts";
 import {
   avancerJour, avancerJusquAuTournoi, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
-  lectureForme, lireFil, modifiable, etatSelection, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, rencontreAVenir, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
+  lectureForme, lireFil, modifiable, etatSelection, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, rencontreAVenir, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   AU_CHOIX, partenairesPossibles, projeterForme, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
 import { CATALOGUE, chargeDe, typeSeance, type FamilleSeance, type SeanceProgrammee } from "../moteur/seances.ts";
@@ -404,6 +404,7 @@ function calendrierMois(p: Partie, cliquable: boolean): string {
     const contenu = plan.passe ? joues.map(r => `<div class="resultat-passe ${r.stade === "vainqueur" ? "gagne" : ""}">${esc(r.tableau)} : ${esc(stadeLisible(r.stade))}</div>`).join("") : [
       plan.tableau ? `<div class="etiquette-tournoi" title="${esc(libelleTournoi(plan.tableau.tournoi))}">${esc(plan.tableau.tournoi.ville)}<span>${plan.tableau.tirage ? `${esc(plan.tableau.tirage.nom)} · TS ${plan.tableau.tirage.teteDeSerie}/${plan.tableau.tirage.inscrits}` : NOMS_DISCIPLINES[plan.tableau.discipline]}</span></div>` : "",
       plan.treve ? `<div class="discret">Trêve</div>` : "",
+      joueurBlesseLe(p, d) ? `<div class="seance blesse">🩹 Blessé</div>` : "",
       ...(plan.tableau ? [] : plan.seances.map(sp => `<div class="seance ${sp.id === "club-dirige" ? "club" : sp.id === "jeu-libre" ? "midi" : "perso"}">${esc(nomCourt(sp))}</div>`)),
     ].join("");
     cases.push(`<div class="${classes}" ${actif ? `data-action="choisir-jour" data-date="${d}" role="button" tabindex="0"` : ""}>
@@ -435,8 +436,23 @@ function blocProchainsTournois(p: Partie): string {
   </section>`;
 }
 
+/** la date au format 12/10 */
+const jourMois = (iso: string) => `${Number(iso.slice(8, 10))}/${iso.slice(5, 7)}`;
+
+/** la blessure en cours : nature, fourchette de retour */
+function blocBlessure(p: Partie): string {
+  const b = p.blessure;
+  if (!b || p.date < b.debut) return "";
+  return `<section class="carte blessure" role="status">
+    <h2>🩹 Blessé · ${esc(b.nom)}</h2>
+    <p>Depuis le ${jourMois(b.debut)}. Retour estimé <b>entre le ${jourMois(b.estimation[0])} et le ${jourMois(b.estimation[1])}</b>.
+      Pas d'entraînement ni de compétition d'ici là : forfait aux tournois, absent en interclubs. L'entraîneur excuse tes absences.</p>
+  </section>`;
+}
+
 function ongletAccueil(p: Partie): string {
   return `${ficheJoueur(p)}
+  ${blocBlessure(p)}
   <div class="grille-joueur">
     <div class="colonne large">
       ${blocClassement(p)}
@@ -613,6 +629,7 @@ function ongletEntrainement(p: Partie): string {
     </section>`;
   })() : `<section class="carte"><p class="discret">Clique sur un jour du calendrier pour le régler à part : une séance en plus, du repos avant un tournoi…</p></section>`;
   return `<div class="pile">
+    ${blocBlessure(p)}
     ${blocFormeEtCharge(p)}
     <section class="carte programme">
       <h2>Semaine type</h2>
@@ -998,7 +1015,10 @@ function ongletJoueursClub(p: Partie): string {
         const cl = classementsMembre(j);
         return `<tr class="${j.moi ? "moi" : ""}">
           <td class="num">${liste.indexOf(j) + 1}</td>
-          <td>${j.moi ? `<span class="pastille-moi"></span>` : ""}<b>${esc(nomComplet(j.nom))}</b> <span class="discret">${j.genre === "homme" ? "H" : "F"}</span></td>
+          <td>${j.moi ? `<span class="pastille-moi"></span>` : ""}<b>${esc(nomComplet(j.nom))}</b> <span class="discret">${j.genre === "homme" ? "H" : "F"}</span>${(() => {
+            const b = j.moi ? null : blessureDuMembre(p, j.id, p.date);
+            return b ? ` <span class="etat-blesse" title="${esc(b.nom)}">🩹 retour vers le ${jourMois(b.estimation[1])}</span>` : "";
+          })()}</td>
           <td>${esc(j.categorie)}</td>
           ${DISCIPLINES.map(d => `<td><span class="badge-classement niveau-${niveauClassement(cl[d])}">${cl[d]}</span> <span class="num discret">${j.cotes[d]}</span></td>`).join("")}
           <td>${j.equipe ? `<button class="lien-bouton" data-action="voir-equipe" data-equipe="${j.equipe}">Équipe ${j.equipe}</button>` : `<span class="discret">–</span>`}</td>
@@ -1008,7 +1028,7 @@ function ongletJoueursClub(p: Partie): string {
       }).join("")}
     </table>
     ${filtres.length > visibles.length ? `<button class="lien-bouton" data-action="club-plus">Afficher plus (${filtres.length - visibles.length} restants)</button>` : ""}
-    <p class="discret">Effectif fictif : les niveaux reprennent la répartition réelle du club, les noms sont inventés.</p>
+    <p class="discret">Effectif réel du club (données publiques myffbad) ; les membres au profil privé gardent un nom fictif.</p>
   </section>`;
 }
 
@@ -1089,7 +1109,7 @@ function detailRencontre(poule: PouleIC, r: PouleIC["rencontres"][number]): stri
     const m = r.matchs!.find(x => x.code === code);
     if (!m) return "";
     const camp = (k: 0 | 1) => `<span class="${m.vainqueur === k ? "gagnant" : ""}">${m.noms[k].map(n => esc(nomTableau(n))).join(" / ")}</span>`;
-    return `<tr><td><b>${code}</b></td><td>${camp(0)}</td><td class="num">${m.sets.map(x => `${x.a}-${x.b}`).join(" ")}</td><td>${camp(1)}</td></tr>`;
+    return `<tr><td><b>${code}</b></td><td>${camp(0)}</td><td class="num">${m.sets.length ? m.sets.map(x => `${x.a}-${x.b}`).join(" ") : "forfait"}</td><td>${camp(1)}</td></tr>`;
   }).join("")}</table>
   <div class="discret">${esc(nomEquipe(poule, r.domicile))} reçoit ${esc(nomEquipe(poule, r.exterieur))}.</div>`;
 }
@@ -1384,7 +1404,7 @@ function ecranJourneeIC(p: Partie, j: JourneeIC): string {
         const vu = devoiles.has(`${r.id}|${m.code}`);
         const mien = m.joueurs.some(c => c.includes("joueur"));
         return `<tr class="${mien ? "du-joueur" : ""} ${vu ? "" : "a-jouer"}"><td><b>${m.code}</b></td><td>${camp(m, 0, vu)}</td>
-          <td class="num">${vu ? m.sets.map(x => `${x.a}-${x.b}`).join(" ") : "à jouer"}</td><td>${camp(m, 1, vu)}</td></tr>`;
+          <td class="num">${vu ? (m.sets.length ? m.sets.map(x => `${x.a}-${x.b}`).join(" ") : "forfait") : "à jouer"}</td><td>${camp(m, 1, vu)}</td></tr>`;
       }).join("")}</table>
       <div class="discret">J${r.journee} · ${vus.length === matchs.length ? "rencontre terminée" : `${vus.length} match${vus.length > 1 ? "s" : ""} joué${vus.length > 1 ? "s" : ""} sur ${matchs.length}`}</div>
     </section>`;
@@ -1422,6 +1442,7 @@ function ecranPartie(p: Partie): string {
     <div class="identite"><h1>Gabiste Simulateur</h1><div class="discret">${esc(p.joueur.nom)} · ${p.classements.simple}/${p.classements.double}/${p.classements.mixte} · forme ${Math.round(l.forme)}</div></div>
     <nav class="onglets">${p.journee || p.journeeIC ? "" : onglets.map(([id, nom]) => `<button class="${onglet === id ? "actif" : ""}" data-action="onglet" data-onglet="${id}">${nom}</button>`).join("")}</nav>
     <div class="date">${fin ? "Saison terminée" : dateLongue(p.date)}</div>
+    ${!fin && joueurBlesseLe(p, p.date) ? `<span class="pastille blesse" title="${esc(p.blessure!.nom)}">🩹 Blessé</span>` : ""}
     ${boutons}
     ${boutonTelephone(p.messages ?? [], telephone.ouvert)}
     <details class="menu"><summary aria-label="Menu">⋯</summary><div>

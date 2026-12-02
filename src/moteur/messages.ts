@@ -17,7 +17,8 @@ export type ActionMessage =
   | { type: "plan"; plan: PlanEntrainement }
   | { type: "rejoindre"; groupe: string }
   | { type: "sortie"; groupe: string; date: string }
-  | { type: "invitation-verre"; date: string; hote: string; participants: string[] };
+  | { type: "invitation-verre"; date: string; hote: string; participants: string[] }
+  | { type: "depannage"; date: string; equipe: number };
 
 export interface ChoixMessage { id: string; libelle: string }
 
@@ -366,6 +367,7 @@ const RAISONS_SELECTION: Record<string, (detail: string) => string> = {
   classement: detail => `ta cote ${detail} est au-dessus de celle de nos titulaires depuis un bon moment (on regarde aussi la saison passée)`,
   partenaire: detail => `${detail} m'a dit beaucoup de bien de toi`,
   entraineur: () => "Nicolas me dit que tu ne rates pas une séance et que tu progresses bien",
+  depannage: () => "ton dépannage nous a convaincus",
 };
 
 /** le capitaine annonce la sélection */
@@ -408,4 +410,35 @@ ${equipeJoueur ? `Tu repars avec l'équipe ${equipeJoueur}, on compte sur toi !`
 Bonne saison à toutes et à tous,
 Le président du GAB`,
   }, `nouvelle-saison|${saison}`);
+}
+
+// ---------------------------------------------------------------- blessures et dépannage
+
+/** l'entraîneur apprend la blessure */
+export function messageBlessure(nomJoueur: string, blessure: string, fourchette: string, date: string): Message {
+  const cle = `${date}|blessure`;
+  return message({
+    date, ...FIL_ENTRAINEUR, de: ENTRAINEUR, heure: heureDe(cle, 20, 23),
+    texte: `Aïe ${prenomDe(nomJoueur)}, j'ai appris pour ta blessure (${blessure.toLowerCase()}). Repos complet, on ne force pas : retour estimé ${fourchette}. Je préviens les capitaines. Soigne-toi bien 🤕`,
+  }, cle);
+}
+
+export function messageRetourBlessure(nomJoueur: string, date: string): Message {
+  const cle = `${date}|retour-blessure`;
+  return message({
+    date, ...FIL_ENTRAINEUR, de: ENTRAINEUR, heure: heureDe(cle, 18, 21),
+    texte: `Content de te savoir remis·e ${prenomDe(nomJoueur)} ! Reprends en douceur les premiers jours, ne charge pas trop d'un coup.`,
+  }, cle);
+}
+
+/** le capitaine de l'équipe du dessus demande un dépannage */
+export function messageDepannage(capitaine: MembreClub, absent: MembreClub, nomJoueur: string, equipe: number, division: string, date: string, dateRencontre: string): Message {
+  const cle = `${dateRencontre}|depannage|${equipe}`;
+  const jour = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"][new Date(dateRencontre + "T00:00:00Z").getUTCDay()];
+  return message({
+    date, canal: "whatsapp", fil: capitaine.id, titreFil: capitaine.nom, de: capitaine.nom, heure: heureDe(cle, 18, 22),
+    texte: `Salut ${prenomDe(nomJoueur)} ! ${prenomDe(absent.nom)} ne peut pas venir et on joue ${jour} en ${division} avec l'équipe ${equipe}. Tu pourrais nous dépanner ? Ce serait l'occasion de te montrer 😉`,
+    choix: [{ id: "oui", libelle: "Je suis dispo 💪" }, { id: "non", libelle: "Désolé, pas possible" }],
+    action: { type: "depannage", date: dateRencontre, equipe },
+  }, cle);
 }
