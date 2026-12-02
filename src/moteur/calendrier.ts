@@ -16,6 +16,9 @@ import type { Discipline } from "./niveau.ts";
 export interface Tournoi {
   id: string;
   nom: string;
+  ville: string;
+  /** distance à vol d'oiseau depuis Grenoble, en km */
+  distance: number;
   /** samedi (AAAA-MM-JJ) ; le tournoi dure le samedi et le dimanche */
   date: string;
   competition: TypeCompetition;
@@ -24,6 +27,8 @@ export interface Tournoi {
   disciplines: Discipline[];
   /** nombre d'inscrits par discipline (joueurs en simple, paires en double), joueur compris s'il s'inscrit */
   inscrits: Partial<Record<Discipline, number>>;
+  /** places par discipline ; un gros tournoi finit complet, les autres gardent de la place */
+  capacite: Partial<Record<Discipline, number>>;
   /** gros tournoi : il se remplit à l'approche de la date */
   gros: boolean;
   /** pour un gros tournoi, date à laquelle chaque tableau est complet */
@@ -61,9 +66,35 @@ export const GROUPES_SERIES: readonly Classement[][] = [
   ["NC", "P12", "P11", "P10"], ["D9", "D8"], ["D7", "R6"], ["R5", "R4"], ["N3", "N2", "N1"],
 ];
 
-const VILLES = ["Voiron", "Échirolles", "Meylan", "Saint-Égrève", "Fontaine", "Seyssinet", "Crolles", "Vienne",
-  "Bourgoin-Jallieu", "Villefontaine", "Saint-Marcellin", "Vizille", "Le Pont-de-Claix", "Eybens", "Sassenage",
-  "Chambéry", "Annecy", "Valence", "Romans", "Lyon"];
+/** villes qui organisent des tournois, avec leurs coordonnées (pour la distance et la carte) */
+export const VILLES: readonly { nom: string; lat: number; lon: number }[] = [
+  { nom: "Grenoble", lat: 45.188, lon: 5.724 }, { nom: "Échirolles", lat: 45.145, lon: 5.716 },
+  { nom: "Meylan", lat: 45.209, lon: 5.780 }, { nom: "Saint-Égrève", lat: 45.233, lon: 5.683 },
+  { nom: "Fontaine", lat: 45.193, lon: 5.686 }, { nom: "Seyssinet-Pariset", lat: 45.178, lon: 5.693 },
+  { nom: "Sassenage", lat: 45.205, lon: 5.663 }, { nom: "Eybens", lat: 45.148, lon: 5.750 },
+  { nom: "Le Pont-de-Claix", lat: 45.123, lon: 5.698 }, { nom: "Vizille", lat: 45.078, lon: 5.771 },
+  { nom: "Crolles", lat: 45.284, lon: 5.884 }, { nom: "Le Touvet", lat: 45.358, lon: 5.950 },
+  { nom: "Voiron", lat: 45.364, lon: 5.589 }, { nom: "Saint-Marcellin", lat: 45.152, lon: 5.320 },
+  { nom: "La Tour-du-Pin", lat: 45.566, lon: 5.444 }, { nom: "Bourgoin-Jallieu", lat: 45.586, lon: 5.274 },
+  { nom: "Villefontaine", lat: 45.613, lon: 5.150 }, { nom: "Morestel", lat: 45.679, lon: 5.469 },
+  { nom: "Vienne", lat: 45.525, lon: 4.874 }, { nom: "Lyon", lat: 45.764, lon: 4.836 },
+  { nom: "Rive-de-Gier", lat: 45.529, lon: 4.618 }, { nom: "Saint-Étienne", lat: 45.439, lon: 4.387 },
+  { nom: "Romans-sur-Isère", lat: 45.043, lon: 5.051 }, { nom: "Bourg-de-Péage", lat: 45.037, lon: 5.053 },
+  { nom: "Valence", lat: 44.933, lon: 4.892 }, { nom: "Loriol-sur-Drôme", lat: 44.749, lon: 4.822 },
+  { nom: "Chambéry", lat: 45.564, lon: 5.918 }, { nom: "Aix-les-Bains", lat: 45.688, lon: 5.915 },
+  { nom: "Yenne", lat: 45.704, lon: 5.758 }, { nom: "Albertville", lat: 45.676, lon: 6.392 },
+  { nom: "Annecy", lat: 45.899, lon: 6.129 }, { nom: "Gap", lat: 44.559, lon: 6.079 },
+];
+
+export const GRENOBLE = VILLES[0];
+
+/** distance à vol d'oiseau entre deux points, en km */
+export function distanceKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const r = Math.PI / 180;
+  const x = Math.sin(((b.lat - a.lat) * r) / 2) ** 2
+    + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lon - a.lon) * r) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(x));
+}
 
 export const plusJours = (iso: string, n: number) => {
   const d = new Date(iso + "T00:00:00Z");
@@ -83,15 +114,60 @@ export function samedisDeLaSaison(): string[] {
   return res;
 }
 
+/** « de Voiron », « d’Annecy », « du Pont-de-Claix » */
+export function deVille(ville: string): string {
+  if (ville.startsWith("Le ")) return `du ${ville.slice(3)}`;
+  if (ville.startsWith("La ")) return `de la ${ville.slice(3)}`;
+  if (ville.startsWith("Les ")) return `des ${ville.slice(4)}`;
+  return `${/^[AEIOUYÉÈ]/i.test(ville) ? "d’" : "de "}${ville}`;
+}
+
 /** « Tournoi de Voiron », « Tournoi d’Annecy », « Tournoi du Pont-de-Claix » */
-export function nomTournoi(ville: string): string {
-  if (ville.startsWith("Le ")) return `Tournoi du ${ville.slice(3)}`;
-  if (ville.startsWith("Les ")) return `Tournoi des ${ville.slice(4)}`;
-  return `Tournoi ${/^[AEIOUYÉÈ]/i.test(ville) ? "d’" : "de "}${ville}`;
+export const nomTournoi = (ville: string): string => `Tournoi ${deVille(ville)}`;
+
+/** noms de saison, selon le mois du tournoi */
+const NOMS_DE_SAISON: Record<number, string[]> = {
+  9: ["Tournoi de la Rentrée"], 10: ["Tournoi d’Automne", "Tournoi des Feuilles Mortes"], 11: ["Tournoi d’Automne", "Tournoi du Beaujolais"],
+  12: ["Tournoi de Noël", "Tournoi des Lumières"], 1: ["Tournoi de l’Épiphanie", "Tournoi de la Galette", "Tournoi des Bonnes Résolutions"],
+  2: ["Tournoi de la Chandeleur", "Tournoi d’Hiver"], 3: ["Tournoi du Printemps"], 4: ["Tournoi de Pâques", "Tournoi du Printemps"],
+  5: ["Tournoi du Muguet", "Tournoi du Printemps"], 6: ["Tournoi d’Été", "Tournoi de la Saint-Jean"],
+};
+
+function nomDuTournoi(h: Hasard, ville: string, date: string): string {
+  const mois = Number(date.slice(5, 7));
+  const edition = entier(h, 2, 40);
+  const modeles = [
+    () => nomTournoi(ville),
+    () => `${edition}e Tournoi ${deVille(ville)}`,
+    () => `Volant d’Or ${deVille(ville)}`,
+    () => `Les Plumes ${deVille(ville)}`,
+    () => `Open ${deVille(ville)}`,
+    () => choisir(h, NOMS_DE_SAISON[mois] ?? ["Tournoi du club"]),
+    () => choisir(h, NOMS_DE_SAISON[mois] ?? ["Tournoi du club"]),
+  ];
+  return choisir(h, modeles)();
+}
+
+/**
+ * nombre d'inscrits dans une discipline à une date donnée : le tableau se
+ * remplit de l'ouverture à la clôture (un gros tournoi atteint sa capacité
+ * à sa date « complet »), plus vite au début qu'à la fin
+ */
+export function remplissage(t: Tournoi, d: Discipline, date: string): number {
+  const final = t.inscrits[d] ?? 0;
+  const debut = ouvertureInscriptions(t), fin = t.complet[d] ?? clotureInscriptions(t);
+  if (date <= debut) return 0;
+  if (date >= fin) return final;
+  const jours = (x: string) => new Date(x + "T00:00:00Z").getTime() / 86400000;
+  const avancement = (jours(date) - jours(debut)) / (jours(fin) - jours(debut));
+  return Math.round(final * Math.pow(avancement, 0.6));
 }
 
 function genererTournoi(h: Hasard, date: string, n: number): Tournoi {
-  const ville = choisir(h, VILLES);
+  // les tournois proches de Grenoble sont plus nombreux
+  const proches = VILLES.filter(v => distanceKm(GRENOBLE, v) < 40);
+  const lieu = h.suivant() < 0.45 ? choisir(h, proches) : choisir(h, VILLES);
+  const ville = lieu.nom;
   // un tournoi couvre 2 à 4 groupes de séries contigus
   const nbGroupes = entier(h, 2, 4);
   const premier = entier(h, 0, GROUPES_SERIES.length - nbGroupes);
@@ -101,12 +177,18 @@ function genererTournoi(h: Hasard, date: string, n: number): Tournoi {
   // un tournoi sur quatre est un gros tournoi, plus fourni, qui affiche complet avant la clôture
   const gros = h.suivant() < 0.25;
   const inscrits: Partial<Record<Discipline, number>> = {};
+  const capacite: Partial<Record<Discipline, number>> = {};
   const complet: Partial<Record<Discipline, string>> = {};
   for (const d of disciplines) {
     inscrits[d] = d === "simple" ? entier(h, gros ? 36 : 16, gros ? 60 : 40) : entier(h, gros ? 24 : 12, gros ? 44 : 30);
+    // un tournoi ordinaire finit rempli entre 60 et 95 % ; un gros tournoi à 100 %
+    capacite[d] = gros ? inscrits[d]! : Math.ceil(inscrits[d]! / (0.6 + 0.35 * h.suivant()));
     if (gros) complet[d] = plusJours(date, -entier(h, 20, 75));
   }
-  return { id: `${date}-${n}`, nom: nomTournoi(ville), date, competition: "tournoi", series, disciplines, inscrits, gros, complet };
+  return {
+    id: `${date}-${n}`, nom: nomDuTournoi(h, ville, date), ville, distance: Math.round(distanceKm(GRENOBLE, lieu)),
+    date, competition: "tournoi", series, disciplines, inscrits, capacite, gros, complet,
+  };
 }
 
 /** 1 à 3 tournois par week-end hors trêve, aucun certains week-ends */
@@ -124,3 +206,6 @@ export const peutSInscrire = (classement: Classement, tournoi: Tournoi): boolean
 
 /** « D9 à R4 » */
 export const plageSeries = (t: Tournoi): string => t.series.length > 1 ? `${t.series[0]} à ${t.series[t.series.length - 1]}` : t.series[0];
+
+/** nom du tournoi suivi de sa ville quand le nom ne la donne pas : « Tournoi de la Galette (Voiron) » */
+export const libelleTournoi = (t: Tournoi): string => (t.nom.includes(t.ville) ? t.nom : `${t.nom} (${t.ville})`);

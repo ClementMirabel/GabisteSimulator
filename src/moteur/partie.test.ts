@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ATTRIBUTS } from "./attributs";
-import { clotureInscriptions, dateDuTableau, jourDuTableau, ouvertureInscriptions, plusJours, samedisDeLaSaison, type Tournoi } from "./calendrier";
+import { clotureInscriptions, dateDuTableau, jourDuTableau, libelleTournoi, ouvertureInscriptions, plusJours, samedisDeLaSaison, type Tournoi } from "./calendrier";
 import {
   avancerSemaine, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscriptionConseillee, inscrire,
   lectureForme, nouvellePartie, planDuJour, seancesDuJour, tournoisAVenir, type Partie, type Programme,
@@ -146,7 +146,7 @@ describe("tirage et tournoi", () => {
     expect(p.journal.some(e => e.type === "tirage")).toBe(true);
     const cotesAvant = p.cotes;
     p = avancerSemaine(p);
-    const resultats = p.resultats.filter(r => r.tournoi === t.nom);
+    const resultats = p.resultats.filter(r => r.tournoi === libelleTournoi(t));
     expect(resultats.map(r => r.date)).toEqual([dateDuTableau(t, "simple"), dateDuTableau(t, "double")]);
     expect(resultats[0].teteDeSerie).toBe(tirages.simple!.teteDeSerie);
     expect(p.cotes).toEqual(cotesAvant);  // lundi : pas encore de mise à jour
@@ -162,7 +162,7 @@ describe("tirage et tournoi", () => {
     const avec = avancerSemaine(avancerJusqua(inscrire(p, t.id, ["simple", "double"]), plusJours(t.date, -5)));
     const sans = avancerSemaine(base);
     expect(lectureForme(avec).fatigue).toBeGreaterThan(lectureForme(sans).fatigue);
-    const r = avec.resultats.filter(x => x.tournoi === t.nom);
+    const r = avec.resultats.filter(x => x.tournoi === libelleTournoi(t));
     expect(r[1].matchs[0].forme).toBeLessThan(r[0].matchs[0].forme + 1);
     p = avec;
   });

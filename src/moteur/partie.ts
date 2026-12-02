@@ -20,7 +20,7 @@
  */
 import type { Attributs } from "./attributs.ts";
 import {
-  DEBUT_SAISON, FIN_SAISON, clotureInscriptions, dateDuTableau, enTreve, genererCalendrier, jourSemaine, ouvertureInscriptions,
+  DEBUT_SAISON, FIN_SAISON, clotureInscriptions, dateDuTableau, enTreve, genererCalendrier, jourSemaine, libelleTournoi, ouvertureInscriptions,
   peutSInscrire, plusJours, type Tournoi,
 } from "./calendrier.ts";
 import { rangClassement, type Classement } from "./classements.ts";
@@ -100,7 +100,7 @@ export interface Evenement {
 }
 
 export interface Partie {
-  version: 3;
+  version: 4;
   /** graine de la partie : thèmes et qualité des séances du club */
   graine: number;
   joueur: { nom: string; genre: Genre };
@@ -161,7 +161,7 @@ export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
   for (let j = 0; j < 42; j++) forme = avancerJour(forme, j % 7 === 2 ? 450 : 0);
   const classements = classementsDe(cotes, options.genre);
   return {
-    version: 3,
+    version: 4,
     graine,
     joueur: { nom: options.nom, genre: options.genre },
     date: DEBUT_SAISON,
@@ -273,7 +273,7 @@ export function inscrire(p: Partie, tournoiId: string, disciplines: Discipline[]
   for (const autre of inscriptionsDuWeekEnd(p, t.date).filter(x => x.tournoiId !== tournoiId)) {
     const ta = tournoiDe(p, autre.tournoiId)!;
     for (const d of autre.disciplines)
-      if (jours.includes(dateDuTableau(ta, d))) throw new Error(`déjà inscrit ce jour-là : ${ta.nom}, ${NOMS_DISCIPLINES[d]}`);
+      if (jours.includes(dateDuTableau(ta, d))) throw new Error(`déjà inscrit ce jour-là : ${libelleTournoi(ta)}, ${NOMS_DISCIPLINES[d]}`);
   }
   return { ...p, inscriptions: [...p.inscriptions.filter(x => x.tournoiId !== tournoiId), { tournoiId, disciplines: choix }] };
 }
@@ -335,7 +335,7 @@ function effectuerTirages(p: Partie): Partie {
       tirages[d] = tirage;
       journal.push({
         date: p.date, type: "tirage",
-        texte: `Tirage, ${t.nom} (${dateDuTableau(t, d) === t.date ? "samedi" : "dimanche"}) : ${tirage.nom}, tête de série n°${tirage.teteDeSerie} sur ${tirage.inscrits}.`,
+        texte: `Tirage, ${libelleTournoi(t)} (${dateDuTableau(t, d) === t.date ? "samedi" : "dimanche"}) : ${tirage.nom}, tête de série n°${tirage.teteDeSerie} sur ${tirage.inscrits}.`,
       });
     }
     return { ...ins, tirages };
@@ -358,7 +358,7 @@ function jouerTableauxDuJour(p: Partie, date: string): { partie: Partie; matchs:
   const journal: Evenement[] = [];
   for (const { ins, t, d } of aJouer) {
     if (!peutSInscrire(p.classements[d], t)) {
-      journal.push({ date, type: "tournoi", texte: `${t.nom} : inscription en ${NOMS_DISCIPLINES[d]} refusée, classé ${p.classements[d]} (séries ${seriesDe(t)}).` });
+      journal.push({ date, type: "tournoi", texte: `${libelleTournoi(t)} : inscription en ${NOMS_DISCIPLINES[d]} refusée, classé ${p.classements[d]} (séries ${seriesDe(t)}).` });
       continue;
     }
     const tirage = ins.tirages?.[d] ?? tirer(h, p, t, d);
@@ -375,7 +375,7 @@ function jouerTableauxDuJour(p: Partie, date: string): { partie: Partie; matchs:
     pointsEnAttente[d] += r.pointsCote;
     matchsSaison[d] += mesMatchs.length;
     resultats.push({
-      date, tournoi: t.nom, tableau: tirage.nom, discipline: d, stade: r.stade,
+      date, tournoi: libelleTournoi(t), tableau: tirage.nom, discipline: d, stade: r.stade,
       teteDeSerie: tirage.teteDeSerie, inscrits: tirage.inscrits, numeroTableau: tirage.numero, nombreTableaux: tirage.nombreTableaux,
       victoires: r.victoires, defaites: r.defaites, points: r.pointsCote,
       matchs: mesMatchs.map(m => {
@@ -389,7 +389,7 @@ function jouerTableauxDuJour(p: Partie, date: string): { partie: Partie; matchs:
       }),
     });
     const bilan = r.stade === "vainqueur" ? "remporte le tableau" : r.stade === "poule" ? "sort en poule" : `s'arrête en ${r.stade}`;
-    journal.push({ date, type: "tournoi", texte: `${t.nom}, ${tirage.nom} : ${bilan} (${r.victoires} V / ${r.defaites} D, ${r.pointsCote >= 0 ? "+" : ""}${r.pointsCote} pts).` });
+    journal.push({ date, type: "tournoi", texte: `${libelleTournoi(t)}, ${tirage.nom} : ${bilan} (${r.victoires} V / ${r.defaites} D, ${r.pointsCote >= 0 ? "+" : ""}${r.pointsCote} pts).` });
   }
   return {
     partie: { ...p, hasard: h.etat(), pointsEnAttente, matchsSaison, resultats: [...p.resultats, ...resultats], journal: [...p.journal, ...journal] },
