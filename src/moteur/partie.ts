@@ -57,7 +57,9 @@ import {
 } from "./relations.ts";
 import { effetDuMatch, succesDebloques, versMatchDuJoueur, type MatchDuJoueur } from "./succes.ts";
 import { ATTRIBUTS, INFOS_ATTRIBUTS, type Attribut } from "./attributs.ts";
-import { CODES_IC, ID_JOUEUR, composer, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type CodeMatchIC, type Interclubs } from "./interclubs.ts";
+import {
+  CODES_IC, ID_JOUEUR, composer, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type CodeMatchIC, type Interclubs, type PouleIC, type RencontreIC,
+} from "./interclubs.ts";
 import { composerTableau, genererInscrit, simulerTableau, type Inscrit, type JoueurInscrit, type MatchJoue, type ResultatTournoi } from "./tournoi.ts";
 
 /** le programme d'un jour précis, qui remplace la semaine type ce jour-là */
@@ -165,6 +167,21 @@ export interface JourneeTournoi {
   revele: number;
 }
 
+/** journée d'interclubs du joueur : simulée le matin, dévoilée match par match */
+export interface JourneeIC {
+  date: string;
+  /** interclubs après les rencontres du jour, points de cote gagnés, état du hasard ensuite */
+  interclubs: Interclubs;
+  points: [string, Partial<Cotes>][];
+  hasard: number;
+  /** rencontres jouées ce jour-là, par équipe du club */
+  jouees: { equipe: number; rencontre: string }[];
+  /** matchs des rencontres de l'équipe du joueur, dans l'ordre où ils se jouent */
+  ordre: { rencontre: string; code: CodeMatchIC; joueur: boolean }[];
+  /** nombre de matchs déjà dévoilés */
+  revele: number;
+}
+
 export type TypeEvenement = "entrainement" | "tournoi" | "tirage" | "inscription" | "interclubs" | "succes" | "progres" | "relation" | "classement" | "objectif" | "creneau" | "saison" | "info";
 
 export interface Evenement {
@@ -220,6 +237,8 @@ export interface Partie {
   social?: VieSociale;
   /** progression vers l'équipe d'interclubs du dessus */
   selection?: SuiviSelection;
+  /** journée d'interclubs en cours, à jouer avant de continuer */
+  journeeIC?: JourneeIC | null;
   terminee: boolean;
 }
 
@@ -735,9 +754,23 @@ function miseAJourClassement(p: Partie, date: string): Partie {
 /** rencontres d'interclubs du jour : résultats, points de cote des joueurs du club, journal */
 function jouerInterclubsDuJour(p: Partie, date: string): Partie {
   if (!p.interclubs?.poules.some(po => po.rencontres.some(r => r.date === date && !r.jouee))) return p;
+  const { interclubs, points, jouees, hasard } = simulerInterclubs(p, date);
+  return appliquerInterclubs(p, date, interclubs, points, jouees, hasard);
+}
+
+/** simule les rencontres d'interclubs d'une date (le joueur dans son équipe s'il est disponible) */
+function simulerInterclubs(p: Partie, date: string) {
   const h = creerHasard(p.hasard);
   const present = rencontreDuJoueur(p, date) && !planDuJour(p, date).tableau;
-  const { interclubs, points, jouees } = jouerRencontres(h, p.interclubs, p.effectif, date, present ? { equipe: p.equipe!, aligne: alignementJoueur(p) } : undefined);
+  const r = jouerRencontres(h, p.interclubs, p.effectif, date, present ? { equipe: p.equipe!, aligne: alignementJoueur(p) } : undefined);
+  return { ...r, hasard: h.etat() };
+}
+
+/** applique les rencontres jouées : interclubs, cotes des membres, points et matchs du joueur, journal */
+function appliquerInterclubs(
+  p: Partie, date: string, interclubs: Interclubs, points: Map<string, Partial<Cotes>>,
+  jouees: { poule: PouleIC; rencontre: RencontreIC }[], hasard: number,
+): Partie {
   const effectif = p.effectif.map(m => {
     const pts = points.get(m.id);
     if (!pts) return m;
@@ -767,7 +800,7 @@ function jouerInterclubsDuJour(p: Partie, date: string): Partie {
   }
   const parDiscipline = (d: Discipline) => mesMatchs.filter(m => (m.code.startsWith("S") ? "simple" : m.code.startsWith("DX") ? "mixte" : "double") === d).length;
   return {
-    ...p, hasard: h.etat(), interclubs, effectif, journal: [...p.journal, ...journal],
+    ...p, hasard, interclubs, effectif, journal: [...p.journal, ...journal],
     pointsEnAttente: Object.fromEntries(DISCIPLINES.map(d => [d, p.pointsEnAttente[d] + (ptsJoueur[d] ?? 0)])) as Cotes,
     matchsSaison: Object.fromEntries(DISCIPLINES.map(d => [d, p.matchsSaison[d] + parDiscipline(d)])) as Record<Discipline, number>,
   };
@@ -806,7 +839,8 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
   const matin = lireForme(p.etat.forme);
   const charge = seances.reduce((s, sp) => s + chargeSeance(chargeDe(sp)), 0);
   const tournoi = seances.some(sp => sp.id === "match-competition")
-    ? (p.resultats.at(-1)?.date === date ? p.resultats.at(-1)?.tournoi : rencontreDuJoueur(p, date) ? "Interclubs" : undefined) : undefined;
+    ? (p.resultats.at(-1)?.date === date ? p.resultats.at(-1)?.tournoi
+      : p.equipe != null && pouleDeLEquipe(p, p.equipe)?.rencontres.some(r => r.date === date) ? "Interclubs" : undefined) : undefined;
   const point: PointForme = {
     date, forme: Math.round(matin.forme), condition: Math.round(matin.condition), fatigue: Math.round(matin.fatigue), charge: Math.round(charge),
     ...(tournoi ? { tournoi } : {}),
@@ -836,12 +870,12 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
  * terminerJournee.
  */
 export function avancerJour(p: Partie): Partie {
-  if (p.terminee || p.journee) return p;
+  if (p.terminee || p.journee || p.journeeIC) return p;
   const avecTirages = effectuerTirages(traiterInscriptions(p));
   const prepare = jourSemaine(p.date) === 6 || jourSemaine(p.date) === 0 ? preparerJournee(avecTirages, p.date) : avecTirages;
   if (prepare.journee) return prepare;
-  const ic = matchsICDuJoueur(prepare, prepare.date);
-  return finirJour(prepare, ic.length ? ic.map(() => ({ id: "match-competition", duree: 35 })) : seancesDuJour(prepare, prepare.date));
+  if (matchsICDuJoueur(prepare, prepare.date).length) return preparerJourneeIC(prepare);
+  return finirJour(prepare, seancesDuJour(prepare, prepare.date));
 }
 
 /** termine la journée de tournoi (les matchs restants sont joués) et passe au lendemain */
@@ -855,7 +889,7 @@ export function terminerJournee(p: Partie): Partie {
 /** avance jour après jour jusqu'au matin du prochain tournoi (ou la fin de saison) */
 export function avancerJusquAuTournoi(p: Partie): Partie {
   let partie = p;
-  for (let i = 0; i < 400 && !partie.terminee && !partie.journee; i++) partie = avancerJour(partie);
+  for (let i = 0; i < 400 && !partie.terminee && !partie.journee && !partie.journeeIC; i++) partie = avancerJour(partie);
   return partie;
 }
 
@@ -867,8 +901,8 @@ export function avancerSemaine(p: Partie): Partie {
   let partie = p;
   do {
     if (partie.terminee) return partie;
-    partie = partie.journee ? terminerJournee(partie) : avancerJour(partie);
-  } while (partie.journee || jourSemaine(partie.date) !== 1);
+    partie = partie.journee ? terminerJournee(partie) : partie.journeeIC ? terminerJourneeIC(partie) : avancerJour(partie);
+  } while (partie.journee || partie.journeeIC || jourSemaine(partie.date) !== 1);
   return partie;
 }
 
@@ -1124,7 +1158,7 @@ export function repondre(p: Partie, id: string, choixId: string): Partie {
 
 /** ce soir, le joueur va à une séance du club et n'a pas encore proposé de verre */
 export const peutProposerVerre = (p: Partie): boolean =>
-  !p.journee && !p.terminee && creneauxSuivisLe(p, p.date).some(c => c.debut >= "14:00")
+  !p.journee && !p.journeeIC && !p.terminee && creneauxSuivisLe(p, p.date).some(c => c.debut >= "14:00")
   && !(p.social?.sorties ?? []).some(x => x.date === p.date && x.type === "verre");
 
 /** le joueur propose un verre après la séance du soir, sur le groupe du club */
@@ -1286,3 +1320,69 @@ function selectionALArrivee(effectif: MembreClub[], cotes: Cotes, genre: Genre):
   const auDessus = auDessusDesTitulaires(cotes, titulairesVises(effectif, visee, genre)).oui;
   return { equipeVisee: visee, semainesAuDessus: auDessus ? SEMAINES_TRIMESTRE - 1 : 0 };
 }
+
+// ---------------------------------------------------------------- journée d'interclubs du joueur
+
+/** le matin d'une rencontre où le joueur est aligné : tout est simulé, rien n'est encore dévoilé */
+function preparerJourneeIC(p: Partie): Partie {
+  const { interclubs, points, jouees, hasard } = simulerInterclubs(p, p.date);
+  const ordre = jouees
+    // seules les rencontres de l'équipe du joueur (la poule joue aussi d'autres rencontres ce jour-là)
+    .filter(x => x.poule.equipeGab === p.equipe && [x.rencontre.domicile, x.rencontre.exterieur].includes(`gab-${p.equipe}`))
+    .sort((a, b) => a.rencontre.journee - b.rencontre.journee)
+    .flatMap(({ rencontre }) => (rencontre.matchs ?? []).map(m => ({ rencontre: rencontre.id, code: m.code, joueur: m.joueurs.some(c => c.includes(ID_JOUEUR)) })));
+  return {
+    ...p,
+    journeeIC: {
+      date: p.date, interclubs, points: [...points.entries()], hasard,
+      jouees: jouees.map(x => ({ equipe: x.poule.equipeGab, rencontre: x.rencontre.id })), ordre, revele: 0,
+    },
+  };
+}
+
+/** le prochain match du joueur dans la journée d'interclubs, s'il en reste un */
+export const prochainMatchICDuJoueur = (p: Partie) => {
+  const j = p.journeeIC;
+  if (!j) return null;
+  const i = j.ordre.findIndex((m, k) => k >= j.revele && m.joueur);
+  return i >= 0 ? { ...j.ordre[i], index: i } : null;
+};
+
+/** joue jusqu'au prochain match du joueur inclus (les matchs qui le précèdent se jouent avant) */
+export function jouerProchainMatchIC(p: Partie): Partie {
+  const j = p.journeeIC;
+  if (!j) return p;
+  const prochain = prochainMatchICDuJoueur(p);
+  return { ...p, journeeIC: { ...j, revele: prochain ? prochain.index + 1 : j.ordre.length } };
+}
+
+/** termine la journée d'interclubs (les matchs restants sont joués) et passe au lendemain */
+export function terminerJourneeIC(p: Partie): Partie {
+  const j = p.journeeIC;
+  if (!j) return p;
+  const jouees = j.jouees.map(({ equipe, rencontre }) => {
+    const poule = j.interclubs.poules.find(x => x.equipeGab === equipe)!;
+    return { poule, rencontre: poule.rencontres.find(r => r.id === rencontre)! };
+  });
+  const q = appliquerInterclubs({ ...p, journeeIC: null }, j.date, j.interclubs, new Map(j.points), jouees, j.hasard);
+  const mesMatchs = j.ordre.filter(m => m.joueur).length;
+  return finirJour(q, Array.from({ length: mesMatchs }, () => ({ id: "match-competition", duree: 35 })));
+}
+
+/** un jour de plus, en jouant d'un bloc la journée de tournoi ou d'interclubs en cours (simulations, tests) */
+export const avancerJourAuto = (p: Partie): Partie =>
+  p.journee ? terminerJournee(p) : p.journeeIC ? terminerJourneeIC(p) : avancerJour(p);
+
+/** avance jusqu'au lundi suivant, mais s'arrête le matin d'un jour de match (tournoi, interclubs) pour le jouer */
+export function avancerJusquAuLundi(p: Partie): Partie {
+  let partie = p;
+  do {
+    if (partie.terminee || partie.journee || partie.journeeIC) return partie;
+    partie = avancerJour(partie);
+  } while (jourSemaine(partie.date) !== 1 && !partie.journee && !partie.journeeIC);
+  return partie;
+}
+
+/** une rencontre de l'équipe du joueur est-elle à venir ? */
+export const rencontreAVenir = (p: Partie): boolean =>
+  p.equipe != null && !!p.interclubs?.poules.find(x => x.equipeGab === p.equipe)?.rencontres.some(r => !r.jouee && r.date >= p.date);

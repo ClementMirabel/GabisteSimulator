@@ -566,3 +566,12 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .voie .coche { display: grid; place-items: center; width: 1.4rem; height: 1.4rem; border-radius: 50%; background: var(--neutre-doux); color: var(--discret); font-weight: 700; }
 .voie.ok .coche { background: var(--ok-doux); color: var(--ok); }
 .voie .barre { margin: 0.3rem 0; max-width: 18rem; }
+
+/* ---------------------------------------------------------------- journée d'interclubs */
+.rencontre-ic { margin-bottom: 1rem; }
+.tete-rencontre-ic { display: grid; grid-template-columns: 1fr auto 1fr; gap: 0.8rem; align-items: center; font-weight: 600; margin-bottom: 0.6rem; }
+.tete-rencontre-ic > span:last-child { text-align: right; }
+.tete-rencontre-ic .moi, .detail-rencontre .moi { color: var(--accent); }
+.tete-rencontre-ic .score-rencontre { font-size: 1.3rem; }
+.detail-rencontre tr.du-joueur { background: var(--accent-doux); }
+.detail-rencontre tr.a-jouer td { color: var(--discret); }

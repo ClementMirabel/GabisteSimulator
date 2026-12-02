@@ -3,13 +3,13 @@ import { jourSemaine, plusJours } from "./calendrier";
 import { SEUIL_PLAN, SUIVI_INITIAL, effetConfiance, noterSeance, proposerPlan, tauxPresence } from "./entraineur";
 import { ATTRIBUTS, attributsUniformes } from "./attributs";
 import {
-  avancerJour, avancerSemaine, definirJour, demanderPlan, nouvellePartie, peutProposerVerre, proposerVerre, repondre, reponseExpiree, type Partie,
+  avancerJourAuto, avancerSemaine, definirJour, demanderPlan, nouvellePartie, peutProposerVerre, proposerVerre, repondre, reponseExpiree, type Partie,
 } from "./partie";
 import { GROUPES, venusAuVerre } from "./social";
 import { PROFIL_D7 } from "./scenarios";
 
 const partie = (graine = 1) => nouvellePartie({ nom: "Camille Roux", genre: "femme", attributs: PROFIL_D7 }, graine);
-const jusquA = (p: Partie, date: string) => { while (p.date < date) p = avancerJour(p); return p; };
+const jusquA = (p: Partie, date: string) => { while (p.date < date) p = avancerJourAuto(p); return p; };
 const nomsAttributs = Object.fromEntries(ATTRIBUTS.map(a => [a, a])) as Record<(typeof ATTRIBUTS)[number], string>;
 
 describe("entraîneur", () => {
@@ -36,7 +36,7 @@ describe("entraîneur", () => {
 
   it("retour sur une séance : la confiance monte, un thème demandé revient plus souvent", () => {
     let p = partie(5);
-    for (let i = 0; i < 70 && !p.messages!.some(m => m.action?.type === "retour-seance"); i++) p = avancerJour(p);
+    for (let i = 0; i < 70 && !p.messages!.some(m => m.action?.type === "retour-seance"); i++) p = avancerJourAuto(p);
     const demande = p.messages!.find(m => m.action?.type === "retour-seance")!;
     expect(demande).toBeDefined();
     const avant = p.entraineur!.confiance;
@@ -88,7 +88,7 @@ describe("vie du club", () => {
     expect(peutProposerVerre(p)).toBe(true);
     p = proposerVerre(p);
     expect(peutProposerVerre(p)).toBe(false);
-    p = avancerJour(p);
+    p = avancerJourAuto(p);
     expect(p.journal.some(e => e.type === "relation" && /verre/i.test(e.texte))).toBe(true);
     expect(p.messages!.filter(m => m.fil === "groupe-club" && m.date === "2026-09-08").length).toBeGreaterThanOrEqual(2);
   });
@@ -99,7 +99,7 @@ describe("vie du club", () => {
     const annonce = p.messages!.find(m => m.action?.type === "rejoindre")!;
     p = repondre(p, annonce.id, "oui");
     expect(p.social!.groupes).toContain(running.fil);
-    for (let i = 0; i < 42 && !p.messages!.some(m => m.action?.type === "sortie"); i++) p = avancerJour(p);
+    for (let i = 0; i < 42 && !p.messages!.some(m => m.action?.type === "sortie"); i++) p = avancerJourAuto(p);
     const sortie = p.messages!.find(m => m.action?.type === "sortie")!;
     expect(sortie).toBeDefined();
     const date = (sortie.action as { date: string }).date;
