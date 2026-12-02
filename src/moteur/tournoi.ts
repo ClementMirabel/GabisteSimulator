@@ -220,11 +220,35 @@ export interface TableauCompose {
 
 /** nombre d'inscrits visé par tableau */
 const TAILLE_TABLEAU = 12;
+/** taille minimale d'un tableau (deux poules) */
+const TAILLE_MIN_TABLEAU = 8;
+/** écart de cote au-delà duquel l'organisateur scinde un tableau trop hétérogène */
+const ECART_MAX_TABLEAU = 450;
+
+/** bornes de tableaux de tailles équilibrées pour `n` inscrits rangés par cote */
+const bornesTableaux = (n: number, k: number) => Array.from({ length: k + 1 }, (_, i) => Math.round((i * n) / k));
+
+/**
+ * nombre de tableaux : une douzaine d'inscrits par tableau, mais l'organisateur
+ * en ajoute tant qu'un tableau mélange des niveaux trop éloignés (plus de 450
+ * points d'écart), sans descendre sous 8 inscrits par tableau
+ */
+export function nombreDeTableaux(cotesTriees: readonly number[]): number {
+  const n = cotesTriees.length;
+  const max = Math.max(1, Math.floor(n / TAILLE_MIN_TABLEAU));
+  let k = Math.min(max, Math.max(1, Math.round(n / TAILLE_TABLEAU)));
+  const ecartMax = (k: number) => {
+    const b = bornesTableaux(n, k);
+    return Math.max(...b.slice(0, -1).map((debut, i) => cotesTriees[debut] - cotesTriees[b[i + 1] - 1]));
+  };
+  while (k < max && ecartMax(k) > ECART_MAX_TABLEAU) k++;
+  return k;
+}
 
 /**
  * compose les tableaux d'une discipline : tous les inscrits du tournoi sont
  * rangés par cote (moyenne pour une paire) puis répartis en tableaux de
- * niveau d'une douzaine d'inscrits. Renvoie le tableau où tombe le joueur.
+ * niveau homogènes (voir nombreDeTableaux). Renvoie le tableau où tombe le joueur.
  */
 export function composerTableau(
   h: Hasard, discipline: Discipline, genre: Genre, series: readonly Classement[], inscrits: number, cotesJoueur: readonly number[],
@@ -233,10 +257,10 @@ export function composerTableau(
   const tous: (Inscrit | null)[] = [...autres, null];  // null = le joueur
   const cote = (x: Inscrit | null) => moyenneCotes(x ? x.cotes : cotesJoueur);
   tous.sort((a, b) => cote(b) - cote(a));
-  const nombreTableaux = Math.max(1, Math.round(inscrits / TAILLE_TABLEAU));
+  const nombreTableaux = nombreDeTableaux(tous.map(cote));
   const rang = tous.indexOf(null);
   // tableaux de tailles équilibrées, du plus fort au plus faible
-  const bornes = Array.from({ length: nombreTableaux + 1 }, (_, i) => Math.round((i * inscrits) / nombreTableaux));
+  const bornes = bornesTableaux(inscrits, nombreTableaux);
   const numero = bornes.findIndex((b, i) => rang >= b && rang < bornes[i + 1]);
   const membres = tous.slice(bornes[numero], bornes[numero + 1]);
   const classementDe = (x: Inscrit | null) => classementDeCote(cote(x), discipline === "mixte" ? "homme" : genre, discipline);

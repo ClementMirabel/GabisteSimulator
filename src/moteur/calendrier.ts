@@ -182,7 +182,8 @@ function genererTournoi(h: Hasard, date: string, n: number): Tournoi {
   const capacite: Partial<Record<Discipline, number>> = {};
   const complet: Partial<Record<Discipline, string>> = {};
   for (const d of disciplines) {
-    inscrits[d] = d === "simple" ? entier(h, gros ? 36 : 16, gros ? 60 : 40) : entier(h, gros ? 24 : 12, gros ? 44 : 30);
+    // de quoi former plusieurs séries homogènes par discipline (une douzaine d'inscrits par tableau)
+    inscrits[d] = d === "simple" ? entier(h, gros ? 60 : 30, gros ? 110 : 70) : entier(h, gros ? 45 : 24, gros ? 80 : 50);
     // un tournoi ordinaire finit rempli entre 60 et 95 % ; un gros tournoi à 100 %
     capacite[d] = gros ? inscrits[d]! : Math.ceil(inscrits[d]! / (0.6 + 0.35 * h.suivant()));
     if (gros) complet[d] = plusJours(date, -entier(h, 20, 75));

@@ -4,7 +4,7 @@ import { ETAT_FORME_REPOS, avancerJour } from "./forme";
 import { creerHasard } from "./hasard";
 import { coteDeNote } from "./niveau";
 import { PROFIL_D7 } from "./scenarios";
-import { nombrePoules, simulerTableau, verifierFormat, type ConfigTableau, type JoueurInscrit, type ResultatTournoi } from "./tournoi";
+import { composerTableau, nombreDeTableaux, nombrePoules, simulerTableau, verifierFormat, type ConfigTableau, type JoueurInscrit, type ResultatTournoi } from "./tournoi";
 
 const SIMPLE_D7_D8: ConfigTableau = {
   nom: "Simple D7/D8", discipline: "simple", genre: "homme", series: ["D7", "D8"],
@@ -51,6 +51,26 @@ describe("formats autorisés (annexe 03.01.A12)", () => {
     const r = simulerTableau(creerHasard(4), { ...SIMPLE_D7_D8, inscrits: 6, format: "poule-unique" }, joueur(PROFIL_D7));
     expect(r.poules).toHaveLength(1);
     expect(r.matchs).toHaveLength(15);
+  });
+});
+
+describe("composition des tableaux", () => {
+  it("un tableau ne mélange pas des niveaux trop éloignés : on scinde, sans descendre sous 8 inscrits", () => {
+    // 32 paires de D9 à N2 : plusieurs tableaux
+    const cotes = Array.from({ length: 32 }, (_, i) => 3100 - i * 70);
+    expect(nombreDeTableaux(cotes)).toBe(4);
+    // 15 inscrits très hétérogènes : on ne descend pas sous 8 par tableau
+    expect(nombreDeTableaux(Array.from({ length: 15 }, (_, i) => 3100 - i * 150))).toBe(1);
+    // un plateau homogène reste groupé
+    expect(nombreDeTableaux(Array.from({ length: 24 }, (_, i) => 1500 - i * 10))).toBe(2);
+  });
+
+  it("dans un vrai tournoi D9 à N1, le joueur D7 n'affronte pas de N2", () => {
+    for (let g = 0; g < 30; g++) {
+      const t = composerTableau(creerHasard(g), "simple", "homme", ["D9", "D8", "D7", "R6", "R5", "R4", "N3", "N2", "N1"], 50, [1450]);
+      expect(Math.max(...t.adversaires.map(x => x.cotes[0]))).toBeLessThan(1450 + 600);
+      expect(t.adversaires.length + 1).toBeGreaterThanOrEqual(8);
+    }
   });
 });
 
