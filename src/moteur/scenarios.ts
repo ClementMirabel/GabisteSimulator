@@ -89,11 +89,11 @@ export const simulerScenario = (s: Scenario): JourSimule[] => {
 
 // ---------------------------------------------------------------- progression
 
-/** un D7 générique : technique moyenne, physique et mental un peu en dessous */
+/** un D7 générique (milieu de D7 dans les trois tableaux) : technique 54, physique 52, mental 50 */
 export const PROFIL_D7: Attributs = {
-  ...attributsUniformes(52),
-  explosivite: 50, endurance: 50, recuperation: 50, deplacement: 50,
-  lectureJeu: 48, sangFroid: 48,
+  ...attributsUniformes(54),
+  explosivite: 52, endurance: 52, recuperation: 52, deplacement: 52,
+  lectureJeu: 50, sangFroid: 50,
 };
 
 const ARRIVANT: ProfilAcces = { meilleurClassement: "D7", genre: "homme", equipe: null };
