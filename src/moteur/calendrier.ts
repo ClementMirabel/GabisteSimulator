@@ -7,24 +7,50 @@ import { rangClassement, type Classement } from "./classements.ts";
 import type { TypeCompetition } from "./cote.ts";
 import { choisir, entier, type Hasard } from "./hasard.ts";
 import type { Discipline } from "./niveau.ts";
-import type { FormatTableau } from "./tournoi.ts";
 
-export interface TableauOffert {
-  discipline: Discipline;
-  series: Classement[];
-  /** nombre d'inscrits, joueur compris s'il s'inscrit */
-  inscrits: number;
-  format: FormatTableau;
-}
-
+/**
+ * Un tournoi est ouvert à une plage de séries et à certaines disciplines. On
+ * s'y inscrit par discipline ; le jour venu, l'organisateur range tous les
+ * inscrits par cote et les répartit en tableaux de niveau (voir tableaux.ts).
+ */
 export interface Tournoi {
   id: string;
   nom: string;
   /** samedi (AAAA-MM-JJ) ; le tournoi dure le samedi et le dimanche */
   date: string;
   competition: TypeCompetition;
-  tableaux: TableauOffert[];
+  /** séries admises, de la plus faible à la plus forte */
+  series: Classement[];
+  disciplines: Discipline[];
+  /** nombre d'inscrits par discipline (joueurs en simple, paires en double), joueur compris s'il s'inscrit */
+  inscrits: Partial<Record<Discipline, number>>;
+  /** gros tournoi : il se remplit à l'approche de la date */
+  gros: boolean;
+  /** pour un gros tournoi, date à laquelle chaque tableau est complet */
+  complet: Partial<Record<Discipline, string>>;
 }
+
+/** les inscriptions ouvrent 3 mois avant le tournoi et ferment 10 jours avant */
+export const OUVERTURE_INSCRIPTIONS = 91;
+export const CLOTURE_INSCRIPTIONS = 10;
+export const ouvertureInscriptions = (t: Tournoi) => plusJours(t.date, -OUVERTURE_INSCRIPTIONS);
+export const clotureInscriptions = (t: Tournoi) => plusJours(t.date, -CLOTURE_INSCRIPTIONS);
+
+/**
+ * jour où se joue chaque discipline (0 = samedi, 1 = dimanche) : avec les
+ * trois disciplines, simple et mixte le samedi, double le dimanche ; avec
+ * double et mixte, double le samedi et mixte le dimanche ; avec simple et
+ * double, simple le samedi et double le dimanche
+ */
+export function jourDuTableau(t: Tournoi, d: Discipline): 0 | 1 {
+  if (d === "double") return t.disciplines.includes("simple") ? 1 : 0;
+  if (d === "mixte") return t.disciplines.includes("simple") && !t.disciplines.includes("double") ? 1
+    : t.disciplines.includes("simple") ? 0 : 1;
+  return 0;
+}
+
+/** date où se joue une discipline d'un tournoi */
+export const dateDuTableau = (t: Tournoi, d: Discipline) => plusJours(t.date, jourDuTableau(t, d));
 
 export const DEBUT_SAISON = "2026-09-01";
 export const FIN_SAISON = "2027-06-30";
@@ -69,13 +95,18 @@ function genererTournoi(h: Hasard, date: string, n: number): Tournoi {
   // un tournoi couvre 2 à 4 groupes de séries contigus
   const nbGroupes = entier(h, 2, 4);
   const premier = entier(h, 0, GROUPES_SERIES.length - nbGroupes);
-  const groupes = GROUPES_SERIES.slice(premier, premier + nbGroupes);
+  const series = GROUPES_SERIES.slice(premier, premier + nbGroupes).flat().sort((a, b) => rangClassement(a) - rangClassement(b));
   // disciplines proposées : simple + double, double + mixte, ou les trois
   const disciplines = choisir<Discipline[]>(h, [["simple", "double"], ["double", "mixte"], ["simple", "double", "mixte"]]);
-  const tableaux: TableauOffert[] = [];
-  for (const discipline of disciplines)
-    for (const series of groupes) tableaux.push({ discipline, series, inscrits: entier(h, 8, 16), format: "poules" });
-  return { id: `${date}-${n}`, nom: nomTournoi(ville), date, competition: "tournoi", tableaux };
+  // un tournoi sur quatre est un gros tournoi, plus fourni, qui affiche complet avant la clôture
+  const gros = h.suivant() < 0.25;
+  const inscrits: Partial<Record<Discipline, number>> = {};
+  const complet: Partial<Record<Discipline, string>> = {};
+  for (const d of disciplines) {
+    inscrits[d] = d === "simple" ? entier(h, gros ? 36 : 16, gros ? 60 : 40) : entier(h, gros ? 24 : 12, gros ? 44 : 30);
+    if (gros) complet[d] = plusJours(date, -entier(h, 20, 75));
+  }
+  return { id: `${date}-${n}`, nom: nomTournoi(ville), date, competition: "tournoi", series, disciplines, inscrits, gros, complet };
 }
 
 /** 1 à 3 tournois par week-end hors trêve, aucun certains week-ends */
@@ -88,12 +119,8 @@ export function genererCalendrier(h: Hasard): Tournoi[] {
   return tournois;
 }
 
-/**
- * un joueur peut jouer dans les séries de son classement ou au-dessus
- * (surclassement), pas en dessous
- */
-export function peutSInscrire(classement: Classement, tableau: TableauOffert): boolean {
-  const plusHaute = Math.max(...tableau.series.map(rangClassement));
-  return rangClassement(classement) <= plusHaute;
-}
+/** un joueur peut s'inscrire si son classement fait partie des séries admises */
+export const peutSInscrire = (classement: Classement, tournoi: Tournoi): boolean => tournoi.series.includes(classement);
 
+/** « D9 à R4 » */
+export const plageSeries = (t: Tournoi): string => t.series.length > 1 ? `${t.series[0]} à ${t.series[t.series.length - 1]}` : t.series[0];
