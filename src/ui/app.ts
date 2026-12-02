@@ -18,7 +18,7 @@ import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
 import { DISCIPLINES, SEUILS_COTE, classementDeCote, type Discipline } from "../moteur/niveau.ts";
 import {
   avancerJour, avancerJusquAuTournoi, avancerSemaine, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
-  lectureForme, modifiable, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
+  lectureForme, lireFil, modifiable, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   AU_CHOIX, partenairesPossibles, projeterForme, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
 import { CATALOGUE, chargeDe, typeSeance, type FamilleSeance, type SeanceProgrammee } from "../moteur/seances.ts";
@@ -28,6 +28,8 @@ import { CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, libell
 import { classementsMembre } from "../moteur/effectif.ts";
 import { CODES_IC, DIVISIONS, classementPoule as classementPouleIC, nomEquipe, type PouleIC } from "../moteur/interclubs.ts";
 import { charger, effacer, enregistrer, exporter, importer } from "./sauvegarde.ts";
+import { boutonTelephone, notifications, panneauTelephone, type EtatTelephone } from "./telephone.ts";
+import type { Canal, Message } from "../moteur/messages.ts";
 
 type Onglet = "accueil" | "entrainement" | "tournois" | "club";
 
@@ -55,6 +57,9 @@ let equipeIC = 1;
 let rencontreOuverte: string | null = null;
 /** bilan de la semaine écoulée, affiché dans une fenêtre */
 let bilan: { resultats: ResultatTableau[]; evenements: Evenement[] } | null = null;
+/** le téléphone, et les messages arrivés depuis la dernière action (notifications) */
+const telephone: EtatTelephone = { ouvert: false, app: null, fil: null };
+let nouveauxMessages: Message[] = [];
 
 // ---------------------------------------------------------------- outils
 
@@ -87,6 +92,9 @@ const stadeLisible = (stade: string) =>
   stade === "vainqueur" ? "🏆 Vainqueur" : stade === "poule" ? "Sorti en poule" : stade[0].toUpperCase() + stade.slice(1);
 
 function sauver(p: Partie) {
+  const recus = (p.messages ?? []).slice(partie ? (partie.messages ?? []).length : 0);
+  // à l'arrivée au club, seul le mail du président s'annonce
+  if (recus.length) nouveauxMessages = partie ? recus : recus.slice(0, 1);
   partie = p;
   enregistrer(p);
   rendre();
@@ -1261,6 +1269,7 @@ function ecranPartie(p: Partie): string {
     <nav class="onglets">${p.journee ? "" : onglets.map(([id, nom]) => `<button class="${onglet === id ? "actif" : ""}" data-action="onglet" data-onglet="${id}">${nom}</button>`).join("")}</nav>
     <div class="date">${fin ? "Saison terminée" : dateLongue(p.date)}</div>
     ${boutons}
+    ${boutonTelephone(p.messages ?? [], telephone.ouvert)}
     <details class="menu"><summary aria-label="Menu">⋯</summary><div>
       <button data-action="exporter">Exporter la partie</button>
       <button data-action="nouvelle">Nouvelle partie</button>
@@ -1269,6 +1278,8 @@ function ecranPartie(p: Partie): string {
   ${message ? `<div class="message">${esc(message)}</div>` : ""}
   ${fin ? `<div class="bandeau-fin">Fin de saison : classé <b>${p.classements.simple}/${p.classements.double}/${p.classements.mixte}</b> après ${p.resultats.length} tableaux joués.</div>` : ""}
   <main class="contenu">${contenu}</main>
+  ${panneauTelephone(telephone, p.messages ?? [], p.date)}
+  ${telephone.ouvert ? "" : notifications(nouveauxMessages)}
   ${fenetreBilan()}`;
 }
 
@@ -1357,6 +1368,14 @@ function surClic(ev: Event) {
       return avancer(p, terminerJournee, false);
     }
     case "fermer-bilan": bilan = null; return rendre();
+    case "telephone": Object.assign(telephone, { ouvert: !telephone.ouvert, app: null, fil: null }); nouveauxMessages = []; return rendre();
+    case "tel-app": Object.assign(telephone, { app: el.dataset.canal as Canal, fil: null }); return rendre();
+    case "tel-retour": Object.assign(telephone, { app: null, fil: null }); return rendre();
+    case "tel-fil": telephone.fil = el.dataset.fil!; return agir(() => lireFil(p, el.dataset.fil!));
+    case "tel-ouvrir":
+      Object.assign(telephone, { ouvert: true, app: el.dataset.canal as Canal, fil: el.dataset.fil! }); nouveauxMessages = [];
+      return agir(() => lireFil(p, el.dataset.fil!));
+    case "notif-fermer": nouveauxMessages = []; return rendre();
     case "f-ville": filtres.ville = el.dataset.ville && filtres.ville !== el.dataset.ville ? el.dataset.ville : null; return rendre();
     case "f-defaut":
       Object.assign(filtres, { disciplines: new Set(DISCIPLINES), niveaux: null, ouvert: true, bientot: true, places: false, inscrits: false, rayon: 150, mois: "", ville: null, recherche: "" });
@@ -1375,7 +1394,8 @@ function surClic(ev: Event) {
     case "exporter": return exporter(p);
     case "nouvelle":
       if (confirm("Abandonner cette partie et en commencer une nouvelle ? Pense à l'exporter si tu veux la garder.")) {
-        effacer(); partie = null; coches.clear(); mois = null; jourChoisi = null; onglet = "accueil"; rendre();
+        effacer(); partie = null; coches.clear(); mois = null; jourChoisi = null; onglet = "accueil";
+        Object.assign(telephone, { ouvert: false, app: null, fil: null }); nouveauxMessages = []; rendre();
       }
       return;
   }
@@ -1448,6 +1468,7 @@ function surEnvoi(ev: Event) {
 
 function surTouche(ev: KeyboardEvent) {
   if (ev.key === "Escape" && bilan) { bilan = null; rendre(); }
+  else if (ev.key === "Escape" && telephone.ouvert) { telephone.ouvert = false; rendre(); }
   const el = ev.target as HTMLElement;
   if ((ev.key === "Enter" || ev.key === " ") && el.getAttribute?.("role") === "button" && el.dataset?.action) {
     ev.preventDefault();

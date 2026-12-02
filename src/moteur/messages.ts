@@ -1,0 +1,179 @@
+/**
+ * Le téléphone du joueur : mails, SMS et WhatsApp que lui envoient le
+ * président, l'entraîneur, les membres du club et les organisateurs de
+ * tournois. Les textes sont choisis parmi quelques variantes, de façon
+ * déterministe (même partie, mêmes messages).
+ */
+import { aleaDeCle, type Genre } from "./club.ts";
+import type { MembreClub } from "./effectif.ts";
+
+export type Canal = "mail" | "sms" | "whatsapp";
+
+export interface Message {
+  id: string;
+  date: string;
+  canal: Canal;
+  /** conversation : un contact, un groupe ou un expéditeur de mails */
+  fil: string;
+  /** nom affiché de la conversation (contact ou groupe) */
+  titreFil: string;
+  /** auteur du message (dans un groupe, celui qui écrit) */
+  de: string;
+  objet?: string;
+  texte: string;
+  lu?: boolean;
+  /** heure affichée, HH:MM */
+  heure: string;
+}
+
+/** personnages du club (fictifs) */
+export const PRESIDENT = "Le président du GAB";
+export const ENTRAINEUR = "Nicolas · entraîneur";
+export const GROUPE_CLUB = { fil: "groupe-club", titre: "GAB38 · Le club 🏸" };
+
+const choisirTexte = <T>(cle: string, variantes: readonly T[]): T => variantes[Math.floor(aleaDeCle(cle) * variantes.length)];
+const heureDe = (cle: string, de: number, a: number) => {
+  const minutes = de * 60 + Math.floor(aleaDeCle(`${cle}|heure`) * (a - de) * 60);
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+};
+export const prenomDe = (nom: string) => {
+  // « Simon COGNET » ou « COGNET Simon » : le prénom est le mot qui n'est pas en capitales
+  const mots = nom.split(" ");
+  return mots.find(m => m !== m.toUpperCase()) ?? mots[0];
+};
+const accord = (g: Genre, masculin: string, feminin: string) => (g === "femme" ? feminin : masculin);
+
+function message(m: Omit<Message, "id" | "heure"> & { heure?: string }, cle: string): Message {
+  return { ...m, id: `${m.date}|${cle}`, heure: m.heure ?? heureDe(cle, 8, 22) };
+}
+
+/** à l'arrivée au club : le mail du président et l'accueil sur le groupe WhatsApp */
+export function messagesBienvenue(nom: string, genre: Genre, date: string, classements: string, membres: readonly MembreClub[]): Message[] {
+  const prenom = prenomDe(nom);
+  const capitaine = membres.find(m => m.equipe === 1 && m.genre === "homme") ?? membres[0];
+  const animateur = membres.find(m => !m.jeune && m.equipe === null && m.genre === "femme") ?? membres[1];
+  return [
+    message({
+      date, canal: "mail", fil: "president", titreFil: PRESIDENT, de: PRESIDENT, heure: "09:12",
+      objet: `Bienvenue au GAB, ${prenom} !`,
+      texte: `Bonjour ${prenom},
+
+Toute l'équipe du Grenoble Alpes Badminton est ravie de t'accueillir parmi nous pour cette saison 2026-2027 !
+
+Quelques repères pour bien démarrer :
+• Le mardi soir, le créneau encadré est ouvert à tous : c'est le meilleur endroit pour rencontrer du monde.
+• Le midi, du lundi au vendredi, le jeu libre permet de taper quelques volants entre midi et deux.
+• Le mercredi (à partir de R5) et le jeudi (à partir de N3), des entraînements plus exigeants t'attendent quand tu monteras.
+• Nos six équipes d'interclubs, de la N2 à la Pré-Régionale, recrutent chaque saison : on suit les tournois de chacun.
+
+Tu arrives classé${accord(genre, "", "e")} ${classements} : il y a de quoi faire ! Les inscriptions aux tournois ouvrent trois mois avant, pense à regarder le calendrier.
+
+Je t'ajoute au groupe WhatsApp du club, c'est là que tout se passe.
+
+À très vite sur les terrains,
+Le président du GAB`,
+    }, "bienvenue-mail"),
+    message({
+      date, canal: "whatsapp", fil: GROUPE_CLUB.fil, titreFil: GROUPE_CLUB.titre, de: "", heure: "09:15",
+      texte: `${PRESIDENT} a ajouté ${nom}`,
+    }, "bienvenue-ajout"),
+    message({
+      date, canal: "whatsapp", fil: GROUPE_CLUB.fil, titreFil: GROUPE_CLUB.titre, de: animateur.nom, heure: "09:31",
+      texte: choisirTexte(`${date}|accueil`, [
+        `Bienvenue ${prenom} ! 👋 On se voit mardi ?`,
+        `Bienvenue au club ${prenom} 🏸 Tu verras, le mardi c'est l'ambiance !`,
+        `Hello ${prenom}, bienvenue ! N'hésite pas si tu cherches des partenaires 😉`,
+      ]),
+    }, "bienvenue-accueil"),
+    message({
+      date, canal: "whatsapp", fil: GROUPE_CLUB.fil, titreFil: GROUPE_CLUB.titre, de: capitaine.nom, heure: "10:02",
+      texte: `Bienvenue ! Et pour info, l'équipe 1 reçoit en N2 dans quelques semaines, venez nombreux pour encourager 📣`,
+    }, "bienvenue-capitaine"),
+  ];
+}
+
+/** un membre accepte de jouer en tournoi avec le joueur : il le lui propose sur WhatsApp */
+export function messagePartenaire(m: MembreClub, genreJoueur: Genre, nomJoueur: string, date: string): Message {
+  const prenom = prenomDe(nomJoueur);
+  const discipline = m.genre === genreJoueur ? "double" : "mixte";
+  const texte = choisirTexte(`${date}|${m.id}|partenaire`, [
+    `Salut ${prenom} ! Sympa la séance 🏸 Si tu cherches quelqu'un pour un tournoi en ${discipline}, je suis ${accord(m.genre, "partant", "partante")} !`,
+    `Hello ! On joue bien ensemble je trouve 😄 Ça te dit qu'on s'inscrive en ${discipline} sur un prochain tournoi ?`,
+    `Coucou ${prenom}, j'ai un créneau libre sur les prochains week-ends. Tournoi en ${discipline} ensemble ? 💪`,
+    `Yo ! Faudrait qu'on se fasse un tournoi en ${discipline} tous les deux, je suis ${accord(m.genre, "chaud", "chaude")} 🔥`,
+  ]);
+  return message({ date, canal: "whatsapp", fil: m.id, titreFil: m.nom, de: m.nom, texte }, `partenaire|${m.id}`);
+}
+
+/** la convocation de l'organisateur, quelques jours avant le tournoi */
+export function messageConvocation(
+  tournoi: { id: string; nom: string; ville: string }, tableau: string, jour: string, date: string, teteDeSerie: number, inscrits: number,
+): Message {
+  const cle = `${tournoi.id}|${tableau}|convocation`;
+  const convocation = choisirTexte(cle, ["7h45", "8h00", "8h15", "8h30", "9h00", "9h30", "10h00"]);
+  return message({
+    date, canal: "mail", fil: `orga-${tournoi.id}`, titreFil: `Organisation · ${tournoi.nom}`, de: `Organisation · ${tournoi.nom}`,
+    objet: `Convocation · ${tableau}`,
+    texte: `Bonjour,
+
+Le tirage au sort du ${tournoi.nom} a été effectué. Vous êtes convoqué·e le ${jour} à ${convocation} au gymnase de ${tournoi.ville} pour le tableau ${tableau} (tête de série n°${teteDeSerie} sur ${inscrits}).
+
+Merci de vous présenter à la table de marque dès votre arrivée. Les volants plumes sont à la charge des joueurs ; une buvette sera à votre disposition toute la journée.
+
+Bon tournoi !
+Le juge-arbitre et l'équipe d'organisation`,
+  }, cle);
+}
+
+export interface BilanTournoi {
+  tournoi: string;
+  tableau: string;
+  stade: string;
+  victoires: number;
+  defaites: number;
+  points: number;
+  teteDeSerie: number;
+  /** plus faible chance de victoire parmi les matchs gagnés, en % */
+  plusBelleVictoire?: { adversaires: string; chances: number };
+}
+
+/** l'entraîneur félicite le joueur après un tournoi où il a particulièrement performé ; null sinon */
+export function messageEntraineur(nomJoueur: string, b: BilanTournoi, date: string): Message | null {
+  const prenom = prenomDe(nomJoueur);
+  const cle = `${date}|${b.tableau}|coach`;
+  let texte: string | null = null;
+  if (b.stade === "vainqueur") texte = choisirTexte(cle, [
+    `Bravo ${prenom} pour la victoire en ${b.tableau} ! 🏆 Le travail du mardi paie. On en reparle à la prochaine séance.`,
+    `Énorme ${prenom}, vainqueur du ${b.tableau} ! Profite bien, et pense à récupérer cette semaine.`,
+  ]);
+  else if (b.stade === "finale") texte = choisirTexte(cle, [
+    `Finale en ${b.tableau}, belle perf ${prenom} 👏 On regardera ensemble ce qui a manqué pour aller au bout.`,
+    `Bravo pour la finale ${prenom} ! Tu progresses vite, continue comme ça.`,
+  ]);
+  else if (b.plusBelleVictoire && b.plusBelleVictoire.chances < 30) texte = choisirTexte(cle, [
+    `J'ai vu ta victoire contre ${b.plusBelleVictoire.adversaires} 😮 Personne ne t'attendait là. Bravo ${prenom} !`,
+    `Belle perf contre ${b.plusBelleVictoire.adversaires} ce week-end ! C'est ce genre de match qui fait progresser.`,
+  ]);
+  else if (b.points >= 30) texte = `Bon week-end ${prenom} : +${b.points} points en ${b.tableau}, c'est solide. Continue !`;
+  return texte ? message({ date, canal: "sms", fil: "entraineur", titreFil: ENTRAINEUR, de: ENTRAINEUR, texte, heure: heureDe(cle, 18, 22) }, cle) : null;
+}
+
+/** un titre en tournoi est salué sur le groupe du club */
+export function messageTitreGroupe(nomJoueur: string, b: BilanTournoi, date: string, membres: readonly MembreClub[]): Message | null {
+  if (b.stade !== "vainqueur") return null;
+  const cle = `${date}|${b.tableau}|titre`;
+  const auteur = membres.filter(m => !m.jeune)[Math.floor(aleaDeCle(cle) * Math.max(1, membres.filter(m => !m.jeune).length))] ?? membres[0];
+  return message({
+    date, canal: "whatsapp", fil: GROUPE_CLUB.fil, titreFil: GROUPE_CLUB.titre, de: auteur.nom, heure: heureDe(cle, 19, 23),
+    texte: choisirTexte(cle, [
+      `Bravo à ${nomJoueur} qui remporte le ${b.tableau} au ${b.tournoi} ! 🏆👏`,
+      `Victoire de ${prenomDe(nomJoueur)} en ${b.tableau} ce week-end 🔥 Bravo !`,
+    ]),
+  }, cle);
+}
+
+export const nonLus = (messages: readonly Message[] | undefined) => (messages ?? []).filter(m => !m.lu).length;
+
+/** marque comme lus les messages d'une conversation */
+export const marquerLus = (messages: readonly Message[], fil: string): Message[] =>
+  messages.map(m => (m.fil === fil && !m.lu ? { ...m, lu: true } : m));

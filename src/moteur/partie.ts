@@ -32,6 +32,7 @@ import { DISCIPLINES, classementDeCote, niveauJoueur, type Discipline } from "./
 import { avancerJourJoueur, nouveauJoueur, type EtatJoueur } from "./progression.ts";
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
 import { DONNEES_CLUB } from "./donnees.ts";
+import { marquerLus, messageConvocation, messageEntraineur, messagePartenaire, messagesBienvenue, messageTitreGroupe, type Message } from "./messages.ts";
 import { classementsMembre, effectifReel, valeurIC, type MembreClub } from "./effectif.ts";
 import {
   CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, affecterCreneaux, estomper, journeeEnPaire, renforcer, rencontresDeSeance, synergie,
@@ -194,6 +195,8 @@ export interface Partie {
   interclubs: Interclubs;
   /** affinité avec les membres du club */
   relations: Relations;
+  /** téléphone : mails, SMS et WhatsApp reçus */
+  messages?: Message[];
   terminee: boolean;
 }
 
@@ -259,9 +262,18 @@ export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
     hasard: h.etat(),
     journee: null,
     effectif, interclubs, relations: {},
+    messages: messagesBienvenue(options.nom, options.genre, DEBUT_SAISON, formatClassements(classements), effectif),
     terminee: false,
   };
 }
+
+const recevoir = (p: Partie, messages: (Message | null)[]): Partie => {
+  const nouveaux = messages.filter((m): m is Message => m !== null);
+  return nouveaux.length ? { ...p, messages: [...(p.messages ?? []), ...nouveaux] } : p;
+};
+
+const JOURS_TOURNOI = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const jourEnClair = (iso: string) => `${JOURS_TOURNOI[jourSemaine(iso)]} ${Number(iso.slice(8, 10))}/${iso.slice(5, 7)}`;
 
 // ---------------------------------------------------------------- programme
 
@@ -483,6 +495,7 @@ function effectuerTirages(p: Partie): Partie {
   if (!aTirer.length) return p;
   const h = creerHasard(p.hasard);
   const journal: Evenement[] = [];
+  const convocations: Message[] = [];
   const inscriptions = p.inscriptions.map(ins => {
     if (!aTirer.includes(ins)) return ins;
     const t = tournoiDe(p, ins.tournoiId)!;
@@ -495,10 +508,11 @@ function effectuerTirages(p: Partie): Partie {
         date: p.date, type: "tirage",
         texte: `Tirage, ${libelleTournoi(t)} (${dateDuTableau(t, d) === t.date ? "samedi" : "dimanche"}) : ${tirage.nom}, tête de série n°${tirage.teteDeSerie} sur ${tirage.inscrits}.`,
       });
+      convocations.push(messageConvocation(t, tirage.nom, jourEnClair(dateDuTableau(t, d)), p.date, tirage.teteDeSerie, tirage.inscrits));
     }
     return { ...ins, tirages };
   });
-  return { ...p, inscriptions, hasard: h.etat(), journal: [...p.journal, ...journal] };
+  return recevoir({ ...p, inscriptions, hasard: h.etat(), journal: [...p.journal, ...journal] }, convocations);
 }
 
 /** tableau du joueur ce jour-là, s'il en a un */
@@ -613,10 +627,19 @@ function appliquerJournee(p: Partie, j: JourneeTournoi): { partie: Partie; match
     evenementsRelation.push({ date: j.date, type: "relation", texte: `Affinité avec ${nom} : ${effet.gain >= 0 ? "+" : ""}${effet.gain} (${Math.round(relations[partenaireClub].affinite)}).` });
     if (maj.partenairesPerdus.length) evenementsRelation.push({ date: j.date, type: "relation", texte: `${nom} n'a plus envie de jouer en tournoi avec toi pour l'instant.` });
   }
+  // le téléphone : l'entraîneur salue une belle performance, le groupe du club un titre
+  const gagnes = resultat.matchs.filter(m => m.victoire && m.chances != null).sort((a, b) => a.chances! - b.chances!);
+  const bilanTournoi = {
+    tournoi: libelleTournoi(t), tableau: tirage.nom, stade: r.stade, victoires: r.victoires, defaites: r.defaites, points: r.pointsCote,
+    teteDeSerie: tirage.teteDeSerie, ...(gagnes[0] ? { plusBelleVictoire: { adversaires: gagnes[0].adversaires, chances: gagnes[0].chances! } } : {}),
+  };
+  const messages = [...(p.messages ?? []), ...[messageEntraineur(p.joueur.nom, bilanTournoi, j.date), messageTitreGroupe(p.joueur.nom, bilanTournoi, j.date, p.effectif ?? [])]
+    .filter((m): m is Message => m !== null)];
   return {
     partie: {
       ...p,
       relations,
+      messages,
       etat: { ...p.etat, attributs },
       historiqueMatchs,
       succes: [...(p.succes ?? []), ...nouveaux.map(x => ({ id: x.id, date: j.date }))],
@@ -723,7 +746,8 @@ function seancesEnClub(p: Partie, date: string): Partie {
     const m = p.effectif.find(x => x.id === id)!;
     return { date, type: "relation", texte: `${m.nom} accepte désormais de jouer en tournoi avec toi (affinité ${SEUIL_PARTENAIRE}).` };
   });
-  return { ...p, relations, journal: journal.length ? [...p.journal, ...journal] : p.journal };
+  const whatsapp = nouveaux.map(id => messagePartenaire(p.effectif.find(x => x.id === id)!, p.joueur.genre, p.joueur.nom, date));
+  return recevoir({ ...p, relations, journal: journal.length ? [...p.journal, ...journal] : p.journal }, whatsapp);
 }
 
 /** fin d'une journée : séances (ou matchs), interclubs, classement le mercredi soir, lendemain ; tirages le lundi */
@@ -859,3 +883,6 @@ export function projeterForme(p: Partie, jours = 56): PointForme[] {
   }
   return points;
 }
+
+/** le joueur ouvre une conversation de son téléphone : ses messages sont lus */
+export const lireFil = (p: Partie, fil: string): Partie => ({ ...p, messages: marquerLus(p.messages ?? [], fil) });
