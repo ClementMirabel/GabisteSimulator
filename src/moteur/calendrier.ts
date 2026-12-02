@@ -57,6 +57,13 @@ export function samedisDeLaSaison(): string[] {
   return res;
 }
 
+/** « Tournoi de Voiron », « Tournoi d’Annecy », « Tournoi du Pont-de-Claix » */
+export function nomTournoi(ville: string): string {
+  if (ville.startsWith("Le ")) return `Tournoi du ${ville.slice(3)}`;
+  if (ville.startsWith("Les ")) return `Tournoi des ${ville.slice(4)}`;
+  return `Tournoi ${/^[AEIOUYÉÈ]/i.test(ville) ? "d’" : "de "}${ville}`;
+}
+
 function genererTournoi(h: Hasard, date: string, n: number): Tournoi {
   const ville = choisir(h, VILLES);
   // un tournoi couvre 2 à 4 groupes de séries contigus
@@ -68,7 +75,7 @@ function genererTournoi(h: Hasard, date: string, n: number): Tournoi {
   const tableaux: TableauOffert[] = [];
   for (const discipline of disciplines)
     for (const series of groupes) tableaux.push({ discipline, series, inscrits: entier(h, 8, 16), format: "poules" });
-  return { id: `${date}-${n}`, nom: `Tournoi ${/^[AEIOUYÉÈ]/i.test(ville) ? "d’" : "de "}${ville}`, date, competition: "tournoi", tableaux };
+  return { id: `${date}-${n}`, nom: nomTournoi(ville), date, competition: "tournoi", tableaux };
 }
 
 /** 1 à 3 tournois par week-end hors trêve, aucun certains week-ends */

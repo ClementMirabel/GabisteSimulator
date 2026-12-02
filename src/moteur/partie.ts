@@ -71,6 +71,8 @@ export interface Partie {
   /** matchs joués dans la saison, par discipline (insuffisance de matchs) */
   matchsSaison: Record<Discipline, number>;
   equipe: number | null;
+  /** attributs au début de la saison, pour mesurer la progression */
+  attributsDebutSaison: Attributs;
   programme: Programme;
   calendrier: Tournoi[];
   inscriptions: Inscription[];
@@ -121,6 +123,7 @@ export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
     etat: nouveauJoueur(options.attributs, forme),
     cotes, classements, pointsEnAttente: zeros(), matchsSaison: zeros(),
     equipe: null,
+    attributsDebutSaison: { ...options.attributs },
     programme: { creneaux: ["mardi"], perso: {} },
     calendrier, inscriptions: [], resultats: [], objectifsAtteints: [],
     journal: [{ date: DEBUT_SAISON, type: "saison", texte: `${options.nom} rejoint le GAB, classé ${formatClassements(classements)}.` }],
@@ -184,7 +187,7 @@ export function inscriptionConseillee(p: Partie, disciplines: Discipline[] = ["s
 }
 
 /** séances d'entraînement d'un jour selon le programme et les créneaux accessibles : midi, perso, puis soir */
-function seancesDuJour(p: Partie, date: string): SeanceProgrammee[] {
+export function seancesDuJour(p: Partie, date: string): SeanceProgrammee[] {
   if (enTreve(date)) return [];
   const js = jourSemaine(date);
   const accessibles = creneauxAccessibles(profilAcces(p)).filter(c => c.jour === js && p.programme.creneaux.includes(c.id));
@@ -314,3 +317,21 @@ export function avancerSemaine(p: Partie): Partie {
   } while (jourSemaine(partie.date) !== 1);
   return partie;
 }
+
+/** les jours restants de la semaine (jusqu'au dimanche) et leurs séances prévues, hors matchs */
+export function semaineAVenir(p: Partie): { date: string; seances: SeanceProgrammee[] }[] {
+  const jours: { date: string; seances: SeanceProgrammee[] }[] = [];
+  let d = p.date;
+  do {
+    jours.push({ date: d, seances: seancesDuJour(p, d) });
+    d = plusJours(d, 1);
+  } while (jourSemaine(d) !== 1 && d <= FIN_SAISON);
+  return jours;
+}
+
+export function desinscrire(p: Partie, tournoiId: string): Partie {
+  return { ...p, inscriptions: p.inscriptions.filter(x => x.tournoiId !== tournoiId) };
+}
+
+export const inscriptionDuWeekEnd = (p: Partie): Inscription | undefined =>
+  p.inscriptions.find(x => calendrierDe(p, x.tournoiId)?.date === samediDeLaSemaine(p));

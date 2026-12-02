@@ -45,6 +45,8 @@ export interface Creneau {
   seance: "club-dirige" | "jeu-libre";
   entraineur: Entraineur | null;
   capacite?: number;
+  /** créneau réservé à un genre */
+  genre?: Genre;
   /** conditions d'accès lisibles, affichées au joueur */
   conditions: string;
   accessible: (p: ProfilAcces) => boolean;
@@ -65,12 +67,12 @@ export const CRENEAUX_GAB: readonly Creneau[] = [
   },
   {
     id: "mercredi-hommes", nom: "Entraînement du mercredi (hommes)", jour: 3, debut: "18:30", fin: "20:00", seance: "club-dirige",
-    entraineur: "diplome-etat", capacite: 24, conditions: "à partir de R5",
+    entraineur: "diplome-etat", genre: "homme", capacite: 24, conditions: "à partir de R5",
     accessible: p => p.genre === "homme" && auMoins(p.meilleurClassement, "R5"),
   },
   {
     id: "mercredi-femmes", nom: "Entraînement du mercredi (femmes)", jour: 3, debut: "20:00", fin: "21:30", seance: "club-dirige",
-    entraineur: "diplome-etat", capacite: 24, conditions: "à partir de R5",
+    entraineur: "diplome-etat", genre: "femme", capacite: 24, conditions: "à partir de R5",
     accessible: p => p.genre === "femme" && auMoins(p.meilleurClassement, "R5"),
   },
   {
