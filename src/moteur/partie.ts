@@ -529,7 +529,9 @@ function preparerJournee(p: Partie, date: string): Partie {
     nom: tirage.nom, discipline: d, genre: p.joueur.genre, series: t.series,
     inscrits: tirage.inscrits, format: "poules", competition: t.competition, jours: 1,
   }, joueur, tirage.adversaires);
-  return { ...p, hasard: h.etat(), journee: { date, tournoiId: t.id, discipline: d, tirage, resultat, revele: 0 } };
+  // les matchs qui précèdent le premier match du joueur sont déjà joués quand il entre sur le terrain
+  const premier = resultat.matchs.findIndex(estMatchDuJoueur);
+  return { ...p, hasard: h.etat(), journee: { date, tournoiId: t.id, discipline: d, tirage, resultat, revele: Math.max(0, premier) } };
 }
 
 const estMatchDuJoueur = (m: MatchJoue) => m.a.joueur || m.b.joueur;
@@ -544,12 +546,9 @@ export function jouerProchainMatch(p: Partie): Partie {
   revele = Math.min(matchs.length, revele + 1);
   // s'il ne reste plus de match du joueur, le reste du tableau se termine
   if (!matchs.slice(revele).some(estMatchDuJoueur)) revele = matchs.length;
-  // si son prochain match est en tableau final, les poules se terminent : le tableau final se remplit
-  const suivant = matchs.slice(revele).find(estMatchDuJoueur);
-  if (suivant && !suivant.tour.startsWith("poule")) {
-    const debutFinal = matchs.findIndex(m => !m.tour.startsWith("poule"));
-    if (debutFinal > revele) revele = debutFinal;
-  }
+  // tous les matchs qui précèdent son prochain match se jouent (autres poules, quarts de finale…) :
+  // son adversaire est alors connu, et le tableau final se remplit au fur et à mesure
+  while (revele < matchs.length && !estMatchDuJoueur(matchs[revele])) revele++;
   return { ...p, journee: { ...j, revele } };
 }
 

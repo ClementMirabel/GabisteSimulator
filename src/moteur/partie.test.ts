@@ -202,13 +202,17 @@ describe("jour par jour et journée de tournoi", () => {
     p = inscrire(p, t.id, ["simple"]);
     p = avancerJusquAuTournoi(p);
     expect(p.date).toBe(dateDuTableau(t, "simple"));
-    expect(p.journee!.revele).toBe(0);
+    // le prochain match à jouer est celui du joueur
+    expect(p.journee!.resultat.matchs[p.journee!.revele]).toEqual(prochainMatchDuJoueur(p));
     // la journée bloque l'avancée tant qu'elle n'est pas terminée
     expect(avancerJour(p)).toBe(p);
     const premier = prochainMatchDuJoueur(p)!;
     p = jouerProchainMatch(p);
     const joues = p.journee!.resultat.matchs.slice(0, p.journee!.revele);
-    expect(joues.at(-1)).toEqual(premier);
+    expect(joues).toContainEqual(premier);
+    // le tableau s'arrête juste avant le prochain match du joueur : son adversaire est connu
+    const suivant = prochainMatchDuJoueur(p);
+    if (suivant) expect(p.journee!.resultat.matchs[p.journee!.revele]).toEqual(suivant);
     while (prochainMatchDuJoueur(p)) p = jouerProchainMatch(p);
     expect(p.journee!.revele).toBe(p.journee!.resultat.matchs.length);
     const avant = p.resultats.length;
