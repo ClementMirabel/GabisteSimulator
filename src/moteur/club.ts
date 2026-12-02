@@ -11,6 +11,7 @@
  *  4. équipes 1 et 2 : + lundi 19h30-21h30.
  * Et pour tous : jeu libre le midi, 1h30 du lundi au vendredi.
  */
+import type { Attribut } from "./attributs.ts";
 import { auMoins, type Classement } from "./classements.ts";
 import type { SeanceProgrammee } from "./seances.ts";
 
@@ -109,3 +110,40 @@ export const OBJECTIFS_CLUB = [
   { id: "equipe-1", nom: "Être pris en équipe 1", debloque: "" },
   { id: "top-12", nom: "Faire monter l'équipe 1 en Top 12", debloque: "" },
 ] as const;
+
+/** thèmes des séances dirigées : l'entraîneur ne travaille pas la même chose chaque semaine */
+export const THEMES_SEANCE: readonly { nom: string; accent: Attribut[] }[] = [
+  { nom: "Jeu au filet", accent: ["filet", "finesse"] },
+  { nom: "Défense", accent: ["defense", "reflexes"] },
+  { nom: "Attaque", accent: ["attaque", "explosivite"] },
+  { nom: "Revers", accent: ["revers", "deplacement"] },
+  { nom: "Fond de court", accent: ["coupDroit", "endurance"] },
+  { nom: "Déplacements", accent: ["deplacement", "explosivite"] },
+  { nom: "Service et retour", accent: ["serviceRetour", "filet"] },
+  { nom: "Jeu à plat et tactique du double", accent: ["reflexes", "lectureJeu"] },
+  { nom: "Matchs à thème", accent: ["lectureJeu", "sangFroid"] },
+  { nom: "Amortis et feintes", accent: ["finesse", "coupDroit"] },
+];
+
+/** nombre pseudo-aléatoire dans [0, 1[ tiré d'une clé (même clé, même nombre) */
+export function aleaDeCle(cle: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < cle.length; i++) h = Math.imul(h ^ cle.charCodeAt(i), 16777619);
+  h = Math.imul(h ^ (h >>> 15), h | 1);
+  h ^= h + Math.imul(h ^ (h >>> 7), h | 61);
+  return ((h ^ (h >>> 14)) >>> 0) / 4294967296;
+}
+
+/**
+ * la séance d'un créneau à une date donnée : thème du jour pour une séance
+ * dirigée, et qualité variable d'une fois à l'autre (de 0,7 à 1,3). Tirés de
+ * la graine de la partie et de la date : connus à l'avance, identiques si on
+ * rejoue.
+ */
+export function seanceDuCreneauLe(c: Creneau, date: string, graine: number): SeanceProgrammee {
+  const base = seanceDuCreneau(c);
+  const variation = Math.round((0.7 + 0.6 * aleaDeCle(`${graine}|${date}|${c.id}|qualite`)) * 100) / 100;
+  if (c.seance !== "club-dirige") return { ...base, variation };
+  const theme = THEMES_SEANCE[Math.floor(aleaDeCle(`${graine}|${date}|${c.id}|theme`) * THEMES_SEANCE.length)];
+  return { ...base, variation, theme: { nom: theme.nom, accent: [...theme.accent] } };
+}

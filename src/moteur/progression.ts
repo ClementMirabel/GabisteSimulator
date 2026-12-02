@@ -98,19 +98,34 @@ export interface EtatJoueur {
 export const nouveauJoueur = (attributs: Attributs, forme: EtatForme = ETAT_FORME_REPOS): EtatJoueur =>
   ({ attributs: { ...attributs }, forme, semaine: [], dernierStimulus: {}, jour: 0 });
 
+/**
+ * effets d'une séance programmée : ceux du catalogue, avec l'attribut choisi
+ * pour une séance à cible libre, ou le thème du jour d'une séance de club
+ * (le reste du jeu est moins travaillé, le thème beaucoup plus)
+ */
+export function effetsDe(sp: SeanceProgrammee): Partial<Record<Attribut, number>> {
+  const t = typeSeance(sp.id);
+  if (t.cibleLibre && sp.cible) return { ...t.effets, [sp.cible]: 2 };
+  if (!sp.theme) return t.effets;
+  const effets: Partial<Record<Attribut, number>> = Object.fromEntries(
+    Object.entries(t.effets).map(([a, v]) => [a, v! * 0.6]));
+  sp.theme.accent.forEach((a, i) => { effets[a] = (effets[a] ?? 0) + (i === 0 ? 1.5 : 1); });
+  return effets;
+}
+
 /** gains (par attribut) d'une séance, selon la forme au moment de la séance */
 export function gainsSeance(
   e: EtatJoueur, sp: SeanceProgrammee, lecture: LectureForme, p: ParametresProgression = PARAMETRES_PROGRESSION,
 ): Partial<Attributs> {
   const t = typeSeance(sp.id);
-  const effets = t.cibleLibre && sp.cible ? { ...t.effets, [sp.cible]: 2 } : t.effets;
+  const effets = effetsDe(sp);
   const heures = (sp.duree ?? t.duree) / 60;
   // contenu varié (matchs, jeu libre…) : seule la répétition dans la même journée use
   const repetitions = e.semaine.filter(s => s.id === t.id && (!t.contenuVarie || s.jour === e.jour)).length;
   const max = t.filiere ? p.maxParFiliere[t.filiere] : undefined;
   const auQuota = max != null && e.semaine.filter(s => s.filiere === t.filiere).length >= max;
   const commun = p.taux * Math.pow(heures, p.exposantDuree) * qualiteDuJour(lecture.forme, t.filiere)
-    * Math.pow(p.monotonie, repetitions) * (auQuota ? p.horsQuota : 1) * (t.encadrement === "coach" ? p.bonusCoach : 1) * (sp.qualiteEncadrement ?? 1);
+    * Math.pow(p.monotonie, repetitions) * (auQuota ? p.horsQuota : 1) * (t.encadrement === "coach" ? p.bonusCoach : 1) * (sp.qualiteEncadrement ?? 1) * (sp.variation ?? 1);
   const gains: Partial<Attributs> = {};
   for (const [a, effet] of Object.entries(effets) as [Attribut, number][]) {
     const x = e.attributs[a];

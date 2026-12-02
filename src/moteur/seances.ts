@@ -170,6 +170,10 @@ export interface SeanceProgrammee {
    * joueurs) : multiplie la progression ; 1 par défaut
    */
   qualiteEncadrement?: number;
+  /** thème du jour d'une séance de club : nom et attributs travaillés en priorité */
+  theme?: { nom: string; accent: Attribut[] };
+  /** qualité du jour de la séance (contenu, partenaires, envie) : multiplie la progression ; 1 par défaut */
+  variation?: number;
 }
 
 /** la charge physique d'une séance programmée, pour le modèle de forme */
