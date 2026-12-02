@@ -5,6 +5,7 @@
  */
 import { rangClassement, type Classement } from "./classements.ts";
 import type { TypeCompetition } from "./cote.ts";
+import type { TournoiReel } from "./donnees.ts";
 import { choisir, entier, type Hasard } from "./hasard.ts";
 import type { Discipline } from "./niveau.ts";
 
@@ -165,17 +166,18 @@ export function remplissage(t: Tournoi, d: Discipline, date: string): number {
   return Math.round(final * Math.pow(avancement, 0.6));
 }
 
-function genererTournoi(h: Hasard, date: string, n: number): Tournoi {
+function genererTournoi(h: Hasard, date: string, n: number, reel?: TournoiReel): Tournoi {
   // les tournois proches de Grenoble sont plus nombreux
   const proches = VILLES.filter(v => distanceKm(GRENOBLE, v) < 40);
-  const lieu = h.suivant() < 0.45 ? choisir(h, proches) : choisir(h, VILLES);
+  const lieu = reel ? { nom: reel.ville, lat: reel.lat, lon: reel.lon } : h.suivant() < 0.45 ? choisir(h, proches) : choisir(h, VILLES);
   const ville = lieu.nom;
   // un tournoi couvre 2 à 4 groupes de séries contigus
   const nbGroupes = entier(h, 2, 4);
   const premier = entier(h, 0, GROUPES_SERIES.length - nbGroupes);
   const series = GROUPES_SERIES.slice(premier, premier + nbGroupes).flat().sort((a, b) => rangClassement(a) - rangClassement(b));
   // disciplines proposées : simple + double, double + mixte, ou les trois
-  const disciplines = choisir<Discipline[]>(h, [["simple", "double"], ["double", "mixte"], ["simple", "double", "mixte"]]);
+  const tirees = choisir<Discipline[]>(h, [["simple", "double"], ["double", "mixte"], ["simple", "double", "mixte"]]);
+  const disciplines = reel?.disciplines.length ? reel.disciplines : tirees;
   // un tournoi sur quatre est un gros tournoi, plus fourni, qui affiche complet avant la clôture
   const gros = h.suivant() < 0.25;
   const inscrits: Partial<Record<Discipline, number>> = {};
@@ -189,19 +191,24 @@ function genererTournoi(h: Hasard, date: string, n: number): Tournoi {
     if (gros) complet[d] = plusJours(date, -entier(h, 20, 75));
   }
   return {
-    id: `${date}-${n}`, nom: nomDuTournoi(h, ville, date), ville, distance: Math.round(distanceKm(GRENOBLE, lieu)),
+    id: `${date}-${n}`, nom: reel?.nom ?? nomDuTournoi(h, ville, date), ville, distance: Math.round(distanceKm(GRENOBLE, lieu)),
     date, competition: "tournoi", series, disciplines, inscrits, capacite, gros, complet,
     // les joueurs du club vont surtout aux tournois proches
-    joueursClub: distanceKm(GRENOBLE, lieu) < 25 ? entier(h, 3, 25) : distanceKm(GRENOBLE, lieu) < 70 ? entier(h, 0, 8) : entier(h, 0, 3),
+    joueursClub: reel?.joueursClub
+      ?? (distanceKm(GRENOBLE, lieu) < 25 ? entier(h, 3, 25) : distanceKm(GRENOBLE, lieu) < 70 ? entier(h, 0, 8) : entier(h, 0, 3)),
   };
 }
 
-/** 1 à 3 tournois par week-end hors trêve, aucun certains week-ends */
-export function genererCalendrier(h: Hasard): Tournoi[] {
+/**
+ * 1 à 3 tournois par week-end hors trêve, aucun certains week-ends ; les
+ * tournois réels connus (données du club) s'ajoutent à leur week-end
+ */
+export function genererCalendrier(h: Hasard, reels: readonly TournoiReel[] = []): Tournoi[] {
   const tournois: Tournoi[] = [];
   for (const samedi of samedisDeLaSaison()) {
     const nb = choisir(h, [0, 1, 1, 2, 2, 3]);
     for (let i = 0; i < nb; i++) tournois.push(genererTournoi(h, samedi, i));
+    reels.filter(r => r.date === samedi).forEach((r, i) => tournois.push(genererTournoi(h, samedi, nb + i, r)));
   }
   return tournois;
 }

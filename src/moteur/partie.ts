@@ -31,7 +31,8 @@ import { creerHasard, entier, gaussienne, type Hasard } from "./hasard.ts";
 import { DISCIPLINES, classementDeCote, niveauJoueur, type Discipline } from "./niveau.ts";
 import { avancerJourJoueur, nouveauJoueur, type EtatJoueur } from "./progression.ts";
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
-import { classementsMembre, composerEquipes, genererEffectif, valeurIC, type MembreClub } from "./effectif.ts";
+import { DONNEES_CLUB } from "./donnees.ts";
+import { classementsMembre, effectifReel, valeurIC, type MembreClub } from "./effectif.ts";
 import {
   CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, affecterCreneaux, estomper, journeeEnPaire, renforcer, rencontresDeSeance, synergie,
   type Relations,
@@ -232,8 +233,8 @@ const formatClassements = (c: Record<Discipline, Classement>) => `${c.simple}/${
 
 export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
   const h = creerHasard(graine);
-  const calendrier = genererCalendrier(h);
-  const effectif = affecterCreneaux(composerEquipes(genererEffectif(h)), graine);
+  const calendrier = genererCalendrier(h, DONNEES_CLUB.tournois);
+  const effectif = affecterCreneaux(effectifReel(h), graine);
   const interclubs = genererInterclubs(h);
   const niveau = niveauJoueur(options.attributs, options.genre);
   // à l'arrivée, la cote officielle reflète le niveau réel
@@ -431,7 +432,8 @@ function tirer(h: Hasard, p: Partie, t: Tournoi, d: Discipline, choix: ChoixPart
     const nom = genererInscrit(h, "simple", genre, ["D7"]).noms[0];
     return { nom, cote, niveau: Math.max(400, Math.round(cote + gaussienne(h, 0, 100))), synergie: SYNERGIE_AU_CHOIX };
   })();
-  const c = composerTableau(h, d, p.joueur.genre, t.series, t.inscrits[d] ?? 12, partenaire ? [p.cotes[d], partenaire.cote] : [p.cotes[d]]);
+  const c = composerTableau(h, d, p.joueur.genre, t.series, t.inscrits[d] ?? 12, partenaire ? [p.cotes[d], partenaire.cote] : [p.cotes[d]],
+    DONNEES_CLUB.adversaires, partenaire ? [partenaire.nom] : []);
   return {
     nom: `${capitale(NOMS_DISCIPLINES[d])} ${c.nom}`, teteDeSerie: c.teteDeSerie, inscrits: c.adversaires.length + 1,
     numero: c.numero, nombreTableaux: c.nombreTableaux, adversaires: c.adversaires, ...(partenaire ? { partenaire } : {}),

@@ -9,10 +9,11 @@
  * hebdomadaire, 03.06 § 3.1).
  */
 import { CLASSEMENTS, type Classement } from "./classements.ts";
-import type { Genre } from "./club.ts";
+import { aleaDeCle, type Genre } from "./club.ts";
+import type { AdversaireConnu } from "./donnees.ts";
 import { COEFFICIENTS_COMPETITION, COTE_MAX, COTE_MIN, pointsMatchDouble, pointsMatchSimple, type TypeCompetition } from "./cote.ts";
 import { ajouterCharge, avancerJour, lireForme, type EtatForme } from "./forme.ts";
-import { choisir, entier, gaussienne, type Hasard } from "./hasard.ts";
+import { choisir, creerHasard, entier, gaussienne, type Hasard } from "./hasard.ts";
 import type { Attributs } from "./attributs.ts";
 import { classementDeCote, niveauJoueur, probaVictoire, SEUILS_COTE, type Discipline } from "./niveau.ts";
 
@@ -207,6 +208,36 @@ export function genererInscrit(h: Hasard, discipline: Discipline, genre: Genre, 
   return { noms, cotes, niveau: niveaux.reduce((a, b) => a + b, 0) / nb, clubs };
 }
 
+/** adversaires déjà rencontrés par les joueurs du club, par discipline */
+export type Reservoir = Partial<Record<Discipline, readonly AdversaireConnu[]>>;
+/** part des inscrits d'un tableau tirés parmi les adversaires connus, quand il y en a dans la série */
+export const PART_ADVERSAIRES_CONNUS = 0.5;
+
+/** club d'un adversaire connu : toujours le même pour un même nom (le vrai club n'est pas encore importé) */
+const clubDe = (nom: string) => sigleClub(creerHasard(Math.floor(aleaDeCle(`club|${nom}`) * 4294967296)));
+
+/**
+ * un adversaire connu d'une série tirée parmi `series`, de préférence parmi
+ * ceux que le club rencontre souvent ; null si aucun ne convient
+ */
+function tirerConnu(
+  h: Hasard, connus: readonly AdversaireConnu[], discipline: Discipline, genre: Genre, series: readonly Classement[], pris: Set<string>,
+): Inscrit | null {
+  const serie = tirerSerie(h, series);
+  const genreSerie = discipline === "mixte" ? "homme" : genre;
+  const candidats = connus.filter(a =>
+    (discipline === "mixte" || a.genres.every(g => g === genre))
+    && !a.noms.some(n => pris.has(n))
+    && classementDeCote(moyenneCotes(a.cotes), genreSerie, discipline) === serie);
+  if (!candidats.length) return null;
+  const poids = candidats.map(a => Math.sqrt(a.rencontres));
+  let x = h.suivant() * poids.reduce((a, b) => a + b, 0);
+  const a = candidats.find((_, i) => (x -= poids[i]) < 0) ?? candidats[candidats.length - 1];
+  for (const n of a.noms) pris.add(n);
+  const niveaux = a.cotes.map(c => Math.max(COTE_MIN, c + gaussienne(h, 0, ECART_NIVEAU)));
+  return { noms: [...a.noms], cotes: [...a.cotes], niveau: moyenneCotes(niveaux), clubs: a.noms.map(clubDe) };
+}
+
 const enParticipant = (h: Hasard, x: Inscrit, id: number): Participant =>
   ({ id, ...x, formeDuJour: gaussienne(h, 0, ECART_FORME_DU_JOUR), joueur: false });
 
@@ -252,8 +283,14 @@ export function nombreDeTableaux(cotesTriees: readonly number[]): number {
  */
 export function composerTableau(
   h: Hasard, discipline: Discipline, genre: Genre, series: readonly Classement[], inscrits: number, cotesJoueur: readonly number[],
+  reservoir?: Reservoir, exclus: readonly string[] = [],
 ): TableauCompose & { nombreTableaux: number; numero: number; teteDeSerie: number } {
-  const autres = Array.from({ length: inscrits - 1 }, () => genererInscrit(h, discipline, genre, series));
+  // une partie des inscrits sont des adversaires que le club croise vraiment en tournoi
+  const connus = reservoir?.[discipline] ?? [];
+  const pris = new Set<string>(exclus);
+  const autres = Array.from({ length: inscrits - 1 }, () =>
+    (connus.length && h.suivant() < PART_ADVERSAIRES_CONNUS ? tirerConnu(h, connus, discipline, genre, series, pris) : null)
+    ?? genererInscrit(h, discipline, genre, series));
   const tous: (Inscrit | null)[] = [...autres, null];  // null = le joueur
   const cote = (x: Inscrit | null) => moyenneCotes(x ? x.cotes : cotesJoueur);
   tous.sort((a, b) => cote(b) - cote(a));

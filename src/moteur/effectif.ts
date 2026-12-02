@@ -1,12 +1,13 @@
 /**
- * L'effectif du club (GAB38), généré à partir de la répartition réelle des
- * niveaux (nombre de joueurs par sexe, catégorie et meilleur classement,
- * saison 2026-2027) mais avec des noms fictifs.
+ * L'effectif du club (GAB38) : les vrais membres et leurs classements
+ * (données publiques myffbad, voir donnees.ts), ou à défaut un effectif
+ * généré à partir de la répartition réelle des niveaux, avec des noms fictifs.
  */
 import { CLASSEMENTS, rangClassement, type Classement } from "./classements.ts";
 import type { Genre } from "./club.ts";
 import type { Cotes } from "./cote.ts";
 import { choisir, entier, gaussienne, type Hasard } from "./hasard.ts";
+import { DONNEES_CLUB, type MembreReel } from "./donnees.ts";
 import { DISCIPLINES, classementDeCote, type Discipline } from "./niveau.ts";
 import { coteDansSerie, nomAleatoire } from "./tournoi.ts";
 
@@ -68,6 +69,32 @@ export function genererEffectif(h: Hasard): MembreClub[] {
     }
   }
   return membres;
+}
+
+/**
+ * l'effectif réel : noms, classements, cotes et équipes d'interclubs ; un
+ * membre non classé reçoit une cote tirée dans sa série ; un profil privé
+ * garde un nom fictif. Le niveau réel s'écarte un peu de la cote.
+ */
+export function effectifReel(h: Hasard, membres: readonly MembreReel[] = DONNEES_CLUB.membres): MembreClub[] {
+  return membres.map((m, i) => {
+    const cotes = {} as Cotes, niveau = {} as Cotes;
+    DISCIPLINES.forEach((d, j) => {
+      const serie = CLASSEMENTS.includes(m.classements[j]) ? m.classements[j] : "P12";
+      const connue = m.anonyme ? 0 : m.cotes[j];
+      cotes[d] = connue > 0 ? connue : coteDansSerie(h, serie, m.genre, d);
+      niveau[d] = Math.max(400, Math.round(cotes[d] + gaussienne(h, 0, 100)));
+    });
+    return {
+      id: `m${i + 1}`,
+      nom: m.anonyme ? nomAleatoire(h, m.genre) : m.nom,
+      genre: m.genre,
+      categorie: m.anonyme ? "Senior" : m.categorie,
+      jeune: m.anonyme ? false : m.jeune,
+      cotes, niveau,
+      equipe: m.anonyme ? null : m.equipe,
+    };
+  });
 }
 
 export const classementsMembre = (m: { cotes: Cotes; genre: Genre }): Record<Discipline, Classement> =>
