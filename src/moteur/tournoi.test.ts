@@ -190,3 +190,15 @@ describe("équilibre", () => {
     expect(r.matchs.filter(m => m.pointsJoueur != null).length).toBe(r.victoires + r.defaites);
   });
 });
+
+describe("circuit jeunes : des clubs du territoire", () => {
+  it("un TDJ ne réunit que des clubs du département, un TRJ ceux de la ligue", async () => {
+    const { composerTableau, DEPARTEMENTS_AURA } = await import("./tournoi");
+    for (let g = 1; g <= 20; g++) {
+      const tdj = composerTableau(creerHasard(g), "double", "homme", ["P12", "D9", "D7", "R5"], 12, [1200, 1200], undefined, [], undefined, 20, ["38"]);
+      expect(tdj.adversaires.flatMap(a => a.clubs ?? []).every(c => c.endsWith("38"))).toBe(true);
+      const trj = composerTableau(creerHasard(g), "simple", "homme", ["D7", "R5"], 8, [1400], undefined, [], undefined, 80, DEPARTEMENTS_AURA);
+      expect(trj.adversaires.flatMap(a => a.clubs ?? []).every(c => DEPARTEMENTS_AURA.some(d => c.endsWith(d)))).toBe(true);
+    }
+  });
+});

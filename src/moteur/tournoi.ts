@@ -145,6 +145,9 @@ export const NOMS = ["Martin", "Bernard", "Dubois", "Durand", "Lefèvre", "Morea
   "Bertrand", "Roux", "Vincent", "Fournier", "Morel", "Girard", "André", "Mercier", "Blanc", "Guérin", "Boyer", "Garnier",
   "Chevalier", "Faure", "Robin", "Clément", "Gauthier", "Perrin", "Morin", "Masson", "Henry", "Rousseau", "Mathieu"];
 
+/** départements de la ligue Auvergne-Rhône-Alpes */
+export const DEPARTEMENTS_AURA = ["01", "03", "07", "15", "26", "38", "42", "43", "63", "69", "73", "74"] as const;
+
 /** sigle de club fictif : quelques lettres et le numéro du département (38, 73, 74, 69, 26, 42, 05) */
 export function sigleClub(h: Hasard, departement?: string): string {
   const lettres = "ABCDEFGHJLMNOPRSTUV";
@@ -199,14 +202,16 @@ export interface Inscrit {
 }
 
 /** un inscrit (joueur ou paire) d'une série tirée parmi `series`, selon leur poids dans la population */
-export function genererInscrit(h: Hasard, discipline: Discipline, genre: Genre, series: readonly Classement[]): Inscrit {
+export function genererInscrit(h: Hasard, discipline: Discipline, genre: Genre, series: readonly Classement[], departements?: readonly string[]): Inscrit {
   const nb = discipline === "simple" ? 1 : 2;
   const genres: Genre[] = discipline === "mixte" ? ["homme", "femme"] : [genre, genre];
   const serie = tirerSerie(h, series);
   const noms: string[] = [], cotes: number[] = [], niveaux: number[] = [];
   // une paire vient le plus souvent du même club
-  const club = sigleClub(h);
-  const clubs = Array.from({ length: nb }, (_, i) => (i > 0 && h.suivant() < 0.3 ? sigleClub(h) : club));
+  // un circuit jeunes départemental ou régional ne réunit que les clubs de son territoire
+  const tirerClub = () => sigleClub(h, departements?.length ? choisir(h, departements) : undefined);
+  const club = tirerClub();
+  const clubs = Array.from({ length: nb }, (_, i) => (i > 0 && h.suivant() < 0.3 ? tirerClub() : club));
   for (let i = 0; i < nb; i++) {
     const g = genres[i];
     noms.push(`${choisir(h, g === "homme" ? PRENOMS_H : PRENOMS_F)} ${choisir(h, NOMS)}`);
@@ -303,7 +308,7 @@ export function nombreDeTableaux(cotesTriees: readonly number[], tailles: Taille
  */
 export function composerTableau(
   h: Hasard, discipline: Discipline, genre: Genre, series: readonly Classement[], inscrits: number, cotesJoueur: readonly number[],
-  reservoir?: Reservoir, exclus: readonly string[] = [], tailles?: TaillesTableau, distance = 0,
+  reservoir?: Reservoir, exclus: readonly string[] = [], tailles?: TaillesTableau, distance = 0, departements?: readonly string[],
 ): TableauCompose & { nombreTableaux: number; numero: number; teteDeSerie: number } {
   // une partie des inscrits sont des adversaires que le club croise vraiment en tournoi
   const connus = reservoir?.[discipline] ?? [];
@@ -311,7 +316,7 @@ export function composerTableau(
   const autres = Array.from({ length: inscrits - 1 }, () =>
     // loin de Grenoble, on croise moins de têtes connues
     (connus.length && h.suivant() < PART_ADVERSAIRES_CONNUS * (distance > 200 ? 0.3 : 1) ? tirerConnu(h, connus, discipline, genre, series, pris, distance) : null)
-    ?? genererInscrit(h, discipline, genre, series));
+    ?? genererInscrit(h, discipline, genre, series, departements));
   const tous: (Inscrit | null)[] = [...autres, null];  // null = le joueur
   const cote = (x: Inscrit | null) => moyenneCotes(x ? x.cotes : cotesJoueur);
   tous.sort((a, b) => cote(b) - cote(a));
