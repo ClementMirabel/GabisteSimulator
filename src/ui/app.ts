@@ -1169,7 +1169,7 @@ function detailRencontre(poule: PouleIC, r: PouleIC["rencontres"][number]): stri
 
 function ongletClub(p: Partie): string {
   const noms = { joueurs: "Joueurs du club", relations: "Relations", interclubs: "Interclubs" };
-  return `<div class="sous-onglets">${(["joueurs", "relations", "interclubs"] as const).map(o => `<button class="${o === sousOngletClub ? "actif" : ""}" data-action="sous-onglet-club" data-valeur="${o}">${noms[o]}</button>`).join("")}</div>
+  return `<h1 class="titre-page">${noms[sousOngletClub]}</h1>
   ${sousOngletClub === "joueurs" ? ongletJoueursClub(p) : sousOngletClub === "relations" ? ongletRelationsClub(p) : ongletInterclubsClub(p) + blocReglement(p) + blocPalmares(p)}`;
 }
 
@@ -1548,39 +1548,76 @@ function ecranJourneeIC(p: Partie, j: JourneeIC): string {
 
 // ---------------------------------------------------------------- écran principal
 
+/** le prochain rendez-vous du joueur, pour la barre du haut : tournoi inscrit ou rencontre d'interclubs */
+function prochainRendezVous(p: Partie): string {
+  const tournois = p.inscriptions.flatMap(i => { const t = tournoiDe(p, i.tournoiId); return t && t.date >= p.date && i.disciplines.some(d => i.statuts?.[d] !== "refusee") ? [{ date: t.date, nom: libelleTournoi(t) }] : []; });
+  const poule = p.equipe != null ? p.interclubs.poules.find(x => x.equipeGab === p.equipe) : undefined;
+  const gab = poule?.equipes.find(e => e.gab === p.equipe);
+  const rencontre = gab && poule!.rencontres.filter(r => !r.jouee && r.date >= p.date && (r.domicile === gab.id || r.exterieur === gab.id)).sort((a, b) => a.date.localeCompare(b.date))[0];
+  const tous = [...tournois, ...(rencontre ? [{ date: rencontre.date, nom: `Interclubs, équipe ${p.equipe}` }] : [])].sort((a, b) => a.date.localeCompare(b.date));
+  if (!tous.length) return "Aucune compétition prévue";
+  const j = Math.round((Date.parse(tous[0].date) - Date.parse(p.date)) / 86400000);
+  return `${tous[0].nom} · ${j === 0 ? "aujourd'hui" : j === 1 ? "demain" : `dans ${j} jours`}`;
+}
+
 function ecranPartie(p: Partie): string {
   const fin = p.terminee;
   const l = lectureForme(p);
-  const onglets: [Onglet, string][] = [["accueil", "Accueil"], ["entrainement", "Entraînement"], ["tournois", "Tournois"], ["club", "Club"]];
   const contenu = p.journee ? ecranJournee(p, p.journee) : p.journeeIC ? ecranJourneeIC(p, p.journeeIC)
     : onglet === "entrainement" && !fin ? ongletEntrainement(p) : onglet === "tournois" && !fin ? ongletTournois(p)
     : onglet === "club" ? ongletClub(p) : ongletAccueil(p);
   // repère rapide (calculé à chaque affichage) : un tournoi inscrit ou une rencontre de son équipe à venir
   const aVenir = p.inscriptions.some(i => (tournoiDe(p, i.tournoiId)?.date ?? "") >= plusJours(p.date, -1)) || rencontreAVenir(p);
   const invitation = invitationEnAttente(p);
-  const boutons = fin ? "" : p.journee ? `<span class="pastille gros">Jour de tournoi</span>` : p.journeeIC ? `<span class="pastille gros">Jour d'interclubs</span>`
-    : invitation ? `<div class="avancer"><button class="principal" data-action="tel-ouvrir" data-canal="${invitation.canal}" data-fil="${esc(invitation.fil)}"
-        title="Une réponse est attendue avant de continuer">📩 Répondre à ${esc(invitation.titreFil.split(" · ")[0])}</button></div>` : `<div class="avancer">
-      <button data-action="jour" title="Passer au lendemain">Jour suivant</button>
-      <button data-action="jusquau" ${aVenir ? "" : "disabled"} title="${aVenir ? "Avancer jusqu'au matin de ton prochain tournoi ou de ta prochaine rencontre d'interclubs" : "Aucun tournoi ni rencontre à venir"}">Jusqu'au prochain match</button>
-      <button class="principal" data-action="suivante" title="Avancer jusqu'à lundi prochain (arrêt le matin d'un jour de match)">Semaine suivante →</button>
+  // le bouton Continuer, façon jeu de gestion : il avance jusqu'au prochain événement ; les autres pas dans son menu
+  const continuer = fin ? "" : p.journee ? `<span class="etat-jour">Jour de tournoi</span>` : p.journeeIC ? `<span class="etat-jour">Jour d'interclubs</span>`
+    : invitation ? `<button class="continuer" data-action="tel-ouvrir" data-canal="${invitation.canal}" data-fil="${esc(invitation.fil)}"
+        title="Une réponse est attendue avant de continuer">Répondre à ${esc(invitation.titreFil.split(" · ")[0])}</button>` : `<div class="groupe-continuer">
+      <button class="continuer" data-action="suivante" title="Avancer jusqu'à lundi prochain (arrêt le matin d'un jour de match ou sur un événement important)">Continuer</button>
+      <details class="menu-continuer"><summary aria-label="Autres façons d'avancer">▾</summary><div>
+        <button data-action="jour">Jour suivant</button>
+        <button data-action="jusquau" ${aVenir ? "" : "disabled"}>Jusqu'au prochain match</button>
+        <button data-action="suivante">Jusqu'à lundi</button>
+      </div></details>
     </div>`;
+  const nav = (actif: boolean, action: string, attrs: string, libelle: string, icone: string) =>
+    `<button class="${actif ? "actif" : ""}" data-action="${action}" ${attrs} ${p.journee || p.journeeIC ? "disabled" : ""}><span class="icone" aria-hidden="true">${icone}</span>${libelle}</button>`;
   return `
-  <header class="entete">
-    <div class="identite"><h1>Gabiste Simulateur</h1><div class="discret">${esc(p.joueur.nom)} · ${p.classements.simple}/${p.classements.double}/${p.classements.mixte} · forme ${Math.round(l.forme)}</div></div>
-    <nav class="onglets">${p.journee || p.journeeIC ? "" : onglets.map(([id, nom]) => `<button class="${onglet === id ? "actif" : ""}" data-action="onglet" data-onglet="${id}">${nom}</button>`).join("")}</nav>
-    <div class="date">${fin ? "Saison terminée" : dateLongue(p.date)}</div>
-    ${!fin && joueurBlesseLe(p, p.date) ? `<span class="pastille blesse" title="${esc(p.blessure!.nom)}">🩹 Blessé</span>` : ""}
-    ${boutons}
-    ${boutonTelephone(p.messages ?? [], telephone.ouvert)}
-    <details class="menu"><summary aria-label="Menu">⋯</summary><div>
+  <div class="cadre">
+  <aside class="barre-laterale">
+    <div class="marque"><span class="blason" aria-hidden="true">GAB</span><div><b>Gabiste</b><span>Simulateur</span></div></div>
+    <div class="carte-identite">
+      <div class="nom">${esc(p.joueur.nom)}</div>
+      <div class="classements">${(["simple", "double", "mixte"] as const).map(d => `<span class="badge-classement niveau-${niveauClassement(p.classements[d])}" title="${NOMS_DISCIPLINES[d]}">${p.classements[d]}</span>`).join("")}</div>
+      <div class="forme-laterale" title="Forme du jour"><span>Forme</span>${barre(l.forme, 100)}<b>${Math.round(l.forme)}</b></div>
+    </div>
+    <nav class="navigation">
+      ${nav(onglet === "accueil", "onglet", 'data-onglet="accueil"', "Accueil", "⌂")}
+      ${nav(onglet === "entrainement", "onglet", 'data-onglet="entrainement"', "Entraînement", "◷")}
+      ${nav(onglet === "tournois", "onglet", 'data-onglet="tournois"', "Tournois", "◎")}
+      <div class="titre-nav">Club</div>
+      ${nav(onglet === "club" && sousOngletClub === "joueurs", "nav-club", 'data-valeur="joueurs"', "Effectif", "☰")}
+      ${nav(onglet === "club" && sousOngletClub === "relations", "nav-club", 'data-valeur="relations"', "Relations", "♥")}
+      ${nav(onglet === "club" && sousOngletClub === "interclubs", "nav-club", 'data-valeur="interclubs"', "Interclubs", "⚑")}
+    </nav>
+    <div class="pied-lateral">
+      <button data-action="theme">${document.documentElement.dataset.theme === "clair" ? "Thème sombre" : "Thème clair"}</button>
       <button data-action="exporter">Exporter la partie</button>
       <button data-action="nouvelle">Nouvelle partie</button>
-    </div></details>
-  </header>
-  ${message ? `<div class="message">${esc(message)}</div>` : ""}
-  ${fin ? bandeauFinDeSaison(p) : ""}
-  <main class="contenu">${contenu}</main>
+    </div>
+  </aside>
+  <div class="colonne">
+    <header class="barre-haut">
+      <div class="date-jeu"><b>${fin ? "Saison terminée" : dateLongue(p.date)}</b><span>${esc(prochainRendezVous(p))}</span></div>
+      ${!fin && joueurBlesseLe(p, p.date) ? `<span class="pastille blesse" title="${esc(p.blessure!.nom)}">Blessé</span>` : ""}
+      ${boutonTelephone(p.messages ?? [], telephone.ouvert)}
+      ${continuer}
+    </header>
+    ${message ? `<div class="message">${esc(message)}</div>` : ""}
+    ${fin ? bandeauFinDeSaison(p) : ""}
+    <main class="contenu">${contenu}</main>
+  </div>
+  </div>
   ${panneauTelephone(telephone, p.messages ?? [], p.date, actionsTelephone(p))}
   ${telephone.ouvert ? "" : notifications(nouveauxMessages)}
   ${fenetreBilan()}`;
@@ -1749,6 +1786,17 @@ function surClic(ev: Event) {
     case "onglet": onglet = el.dataset.onglet as Onglet; message = null; return rendre();
     case "mois": mois = el.dataset.mois!; return rendre();
     case "phase": phaseJournee = el.dataset.phase!; return rendre();
+    case "nav-club":
+      onglet = "club";
+      sousOngletClub = el.dataset.valeur as "joueurs" | "relations" | "interclubs";
+      if (sousOngletClub === "interclubs" && p.equipe != null) equipeIC = p.equipe;
+      return rendre();
+    case "theme": {
+      const clair = document.documentElement.dataset.theme !== "clair";
+      if (clair) document.documentElement.dataset.theme = "clair"; else delete document.documentElement.dataset.theme;
+      localStorage.setItem("gabiste-simulateur:theme", clair ? "clair" : "sombre");
+      return rendre();
+    }
     case "sous-onglet-club":
       sousOngletClub = el.dataset.valeur as "joueurs" | "relations" | "interclubs";
       if (sousOngletClub === "interclubs" && p.equipe != null) equipeIC = p.equipe;
@@ -1935,6 +1983,8 @@ function surTouche(ev: KeyboardEvent) {
 
 export function demarrer(el: HTMLElement) {
   racine = el;
+  // thème sombre par défaut ; le clair si le joueur l'a choisi
+  if (localStorage.getItem("gabiste-simulateur:theme") === "clair") document.documentElement.dataset.theme = "clair";
   racine.addEventListener("click", surClic);
   racine.addEventListener("change", surChangement);
   racine.addEventListener("input", ev => {

@@ -1,11 +1,44 @@
 :root {
-  --fond: #f4f5f7;
+  /* thème sombre par défaut, aux couleurs du GAB : bleu marine #163156 et rouge #c2282e */
+  --fond: #0e1522;
+  --surface: #162133;
+  --surface-2: #1c2a41;
+  --texte: #e3e8f1;
+  --discret: #8d9ab2;
+  --bordure: #24324a;
+  --accent: #e0474d;
+  --accent-doux: #3a1d26;
+  --marine: #163156;
+  --rouge: #c2282e;
+  --lateral: #0a101b;
+  --ok: #4fc283;
+  --ok-doux: #15301f;
+  --ko: #ef6b6b;
+  --ko-doux: #3a1c1f;
+  --neutre-doux: #1f2b40;
+  --condition: #4fc283;
+  --fatigue: #ef8a6a;
+  --rayon: 4px;
+  /* séries des graphiques (palette validée, lisible par les daltoniens) */
+  --serie-1: #338ced;
+  --serie-2: #e76624;
+  --serie-3: #00a888;
+  color-scheme: dark;
+  font: 14px/1.4 "Segoe UI", system-ui, Roboto, sans-serif;
+  color: var(--texte);
+  background: var(--fond);
+}
+
+:root[data-theme="clair"] {
+  --fond: #e9edf3;
   --surface: #ffffff;
-  --texte: #1d2330;
-  --discret: #687083;
-  --bordure: #e2e5ea;
-  --accent: #2f6fd6;
-  --accent-doux: #e7effc;
+  --surface-2: #f2f4f8;
+  --texte: #18202e;
+  --discret: #5f6b80;
+  --bordure: #d6dce6;
+  --accent: #c2282e;
+  --accent-doux: #fbe9ea;
+  --lateral: #101a2b;
   --ok: #1f8a4c;
   --ok-doux: #e3f4ea;
   --ko: #c43d3d;
@@ -13,37 +46,10 @@
   --neutre-doux: #eef0f3;
   --condition: #3a9d63;
   --fatigue: #d26a4a;
-  --rayon: 10px;
-  /* séries des graphiques (palette validée, lisible par les daltoniens) */
   --serie-1: #257de0;
   --serie-2: #f47230;
   --serie-3: #00b894;
-  color-scheme: light dark;
-  font: 15px/1.45 system-ui, "Segoe UI", Roboto, sans-serif;
-  color: var(--texte);
-  background: var(--fond);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --fond: #14171d;
-    --surface: #1c2028;
-    --texte: #e6e9ef;
-    --discret: #98a0b0;
-    --bordure: #2c323d;
-    --accent: #6c9cf0;
-    --accent-doux: #1f2c44;
-    --ok: #4fc283;
-    --ok-doux: #17301f;
-    --ko: #ef7373;
-    --ko-doux: #3a1d1d;
-    --neutre-doux: #262b35;
-    --condition: #4fc283;
-    --fatigue: #ef8a6a;
-    --serie-1: #338ced;
-    --serie-2: #e76624;
-    --serie-3: #00a888;
-  }
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; }
@@ -642,3 +648,68 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .attributs .ligne.axe > span:first-child { font-weight: 600; }
 .tableaux-prioritaires, .axes-choisis { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0; align-items: center; }
 .tableaux-prioritaires button.actif { background: var(--accent); color: #fff; }
+
+/* ==================================================================== cadre façon jeu de gestion */
+.cadre { display: grid; grid-template-columns: 210px 1fr; min-height: 100vh; }
+.barre-laterale { background: var(--lateral); color: #cfd8e8; display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid #000; }
+.marque { display: flex; gap: 0.6rem; align-items: center; padding: 0.9rem 0.9rem 0.7rem; border-bottom: 3px solid var(--rouge); background: var(--marine); }
+.marque .blason { display: grid; place-items: center; width: 34px; height: 38px; background: var(--rouge); color: #fff; font-weight: 800; font-size: 0.72rem; letter-spacing: 0.02em;
+  clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); }
+.marque b { display: block; color: #fff; font-size: 1rem; letter-spacing: 0.02em; }
+.marque span { font-size: 0.72rem; color: #9fb3d4; text-transform: uppercase; letter-spacing: 0.12em; }
+.carte-identite { padding: 0.8rem 0.9rem; border-bottom: 1px solid #1a2436; }
+.carte-identite .nom { color: #fff; font-weight: 700; margin-bottom: 0.35rem; }
+.carte-identite .classements { display: flex; gap: 0.25rem; margin-bottom: 0.45rem; }
+.forme-laterale { display: grid; grid-template-columns: auto 1fr auto; gap: 0.4rem; align-items: center; font-size: 0.78rem; color: #9fb3d4; }
+.forme-laterale b { color: #fff; }
+.navigation { display: flex; flex-direction: column; padding: 0.5rem 0; flex: 1; }
+.navigation button { display: flex; align-items: center; gap: 0.6rem; text-align: left; border: none; border-left: 3px solid transparent; border-radius: 0;
+  background: none; color: #c3cee0; padding: 0.55rem 0.9rem; font-weight: 600; }
+.navigation button:hover:not(:disabled) { background: #131d2e; color: #fff; border-color: transparent; }
+.navigation button.actif { background: #16233a; color: #fff; border-left-color: var(--rouge); }
+.navigation .icone { width: 1.1rem; text-align: center; opacity: 0.8; }
+.titre-nav { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.12em; color: #6c7d9a; padding: 0.9rem 0.9rem 0.3rem; }
+.pied-lateral { display: grid; gap: 0.3rem; padding: 0.7rem 0.9rem 1rem; border-top: 1px solid #1a2436; }
+.pied-lateral button { background: none; border: 1px solid #22314a; color: #9fb3d4; font-size: 0.8rem; padding: 0.3rem 0.5rem; text-align: left; }
+.colonne { min-width: 0; display: flex; flex-direction: column; }
+.barre-haut { display: flex; align-items: center; gap: 0.8rem; padding: 0.55rem 1.2rem; background: var(--marine); color: #fff; position: sticky; top: 0; z-index: 5;
+  border-bottom: 1px solid #0b1830; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); }
+.date-jeu { flex: 1; display: flex; flex-direction: column; line-height: 1.2; }
+.date-jeu b { font-size: 1rem; }
+.date-jeu span { font-size: 0.8rem; color: #a9bddd; }
+.barre-haut .bouton-telephone { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.15); color: #fff; }
+.groupe-continuer { display: flex; align-items: stretch; position: relative; }
+button.continuer { background: var(--rouge); border: none; color: #fff; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; padding: 0.55rem 1.4rem; border-radius: 3px 0 0 3px; }
+button.continuer:hover:not(:disabled) { background: #d6343a; }
+.barre-haut > button.continuer { border-radius: 3px; }
+.menu-continuer > summary { list-style: none; cursor: pointer; background: #a11f25; color: #fff; padding: 0.55rem 0.55rem; border-radius: 0 3px 3px 0; height: 100%; display: grid; place-items: center; }
+.menu-continuer > summary::-webkit-details-marker { display: none; }
+.menu-continuer > div { position: absolute; right: 0; top: calc(100% + 4px); background: var(--surface); border: 1px solid var(--bordure); border-radius: 3px; display: grid; min-width: 200px; z-index: 20; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+.menu-continuer > div button { border: none; border-radius: 0; background: none; text-align: left; padding: 0.5rem 0.8rem; color: var(--texte); }
+.menu-continuer > div button:hover:not(:disabled) { background: var(--surface-2); }
+.etat-jour { background: rgba(255, 255, 255, 0.12); padding: 0.45rem 0.9rem; border-radius: 3px; font-weight: 700; text-transform: uppercase; font-size: 0.8rem; letter-spacing: 0.06em; }
+.titre-page { font-size: 1.2rem; margin: 0 0 0.8rem; }
+
+/* panneaux : un bandeau de titre, des données denses */
+.carte { border-radius: var(--rayon); padding: 0 0.9rem 0.8rem; }
+.carte > h2:first-child, .carte > .titre-bloc:first-child { margin: 0 -0.9rem 0.7rem; padding: 0.5rem 0.9rem; background: var(--surface-2); border-bottom: 1px solid var(--bordure);
+  border-radius: var(--rayon) var(--rayon) 0 0; color: var(--texte); font-size: 0.78rem; letter-spacing: 0.08em; }
+.carte > .titre-bloc:first-child h2 { margin: 0; color: var(--texte); font-size: 0.78rem; }
+.carte > *:first-child:not(h2):not(.titre-bloc) { margin-top: 0.8rem; }
+table { border-collapse: collapse; }
+table th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--discret); font-weight: 600; }
+table td, table th { padding: 0.3rem 0.45rem; border-bottom: 1px solid var(--bordure); }
+tbody tr:hover, table tr:hover td { background: var(--surface-2); }
+button { border-radius: 3px; }
+.pastille { border-radius: 3px; }
+.contenu { padding: 1rem 1.2rem; }
+
+@media (max-width: 900px) {
+  .cadre { grid-template-columns: 1fr; }
+  .barre-laterale { position: static; height: auto; }
+  .navigation { flex-direction: row; flex-wrap: wrap; }
+  .pied-lateral, .carte-identite { display: none; }
+}
+
+.carte-identite .badge-classement { font-size: 0.78rem; min-width: 2.1rem; padding: 0.05rem 0.3rem; border-radius: 3px; }
+.badge-classement { border-radius: 3px; }

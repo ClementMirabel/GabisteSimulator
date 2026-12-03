@@ -59,7 +59,7 @@ import {
   CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, affecterCreneaux, estomper, journeeEnPaire, presentsAuCreneau, renforcer, rencontresDeSeance, synergie,
   type Relations,
 } from "./relations.ts";
-import { effetDuMatch, succesDebloques, versMatchDuJoueur, type MatchDuJoueur } from "./succes.ts";
+import { SUCCES, effetDuMatch, succesDebloques, versMatchDuJoueur, type MatchDuJoueur } from "./succes.ts";
 import { ATTRIBUTS, attributsUniformes, INFOS_ATTRIBUTS, type Attribut } from "./attributs.ts";
 import { blessuresDesMembres, estBlesseLe, membresBlessesLe, risqueDuJour, tirerBlessure, type Blessure, type BlessureMembre } from "./blessures.ts";
 import { COMPTEUR_VIDE, compterRencontre, equipesQueBruleraitUneRencontre, motifInterdit, niveauDivision, valeurEquipe, valeurReglementaire, type CompteurIC } from "./reglement.ts";
@@ -2621,9 +2621,14 @@ export function incarnerMembre(nomMembre: string, graine: number): Partie {
   const encadres = (membre.creneaux ?? []).filter(id => ouverts.includes(id)).slice(0, MAX_CRENEAUX_ENCADRES);
   const attribues = encadres.length ? encadres : creneauxAttribues(base).filter(id => ouverts.includes(id));
   const midis = (membre.creneaux ?? []).filter(id => id.startsWith("midi-"));
+  // ce qu'il a déjà vécu avant le jeu : première victoire, sortie de poule, battre un joueur de son niveau, son classement
+  const meilleur = meilleurDe(classements);
+  const acquis = SUCCES.filter(x => x.id === "premiere-victoire" || x.id === "sortie-poule"
+    || ((x.id.startsWith("battre-") || x.id.startsWith("classe-")) && rangClassement(x.id.split("-")[1] as Classement) <= rangClassement(meilleur)));
   return {
     ...p0, creneauxAttribues: attribues, creneauxProposes: ouverts,
     programme: { ...p0.programme, creneaux: [...attribues, ...midis] },
+    succes: acquis.map(x => ({ id: x.id, date: p0.date })),
   };
 }
 

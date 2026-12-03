@@ -74,6 +74,8 @@ describe("incarner un membre du club", () => {
     expect(Object.keys(p.relations).length).toBeGreaterThan(3);
     expect(Math.abs(p.cotes.double - Math.max(400, membre.cotes[1])) < 60).toBe(true);
     expect(p.messages).toEqual([]);
+    // les succès déjà acquis avant le jeu (première victoire, son classement…) ne se débloquent pas au premier match
+    expect(p.succes!.map(x => x.id)).toContain("premiere-victoire");
     for (let i = 0; i < 60; i++) p = avancerJourAuto(p);
     expect(p.date > "2026-10-25").toBe(true);
   });
