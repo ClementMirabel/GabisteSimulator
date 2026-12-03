@@ -51,3 +51,17 @@ describe("journée d'interclubs : un clic par match", () => {
     expect(p.journeeIC!.revele).toBe(prochain.index + 1);
   });
 });
+
+describe("jusqu'au prochain match", () => {
+  it("sans tournoi ni rencontre prévus, ne bouge pas ; sinon s'arrête au plus tard le matin du match", async () => {
+    const { avancerJusquAuTournoi, prochainJourDeMatch, nouvellePartie, inscrire, tournoisAVenir, modifiable, etatInscription } = await import("./partie");
+    const { PROFIL_D7 } = await import("./scenarios");
+    const p = nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, 1);
+    const seul = { ...p, equipe: null };
+    expect(prochainJourDeMatch(seul)).toBeNull();
+    expect(avancerJusquAuTournoi(seul)).toBe(seul);
+    const t = tournoisAVenir(seul).find(x => modifiable(seul, x) && etatInscription(seul, x, "simple") === "ouverte" && x.date > "2026-09-20")!;
+    const q = avancerJusquAuTournoi(inscrire(seul, t.id, ["simple"]));
+    expect(q.date <= t.date).toBe(true);
+  });
+});

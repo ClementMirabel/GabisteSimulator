@@ -19,9 +19,9 @@ import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
 import { DISCIPLINES, SEUILS_COTE, classementDeCote, probaVictoire, type Discipline } from "../moteur/niveau.ts";
 import {
   avancerJour, avancerJusquAuTournoi, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
-  lectureForme, lireFil, modifiable, etatSelection, planDisponible, choisirPlan, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, rencontreAVenir, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
+  lectureForme, lireFil, modifiable, etatSelection, planDisponible, choisirPlan, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
-  conflitsInterclubs, pressionDuProchainMatch, categorieJeune, tableauxDeTournoi,
+  conflitsInterclubs, pressionDuProchainMatch, categorieJeune, tableauxDeTournoi, rencontreAVenir,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
   AU_CHOIX, partenairesPossibles, projeterForme, type RencontreDuJour, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
@@ -743,7 +743,7 @@ function ligneTournoi(p: Partie, t: Tournoi): string {
     : p.date <= cloture ? (() => { const n = joursEntre(p.date, cloture); return `⏱ ${n} jour${n > 1 ? "s" : ""} restant${n > 1 ? "s" : ""}`; })() : "inscriptions closes";
   return `<div class="ligne-tournoi ${inscrit ? "inscrit" : ""} ${accessible ? "" : "ferme"}" id="tournoi-${t.id}">
     <div class="lt-nom">
-      <b>${esc(t.nom)}</b>${t.gros ? ` <span class="pastille gros" title="Les tableaux affichent complet avant la clôture">Gros tournoi</span>` : ""}${t.gab ? ` <span class="pastille gab" title="Organisé par le GAB : tu joues à domicile, devant le public du club">🏠 GAB</span>` : ""}${t.jeunes ? ` <span class="pastille jeunes" title="${esc(LIBELLES_CIRCUIT[t.jeunes])}">${t.jeunes === "autre" ? "Jeunes" : t.jeunes}</span>` : ""}
+      <b>${esc(t.nom)}</b>${t.gros ? ` <span class="pastille gros" title="Les tableaux affichent complet avant la clôture">Gros tournoi</span>` : ""}${t.gab ? ` <span class="pastille gab" title="Organisé par le GAB : tu joues à domicile, devant le public du club">🏠 GAB</span>` : ""}${t.jeunes ? ` <span class="pastille jeunes" title="${esc(LIBELLES_CIRCUIT[t.jeunes])}">${t.jeunes === "autre" ? "Jeunes" : t.jeunes}</span>` : ""}${t.ecartMaxPaire != null ? ` <span class="pastille neutre" title="Règlement particulier : en double et en mixte, ${t.ecartMaxPaire} classements d'écart au plus entre les deux partenaires">Paires ±${t.ecartMaxPaire}</span>` : ""}
       <div><b>${esc(t.ville)}</b> <span class="discret">${t.distance} km</span></div>
     </div>
     <div class="lt-date"><b>${datesTournoi(t)}</b><div class="discret">${delai}</div></div>
@@ -1526,6 +1526,7 @@ function ecranPartie(p: Partie): string {
   const contenu = p.journee ? ecranJournee(p, p.journee) : p.journeeIC ? ecranJourneeIC(p, p.journeeIC)
     : onglet === "entrainement" && !fin ? ongletEntrainement(p) : onglet === "tournois" && !fin ? ongletTournois(p)
     : onglet === "club" ? ongletClub(p) : ongletAccueil(p);
+  // repère rapide (calculé à chaque affichage) : un tournoi inscrit ou une rencontre de son équipe à venir
   const aVenir = p.inscriptions.some(i => (tournoiDe(p, i.tournoiId)?.date ?? "") >= plusJours(p.date, -1)) || rencontreAVenir(p);
   const invitation = invitationEnAttente(p);
   const boutons = fin ? "" : p.journee ? `<span class="pastille gros">Jour de tournoi</span>` : p.journeeIC ? `<span class="pastille gros">Jour d'interclubs</span>`

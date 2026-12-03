@@ -138,45 +138,60 @@ function seancePour(a: Attribut): SeanceProgrammee | null {
 
 /**
  * plan sur quatre semaines : les séances encadrées accessibles, deux midis,
- * une séance perso sur le point faible, et un affûtage avant chaque tournoi
- * (veille au repos, avant-veille sans séance perso, récupération le lundi)
+ * une séance perso sur le point faible, et un affûtage avant chaque
+ * week-end de compétition, tournoi ou interclubs (veille au repos,
+ * avant-veille sans séance perso, récupération le lundi). Quand les
+ * week-ends de compétition s'enchaînent, on allège : un seul midi, pas de
+ * séance perso en plus.
  */
 export function proposerPlan(args: {
   date: string;
   attributs: Attributs;
   creneauxEncadres: string[];
   creneauxActuels: string[];
-  /** jours de tableau à venir, avec le nom du tournoi */
+  /** jours de compétition à venir (tableaux de tournoi, rencontres d'interclubs), avec leur nom */
   tournois: { date: string; nom: string }[];
   nomsAttributs: Record<Attribut, string>;
 }): PlanEntrainement {
   const { date, attributs, creneauxEncadres, creneauxActuels, tournois, nomsAttributs } = args;
+  const fin = plusJours(date, 28);
+  const aVenir = tournois.filter(t => t.date > date && t.date <= fin);
+  // les compétitions par week-end (un samedi et son dimanche ; un jour de semaine compte seul)
+  const cleWeekEnd = (d: string) => (jourSemaine(d) === 0 ? plusJours(d, -1) : d);
+  const weekEnds = new Map<string, { date: string; nom: string }[]>();
+  for (const t of [...aVenir].sort((a, b) => a.date.localeCompare(b.date))) weekEnds.set(cleWeekEnd(t.date), [...(weekEnds.get(cleWeekEnd(t.date)) ?? []), t]);
+  const cles = [...weekEnds.keys()].sort();
+  // des week-ends de compétition qui s'enchaînent : on allège la semaine
+  const enchaines = cles.some((k, i) => i >= 2 && plusJours(cles[i - 2], 14) === k) || cles.length >= 4;
   const midis = creneauxActuels.filter(c => c.startsWith("midi-"));
-  const midisPlan = midis.length >= 2 ? midis : [...new Set([...midis, "midi-1", "midi-4"])].slice(0, Math.max(2, midis.length));
+  const midisPlan = enchaines ? (midis.length ? midis.slice(0, 1) : ["midi-1"])
+    : midis.length >= 2 ? midis : [...new Set([...midis, "midi-1", "midi-4"])].slice(0, Math.max(2, midis.length));
   const creneaux = [...new Set([...creneauxEncadres, ...midisPlan])];
   const faible = [...ATTRIBUTS].filter(a => seancePour(a)).sort((a, b) => attributs[a] - attributs[b])[0];
   const seance = seancePour(faible)!;
   const nomSeance = CATALOGUE.find(x => x.id === seance.id)!.nom;
   const lignes = [
     `Séances encadrées : ${creneauxEncadres.length ? "toutes celles auxquelles tu as accès, on ne les rate pas" : "aucune pour l'instant"}.`,
-    `Jeu libre le midi : ${midisPlan.length} fois par semaine, pour le volume de jeu.`,
-    `Le jeudi, en plus : ${nomSeance.toLowerCase()} (${seance.duree} min), pour travailler ${nomsAttributs[faible].toLowerCase()}.`,
+    `Jeu libre le midi : ${midisPlan.length} fois par semaine, ${enchaines ? "pas plus : il faut garder du jus pour les week-ends" : "pour le volume de jeu"}.`,
+    enchaines
+      ? "Pas de séance perso en plus : avec ces week-ends de compétition à la suite, la priorité c'est la récupération."
+      : `Le jeudi, en plus : ${nomSeance.toLowerCase()} (${seance.duree} min), pour travailler ${nomsAttributs[faible].toLowerCase()}.`,
   ];
+  if (enchaines) lignes.push(`${cles.length} week-ends de compétition sur quatre semaines, dont plusieurs d'affilée : c'est beaucoup, écoute ton corps et n'hésite pas à lever le pied.`);
   const exceptions: PlanEntrainement["exceptions"] = {};
-  const fin = plusJours(date, 28);
-  const jours = [...new Set(tournois.filter(t => t.date > date && t.date <= fin).map(t => t.date))].sort();
-  for (const jt of jours) {
-    // un week-end de tournoi : on part du premier jour de tableau
-    const premier = jourSemaine(jt) === 0 && jours.includes(plusJours(jt, -1)) ? null : jt;
-    if (!premier) continue;
+  for (const k of cles) {
+    const compets = weekEnds.get(k)!;
+    const premier = compets[0].date;
     const veille = plusJours(premier, -1), avantVeille = plusJours(premier, -2);
     if (veille > date) exceptions[veille] = { creneaux: [], perso: [] };
     if (avantVeille > date) exceptions[avantVeille] = { creneaux: creneaux.filter(c => !c.startsWith("midi-")), perso: [] };
-    const lundi = plusJours(premier, jourSemaine(premier) === 6 ? 2 : 1);
+    const dernier = compets.at(-1)!.date;
+    const lundi = plusJours(dernier, jourSemaine(dernier) === 6 ? 2 : 1);
     exceptions[lundi] = { creneaux, perso: [{ id: "recup-active", duree: 30 }] };
-    const nom = tournois.find(t => t.date === premier)!.nom;
-    lignes.push(`${nom} : pas de midi ni de séance perso le ${jourEnClair(avantVeille)}, repos complet le ${jourEnClair(veille)}, récupération active le ${jourEnClair(lundi)}.`);
+    const noms = [...new Set(compets.map(c => c.nom))];
+    const deuxJours = new Set(compets.map(c => c.date)).size > 1;
+    lignes.push(`${noms.join(" puis ")}${deuxJours ? " (deux jours de compétition)" : ""} : pas de midi ni de séance perso le ${jourEnClair(avantVeille)}, repos complet le ${jourEnClair(veille)}, récupération active le ${jourEnClair(lundi)}.`);
   }
-  if (!jours.length) lignes.push("Pas de tournoi dans les quatre semaines : on charge un peu plus, c'est le moment de progresser.");
-  return { creneaux, perso: { 4: [seance] }, exceptions, lignes };
+  if (!cles.length) lignes.push("Pas de compétition dans les quatre semaines : on charge un peu plus, c'est le moment de progresser.");
+  return { creneaux, perso: enchaines ? {} : { 4: [seance] }, exceptions, lignes };
 }

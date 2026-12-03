@@ -42,6 +42,8 @@ export interface Tournoi {
   complet: Partial<Record<Discipline, string>>;
   /** tournoi de soirée : en semaine pendant les vacances, une discipline, poules de 4 ou 5 */
   soiree?: boolean;
+  /** règlement particulier : écart maximal de classement entre les deux joueurs d'une paire (en séries) */
+  ecartMaxPaire?: number;
   /** tournoi jeunes : son circuit (départemental, régional, national) */
   jeunes?: "TDJ" | "TRJ" | "CEJ" | "France" | "autre";
   /** organisé par le GAB : le joueur y est à domicile */
@@ -243,6 +245,8 @@ export function genererCalendrier(h: Hasard, reels: readonly TournoiReel[] = [],
   return [...tournois, ...recurrentsPlaces, ...genererNationaux(h, saison), ...genererSoirees(h, saison)]
     // un nom de tournoi du GAB ne suffit pas (« Tournoi des bonnes résolutions » existe ailleurs) : il faut qu'il soit à Grenoble
     .map(t => (!t.gab && organiseParLeGab(t.nom) && t.ville === "Grenoble" ? { ...t, gab: true } : t))
+    // certains organisateurs limitent l'écart de classement dans les paires (règlement particulier) : deux séries au plus
+    .map(t => (!t.jeunes && t.disciplines.some(d => d !== "simple") && aleaDeCle(`ecart-paire|${t.id}`) < 0.4 ? { ...t, ecartMaxPaire: 2 } : t))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 

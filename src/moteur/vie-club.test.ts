@@ -71,6 +71,18 @@ describe("entraîneur", () => {
     expect(plan.exceptions["2026-10-19"].perso[0].id).toBe("recup-active");
     expect(plan.lignes.some(l => l.includes("Tournoi test"))).toBe(true);
   });
+
+  it("des week-ends de compétition à la suite (tournoi puis interclubs) : on allège la semaine", () => {
+    const plan = proposerPlan({
+      date: "2026-10-12", attributs: attributsUniformes(50), creneauxEncadres: ["mardi"], creneauxActuels: ["mardi", "midi-1", "midi-4"], nomsAttributs,
+      tournois: [{ date: "2026-10-24", nom: "Tournoi A" }, { date: "2026-10-31", nom: "Tournoi B" }, { date: "2026-11-07", nom: "Tournoi C" },
+        { date: "2026-11-08", nom: "Interclubs (équipe 6 contre X)" }],
+    });
+    expect(plan.creneaux.filter(c => c.startsWith("midi-"))).toHaveLength(1);
+    expect(plan.perso).toEqual({});
+    expect(plan.lignes.some(l => l.includes("Tournoi C puis Interclubs") && l.includes("deux jours"))).toBe(true);
+    expect(plan.exceptions["2026-11-09"].perso[0].id).toBe("recup-active");
+  });
 });
 
 describe("entraîneur moins mécanique", () => {
@@ -179,5 +191,41 @@ describe("les membres proposent des tournois", () => {
     expect(ins.disciplines).toContain(action.discipline);
     expect(ins.partenaires?.[action.discipline]).toBe(proposition!.fil);
     expect(ins.partenaires?.[action.discipline]).not.toBe(AU_CHOIX);
+  });
+});
+
+describe("invitation d'un membre", () => {
+  it("accepter l'invitation d'un joueur mieux classé : il fait l'inscription, en paire avec lui, et elle est validée", async () => {
+    const { repondre, tournoisAVenir, etatInscription } = await import("./partie");
+    const { messagePropositionTournoi } = await import("./messages");
+    const p = partie(3);
+    const { refusPaire } = await import("./partie");
+    const { classementsMembre } = await import("./effectif");
+    // mieux classée que le joueur, mais à moins de 1000 points (règle du +1000)
+    const fort = p.effectif.filter(m => m.genre === "femme" && !m.jeune && m.cotes.double > p.cotes.double + 200 && m.cotes.double < p.cotes.double + 900)
+      .sort((a, b) => b.cotes.double - a.cotes.double)[0];
+    const t = tournoisAVenir(p).find(x => x.disciplines.includes("double") && etatInscription(p, x, "double") === "ouverte"
+      && !refusPaire(x, { classement: p.classements.double, cote: p.cotes.double }, { classement: classementsMembre(fort).double, cote: fort.cotes.double }))!;
+    const msg = messagePropositionTournoi(fort, p.joueur.nom, { id: t.id, nom: t.nom, date: t.date }, "double", p.date);
+    const q = repondre({ ...p, messages: [...p.messages!, msg] }, msg.id, "oui");
+    const ins = q.inscriptions.find(x => x.tournoiId === t.id)!;
+    expect(ins.statuts.double).toBe("validee");
+    expect(ins.partenaires?.double).toBe(fort.id);
+  });
+});
+
+describe("règlement des paires (RGC FFBaD)", () => {
+  it("règle du +1000 et série du meilleur joueur", async () => {
+    const { refusPaire } = await import("./partie");
+    const t = { series: ["D7", "R6", "R5", "R4", "N3", "N2", "N1"] } as unknown as import("./calendrier").Tournoi;
+    expect(refusPaire(t, { classement: "R5", cote: 1700 }, { classement: "N1", cote: 3400 })).toMatch(/\+1000/);
+    expect(refusPaire(t, { classement: "R4", cote: 1900 }, { classement: "N1", cote: 3400 })).toBeNull();  // au-dessus de 1800 : la règle ne s'applique pas
+    expect(refusPaire(t, { classement: "D7", cote: 1300 }, { classement: "R5", cote: 1750 })).toBeNull();
+    const regional = { series: ["D9", "D8", "D7", "R6"] } as unknown as import("./calendrier").Tournoi;
+    expect(refusPaire(regional, { classement: "D7", cote: 1300 }, { classement: "R5", cote: 1750 })).toMatch(/jouerait en R5/);
+    // règlement particulier : deux classements d'écart au plus (un D7 avec au mieux un R5)
+    const limite = { ...t, ecartMaxPaire: 2 } as typeof t;
+    expect(refusPaire(limite, { classement: "D7", cote: 1300 }, { classement: "R5", cote: 1750 })).toBeNull();
+    expect(refusPaire(limite, { classement: "D7", cote: 1300 }, { classement: "R4", cote: 1900 })).toMatch(/règlement particulier/);
   });
 });

@@ -749,11 +749,31 @@ export function partenaireDejaPris(p: Partie, t: Tournoi, d: Discipline, m: Memb
  * membres du club qui accepteraient de jouer cette discipline avec le joueur à
  * ce tournoi : affinité suffisante, bon sexe, classement admis par le tournoi
  */
+/**
+ * une paire peut-elle jouer ce tableau ? (RGC FFBaD 2025/1)
+ *  - art. 3.1.1 : on joue dans sa série ou au-dessus, jamais en dessous : la
+ *    paire joue dans la série de son meilleur joueur, qui doit être ouverte ;
+ *  - art. 3.2.1.5, règle du +1000 : dans un tableau, la cote du mieux classé
+ *    ne peut dépasser de plus de 1000 points celle du moins bien classé
+ *    (sauf si celui-ci a plus de 1800 points).
+ * Renvoie la raison du refus, ou null.
+ */
+export function refusPaire(t: Tournoi, moi: { classement: Classement; cote: number }, partenaire: { classement: Classement; cote: number }): string | null {
+  const meilleur = rangClassement(partenaire.classement) > rangClassement(moi.classement) ? partenaire.classement : moi.classement;
+  if (!t.series.includes(meilleur)) return `la paire jouerait en ${meilleur}, série que ce tournoi n'ouvre pas (${seriesDe(t)})`;
+  const ecart = Math.abs(rangClassement(partenaire.classement) - rangClassement(moi.classement));
+  if (t.ecartMaxPaire != null && ecart > t.ecartMaxPaire) return `le règlement particulier du tournoi limite les paires à ${t.ecartMaxPaire} classements d'écart (${moi.classement} et ${partenaire.classement})`;
+  const bas = Math.min(moi.cote, partenaire.cote), haut = Math.max(moi.cote, partenaire.cote);
+  if (bas < 1800 && haut - bas > 1000) return `trop d'écart entre les deux cotes (${bas} et ${haut}) : la règle du +1000 l'interdit`;
+  return null;
+}
+
 export function partenairesPossibles(p: Partie, t: Tournoi, d: Discipline): MembreClub[] {
   if (d === "simple") return [];
   const genre = d === "mixte" ? (p.joueur.genre === "homme" ? "femme" : "homme") : p.joueur.genre;
   return disponibles(p, dateDuTableau(t, d))
-    .filter(m => m.genre === genre && (!t.jeunes || m.jeune) && (p.relations?.[m.id]?.affinite ?? 0) >= SEUIL_PARTENAIRE && peutSInscrire(classementsMembre(m)[d], t))
+    .filter(m => m.genre === genre && (!t.jeunes || m.jeune) && (p.relations?.[m.id]?.affinite ?? 0) >= SEUIL_PARTENAIRE
+      && !refusPaire(t, { classement: p.classements[d], cote: p.cotes[d] }, { classement: classementsMembre(m)[d], cote: m.cotes[d] }))
     .sort((a, b) => (p.relations[b.id]?.affinite ?? 0) - (p.relations[a.id]?.affinite ?? 0));
 }
 
@@ -1272,9 +1292,29 @@ export function terminerJournee(p: Partie): Partie {
 
 /** avance jour après jour jusqu'au matin du prochain tournoi (ou la fin de saison) */
 export function avancerJusquAuTournoi(p: Partie): Partie {
+  const cible = prochainJourDeMatch(p);
+  // rien de prévu : on ne bouge pas (sinon on filerait jusqu'à la fin de la saison)
+  if (!cible) return p;
   let partie = p;
-  for (let i = 0; i < 400 && !partie.terminee && !partie.journee && !partie.journeeIC && !invitationEnAttente(partie); i++) partie = avancerJour(partie);
+  while (partie.date < cible && !partie.terminee && !partie.journee && !partie.journeeIC && !invitationEnAttente(partie)) partie = avancerJour(partie);
+  // le matin du jour de match : la journée commence s'il joue (tableau, ou aligné en interclubs)
+  if (partie.date === cible && !partie.journee && !partie.journeeIC && !invitationEnAttente(partie)
+    && (planDuJour(partie, cible).tableau || matchsICDuJoueur(partie, cible).length)) partie = avancerJour(partie);
   return partie;
+}
+
+/** le prochain jour où le joueur a un tableau de tournoi ou un match d'interclubs (à partir d'aujourd'hui) */
+export function prochainJourDeMatch(p: Partie): string | null {
+  const jours = p.inscriptions.flatMap(ins => {
+    const t = tournoiDe(p, ins.tournoiId);
+    return t ? ins.disciplines.filter(d => ins.statuts?.[d] !== "refusee").map(d => dateDuTableau(t, d)) : [];
+  }).filter(d => d >= p.date);
+  // la prochaine rencontre où il est aligné (remplaçant, il n'a pas de match ce jour-là)
+  for (let d = p.date; d <= finSaison(p.saison ?? 0); d = plusJours(d, 1)) {
+    const r = rencontreDuJour(p, d);
+    if (r && !r.score && matchsICDuJoueur(p, d).length) { jours.push(d); break; }
+  }
+  return jours.sort()[0] ?? null;
 }
 
 /**
@@ -1600,9 +1640,16 @@ export function repondre(p: Partie, id: string, choixId: string): Partie {
         const membre = q.effectif.find(x => x.id === m.fil);
         const d = a.discipline as Discipline;
         try {
-          // en double avec lui s'il peut être partenaire, sinon dans la discipline proposée
-          const avecLui = membre && d !== "simple" && t && partenairesPossibles(q, t, d).some(x => x.id === membre.id);
-          q = inscrire(q, a.tournoiId, [d], avecLui ? { [d]: membre!.id } : {});
+          // c'est lui qui a proposé : il fait l'inscription, en paire avec lui en double ou en mixte, et elle est validée
+          const refus = membre && t && d !== "simple" ? refusPaire(t, { classement: q.classements[d], cote: q.cotes[d] }, { classement: classementsMembre(membre)[d], cote: membre.cotes[d] }) : null;
+          if (refus) throw new Error(refus);
+          q = inscrire(q, a.tournoiId, [d]);
+          q = {
+            ...q, inscriptions: q.inscriptions.map(x => (x.tournoiId !== a.tournoiId ? x : {
+              ...x, statuts: { ...x.statuts, [d]: "validee" as const }, traitee: { ...x.traitee, [d]: p.date },
+              ...(membre && d !== "simple" ? { partenaires: { ...x.partenaires, [d]: membre.id } } : {}),
+            })),
+          };
           if (membre) q = rapprocher(q, [{ id: membre.id, gain: 3 }], p.date);
           suite.push(reponseDe(base, m.titreFil, t && t.distance > 150 ? "Top ! Je passe te prendre, départ tôt le samedi matin 🚗" : "Top, c'est fait ! On va tout casser 💪", p.date, apres, `${id}|reponse`));
         } catch (e) {
@@ -1681,6 +1728,11 @@ export function demanderPlan(p: Partie): Partie {
     const t = tournoiDe(p, ins.tournoiId);
     return t ? ins.disciplines.filter(d => ins.statuts?.[d] !== "refusee").map(d => ({ date: dateDuTableau(t, d), nom: libelleTournoi(t) })) : [];
   });
+  // les rencontres d'interclubs de son équipe comptent aussi
+  for (let d = plusJours(p.date, 1); d <= plusJours(p.date, 28); d = plusJours(d, 1)) {
+    const r = rencontreDuJour(p, d);
+    if (r && !r.score) tournois.push({ date: d, nom: `Interclubs (équipe ${r.equipe} ${r.domicile ? "contre" : "chez"} ${r.adversaire})` });
+  }
   const plan = proposerPlan({
     date: p.date, attributs: p.etat.attributs, tournois,
     creneauxEncadres: creneauxDisponibles(p).filter(c => c.entraineur).map(c => c.id),
@@ -2172,7 +2224,12 @@ function proposerVoyage(p: Partie, date: string): Partie {
     && x.disciplines.some(d => etatInscription(p, x, d) === "ouverte"));
   if (!t) return p;
   const membre = voyageurs[Math.floor(aleaDeCle(`${p.graine}|${date}|voyageur`) * voyageurs.length)];
-  const d = t.disciplines.find(x => etatInscription(p, t, x) === "ouverte" && x === "simple") ?? t.disciplines.find(x => etatInscription(p, t, x) === "ouverte")!;
+  // en simple de préférence ; en double ou en mixte seulement si la paire est permise par le règlement
+  const pairePermise = (x: Discipline) => x === "simple" || ((x === "mixte") === (membre.genre !== p.joueur.genre)
+    && !refusPaire(t, { classement: p.classements[x], cote: p.cotes[x] }, { classement: classementsMembre(membre)[x], cote: membre.cotes[x] }));
+  const d = t.disciplines.find(x => etatInscription(p, t, x) === "ouverte" && x === "simple")
+    ?? t.disciplines.find(x => etatInscription(p, t, x) === "ouverte" && pairePermise(x));
+  if (!d) return p;
   return recevoir(p, [messageVoyage(membre, p.joueur.nom, t, NOMS_DISCIPLINES[d], date)]);
 }
 
