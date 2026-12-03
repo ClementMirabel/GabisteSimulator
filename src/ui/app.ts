@@ -42,7 +42,7 @@ import type { Canal, Message } from "../moteur/messages.ts";
 type Onglet = "accueil" | "joueur" | "entrainement" | "tournois" | "club";
 /** conversation ouverte dans la boîte de réception, et filtre de la liste */
 let filChoisi: string | null = null;
-let filtreBoite: "tout" | "non-lus" | "attente" = "tout";
+let filtreBoite: "tout" | "non-lus" | "attente" | "mail" | "messages" = "tout";
 
 let partie: Partie | null = charger();
 let racine: HTMLElement;
@@ -202,22 +202,19 @@ function blocClassement(p: Partie): string {
   const debut = p.historiqueCotes.find(x => x.date >= debutDe(p))?.cotes ?? p.cotes;
   return `<section class="carte classements">
     <h2>Classement actuel</h2>
-    <div class="trois">
-      ${DISCIPLINES.map(d => {
+    <table class="table-dense">
+      <thead><tr><th>Tableau</th><th>Classement</th><th class="num">Cote</th><th class="num">En attente</th><th class="num">Depuis sept.</th><th>Série suivante</th></tr></thead>
+      <tbody>${DISCIPLINES.map(d => {
         const attente = p.pointsEnAttente[d];
         const suivant = CLASSEMENTS[CLASSEMENTS.indexOf(p.classements[d]) + 1] as Exclude<Classement, "NC"> | undefined;
         const manque = suivant ? seuils[d][suivant] - p.cotes[d] : null;
         const depuis = p.cotes[d] - debut[d];
-        return `<div class="discipline">
-          <div class="etiquette">${NOMS_DISCIPLINES[d]}</div>
-          <div class="badge-classement grand niveau-${niveauClassement(p.classements[d])}">${p.classements[d]}</div>
-          <div class="cote"><b>${p.cotes[d]}</b> pts</div>
-          ${attente ? `<div class="${attente > 0 ? "plus" : "moins"} petit">${signe(attente)} en attente</div>` : ""}
-          ${depuis ? `<div class="discret petit">${signe(depuis)} depuis septembre</div>` : ""}
-          ${manque != null ? `<div class="discret petit">${suivant} à ${manque} pts</div>` : ""}
-        </div>`;
-      }).join("")}
-    </div>
+        return `<tr><td>${NOMS_DISCIPLINES[d]}</td><td><span class="badge-classement niveau-${niveauClassement(p.classements[d])}">${p.classements[d]}</span></td>
+          <td class="num"><b>${p.cotes[d]}</b></td><td class="num ${attente > 0 ? "plus" : attente < 0 ? "moins" : "discret"}">${attente ? signe(attente) : "–"}</td>
+          <td class="num ${depuis > 0 ? "plus" : depuis < 0 ? "moins" : "discret"}">${depuis ? signe(depuis) : "–"}</td>
+          <td>${manque != null ? `${suivant} <span class="discret">à ${manque} pts</span>` : "–"}</td></tr>`;
+      }).join("")}</tbody>
+    </table>
     <p class="discret">Les points des tournois sont comptés dans la nuit du mercredi au jeudi.</p>
   </section>`;
 }
@@ -518,14 +515,18 @@ function ongletAccueil(p: Partie): string {
     .sort((a, b) => ordre(b.ms.at(-1)!).localeCompare(ordre(a.ms.at(-1)!)));
   if (filtreBoite === "non-lus") conversations = conversations.filter(c => c.ms.some(m => !m.lu));
   if (filtreBoite === "attente") conversations = conversations.filter(c => attendUneReponse(c.ms));
+  if (filtreBoite === "mail") conversations = conversations.filter(c => c.ms[0].canal === "mail");
+  if (filtreBoite === "messages") conversations = conversations.filter(c => c.ms[0].canal !== "mail");
   const ouverte = conversations.find(c => c.fil === filChoisi) ?? conversations[0];
-  const icone = (m: Message) => (m.canal === "mail" ? "✉" : m.canal === "sms" ? "✆" : "◉");
+  // chaque canal a son étiquette et sa couleur : on voit d'un coup d'œil un mail d'un message WhatsApp
+  const NOMS_CANAUX: Record<Canal, string> = { mail: "Mail", whatsapp: "WhatsApp", sms: "SMS" };
+  const icone = (m: Message) => `<span class="canal canal-${m.canal}" title="${NOMS_CANAUX[m.canal]}">${m.canal === "mail" ? "✉" : m.canal === "sms" ? "☎" : "✆"}</span>`;
   const liste = conversations.map(({ fil, ms }) => {
     const dernier = ms.at(-1)!, nonLus = ms.filter(m => !m.lu).length;
     const titre = dernier.canal === "mail" ? dernier.de : dernier.titreFil;
     const apercu = dernier.objet ?? `${dernier.moi ? "Toi : " : ""}${dernier.texte}`;
     return `<button class="ligne-boite ${fil === ouverte?.fil ? "ouverte" : ""} ${nonLus ? "non-lu" : ""}" data-action="boite-fil" data-fil="${esc(fil)}">
-      <span class="canal" aria-hidden="true">${icone(dernier)}</span>
+      ${icone(dernier)}
       <span class="corps"><span class="haut"><b>${esc(titre)}</b><span class="quand">${dateCourte(dernier.date)}</span></span>
       <span class="apercu">${esc(apercu.split("\n")[0])}</span></span>
       ${attendUneReponse(ms) ? `<span class="a-repondre" title="Une réponse est attendue">!</span>` : nonLus ? `<span class="pastille-nombre">${nonLus}</span>` : ""}
@@ -533,21 +534,25 @@ function ongletAccueil(p: Partie): string {
   }).join("");
   const lecture = ouverte ? (() => {
     const premier = ouverte.ms[0];
-    return `<div class="tete-lecture"><b>${esc(premier.canal === "mail" ? premier.de : premier.titreFil)}</b><span class="discret">${premier.canal === "mail" ? "Mail" : premier.canal === "sms" ? "SMS" : "WhatsApp"}</span></div>
-      <div class="fil-lecture">${ouverte.ms.map(m => {
+    return `<div class="tete-lecture">${icone(premier)}<b>${esc(premier.canal === "mail" ? premier.de : premier.titreFil)}</b><span class="nom-canal canal-${premier.canal}">${NOMS_CANAUX[premier.canal]}</span></div>
+      <div class="fil-lecture fil-${premier.canal === "mail" ? "mail" : "discussion"}">${ouverte.ms.map(m => {
         const choix = m.choix && !m.reponse && !reponseExpiree(m, p.date)
           ? `<div class="choix-lecture">${m.choix.map(c => `<button data-action="tel-repondre" data-id="${esc(m.id)}" data-choix="${esc(c.id)}">${esc(c.libelle)}</button>`).join("")}</div>` : "";
         if (!m.de) return `<div class="systeme-lecture">${esc(m.texte)}</div>`;
-        return `<article class="message-lecture ${m.moi ? "moi" : ""}">
-          <div class="meta"><b>${esc(m.moi ? "Toi" : m.de)}</b> · ${dateCourte(m.date)} ${m.heure}</div>
+        // un mail se lit comme une lettre ; WhatsApp et SMS comme des bulles
+        if (m.canal === "mail") return `<article class="message-lecture mail ${m.moi ? "moi" : ""}">
+          <div class="meta"><b>De : ${esc(m.moi ? "toi" : m.de)}</b><span>${dateCourte(m.date)} ${m.heure}</span></div>
           ${m.objet ? `<h3>${esc(m.objet)}</h3>` : ""}<div class="texte">${esc(m.texte)}</div>${choix}</article>`;
+        const groupe = m.fil.startsWith("groupe") || m.fil.startsWith("equipe");
+        return `<div class="bulle-lecture ${m.moi ? "moi" : ""}">${groupe && !m.moi ? `<b class="auteur">${esc(m.de)}</b>` : ""}
+          <div class="texte">${esc(m.texte)}</div><span class="heure">${dateCourte(m.date)} ${m.heure}</span></div>${choix}`;
       }).join("")}</div>`;
   })() : `<p class="discret">Aucun message pour l'instant.</p>`;
   return `${blocBlessure(p)}
   <div class="grille-boite">
     <section class="carte boite">
       <div class="titre-bloc"><h2>Boîte de réception</h2>
-        <div class="onglets-discipline">${([["tout", "Tout"], ["non-lus", "Non lus"], ["attente", "À répondre"]] as const).map(([f, nom]) =>
+        <div class="onglets-discipline">${([["tout", "Tout"], ["mail", "Mails"], ["messages", "WhatsApp et SMS"], ["non-lus", "Non lus"], ["attente", "À répondre"]] as const).map(([f, nom]) =>
           `<button class="${filtreBoite === f ? "actif" : ""}" data-action="boite-filtre" data-valeur="${f}">${nom}</button>`).join("")}</div></div>
       <div class="boite-corps">
         <div class="liste-boite">${liste || `<p class="discret">Rien ici.</p>`}</div>
@@ -874,13 +879,14 @@ function tableMatchs(r: ResultatTableau): string {
   ${r.effets?.length ? `<ul class="effets">${r.effets.map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}`;
 }
 
-function blocResultats(p: Partie, nombre = 10): string {
+function blocResultats(p: Partie, nombre = 15): string {
   const derniers = p.resultats.slice(-nombre).reverse();
-  if (!derniers.length) return `<section class="carte resultats"><h2>Résultats</h2><p class="discret">Pas encore de tournoi joué.</p></section>`;
+  if (!derniers.length) return `<section class="carte resultats"><h2>Derniers résultats</h2><p class="discret">Pas encore de tournoi joué.</p></section>`;
   return `<section class="carte resultats">
-    <h2>Résultats</h2>
-    ${derniers.map(r => `<details>
-      <summary><span>${dateCourte(r.date)} · ${esc(r.tournoi)} · ${esc(r.tableau)}</span><span class="stade">${stadeLisible(r.stade)}</span><span class="${r.points >= 0 ? "plus" : "moins"}">${signe(r.points)}</span></summary>
+    <h2>Derniers résultats</h2>
+    <div class="entete-resultats tous"><span>Date</span><span>Événement</span><span>Tableau</span><span>Résultat</span><span class="num">Points</span></div>
+    ${derniers.map(r => `<details class="ligne-resultat tous">
+      <summary><span>${dateCourte(r.date)}</span><span class="ellipse" title="${esc(r.tournoi)}">${esc(r.tournoi)}</span><span>${esc(r.tableau)}</span><span>${stadeLisible(r.stade)}</span><span class="num ${r.points >= 0 ? "plus" : "moins"}">${signe(r.points)}</span></summary>
       ${r.interclubs ? "" : `<div class="discret">Tête de série n°${r.teteDeSerie} sur ${r.inscrits} · tableau ${r.numeroTableau} sur ${r.nombreTableaux}</div>`}
       ${tableMatchs(r)}
     </details>`).join("")}
@@ -1043,12 +1049,12 @@ function tableauTournois(p: Partie, tournois: Tournoi[]): string {
     return `<span class="badge-statut ${nb >= cap ? "ko" : nb >= 0.8 * cap ? "presque" : "ok"}">${nb}/${cap}</span>`;
   };
   return `<table class="table-tournois">
-    <tr><th>Nom du tournoi</th><th>Date</th><th>Date limite d'envoi</th><th class="num">Joueurs du club</th><th class="num">Joueurs inscrits</th></tr>
+    <tr><th>Nom du tournoi</th><th>Date</th><th>Séries</th><th>Tableaux</th><th>Date limite d'envoi</th><th class="num">Joueurs du club</th><th class="num">Joueurs inscrits</th></tr>
     ${tournois.map(t => `<tr class="ligne-cliquable ${inscriptionA(p, t.id) ? "inscrit" : ""}" data-action="deplier" data-tournoi="${t.id}" tabindex="0" role="button" aria-expanded="${tournoiDeplie === t.id}">
       <td><b>${esc(t.nom)}</b> <span class="discret">· ${esc(t.ville)}, ${t.distance} km</span>${inscriptionA(p, t.id) ? ` <span class="pastille ok">Inscrit</span>` : ""}</td>
-      <td>${datesTournoi(t)}</td><td>${badgeLimite(t)}</td>
+      <td class="nowrap">${datesTournoi(t)}</td><td class="nowrap">${plageSeries(t)}</td><td class="nowrap">${t.disciplines.map(d => NOMS_DISCIPLINES[d][0]).join(" ")}</td><td class="nowrap">${badgeLimite(t)}</td>
       <td class="num">${t.joueursClub}</td><td class="num">${badgeInscrits(t)}</td>
-    </tr>${tournoiDeplie === t.id ? `<tr class="detail-tournoi"><td colspan="5">${ligneTournoi(p, t)}</td></tr>` : ""}`).join("")}
+    </tr>${tournoiDeplie === t.id ? `<tr class="detail-tournoi"><td colspan="7">${ligneTournoi(p, t)}</td></tr>` : ""}`).join("")}
   </table>`;
 }
 
@@ -1060,16 +1066,16 @@ function ongletTournois(p: Partie): string {
   <div class="grille-tournois">
     <div class="colonne-carte">
       ${carteTournois(p, tournois)}
-      ${blocResultats(p)}
     </div>
     <section class="carte liste-tournois">
       <div class="barre-outils"><h2>Votre recherche</h2>
         <div class="onglets-discipline">${(["detail", "tableau"] as const).map(a => `<button class="${affichageTournois === a ? "actif" : ""}" data-action="affichage" data-affichage="${a}">${a === "detail" ? "Détaillé" : "Tableau"}</button>`).join("")}</div>
         <span class="discret">${tournois.length} tournoi${tournois.length > 1 ? "s" : ""} · ${aVenir} inscription${aVenir > 1 ? "s" : ""} à venir</span></div>
-      <p class="discret">Inscriptions 3 mois avant, clôture 10 jours avant ; les gros tournois affichent complet plus tôt (liste d'attente possible, tranchée à la clôture). L'organisateur valide les inscriptions sous quelques jours. Un tableau par jour : avec les trois disciplines, simple ou mixte le samedi et double le dimanche ; avec double et mixte, double le samedi et mixte le dimanche. Le tirage, la semaine du tournoi, range les inscrits par cote en tableaux de niveau.</p>
+      <details class="aide"><summary>Comment marchent les inscriptions ?</summary><p class="discret">Inscriptions 3 mois avant, clôture 10 jours avant ; les gros tournois affichent complet plus tôt (liste d'attente possible, tranchée à la clôture). L'organisateur valide les inscriptions sous quelques jours. Un tableau par jour : avec les trois disciplines, simple ou mixte le samedi et double le dimanche ; avec double et mixte, double le samedi et mixte le dimanche. Le tirage, la semaine du tournoi, range les inscrits par cote en tableaux de niveau.</p></details>
       ${!tournois.length ? `<p class="discret">Aucun tournoi ne correspond à ces filtres.</p>` : affichageTournois === "tableau" ? tableauTournois(p, tournois) : tournois.map(t => ligneTournoi(p, t)).join("")}
     </section>
-  </div>`;
+  </div>
+  ${blocResultats(p)}`;
 }
 
 // ---------------------------------------------------------------- onglet Club
@@ -1098,7 +1104,7 @@ function ongletRelationsClub(p: Partie): string {
   const partants = connus.filter(m => (p.relations[m.id]?.affinite ?? 0) >= SEUIL_PARTENAIRE).length;
   return `<section class="carte">
     <div class="barre-outils"><h2>Mes relations au club</h2><span class="discret">${connus.length} membres côtoyés · ${partants} prêt${partants > 1 ? "s" : ""} à jouer avec toi</span></div>
-    <p class="discret">À chaque séance, tu joues avec quelques membres présents et l'affinité monte (plus vite avec ceux de ton niveau, et entre jeunes ou entre adultes) ; elle s'estompe un peu chaque semaine. Dès ${SEUIL_PARTENAIRE}, un membre accepte de jouer en double ou en mixte avec toi. En tournoi, les victoires rapprochent (un titre beaucoup), les défaites éloignent, et une série de défaites de plus en plus. Synergie de la paire : de ${synergie(0)} à +${synergie(100)} points de cote selon l'affinité ; un partenaire trouvé au choix : ${SYNERGIE_AU_CHOIX}.</p>
+    <details class="aide"><summary>Comment naissent les affinités ?</summary><p class="discret">À chaque séance, tu joues avec quelques membres présents et l'affinité monte (plus vite avec ceux de ton niveau, et entre jeunes ou entre adultes) ; elle s'estompe un peu chaque semaine. Dès ${SEUIL_PARTENAIRE}, un membre accepte de jouer en double ou en mixte avec toi. En tournoi, les victoires rapprochent (un titre beaucoup), les défaites éloignent, et une série de défaites de plus en plus. Synergie de la paire : de ${synergie(0)} à +${synergie(100)} points de cote selon l'affinité ; un partenaire trouvé au choix : ${SYNERGIE_AU_CHOIX}.</p></details>
     ${connus.length ? `<table class="table-tournois table-club">
       <tr><th>Membre</th>${DISCIPLINES.map(d => `<th>${NOMS_DISCIPLINES[d]}</th>`).join("")}<th>Créneaux</th><th>Affinité</th><th class="num">Séances</th><th class="num">Matchs ensemble</th><th class="num">Synergie</th></tr>
       ${connus.map(m => {
@@ -1778,6 +1784,7 @@ function rendre() {
   }
   // une conversation s'ouvre sur ses derniers messages
   racine.querySelector(".tel-fil")?.scrollTo(0, 1e6);
+  racine.querySelector(".lecture")?.scrollTo(0, 1e6);
   if (idActif) {
     const el = document.getElementById(idActif) as HTMLInputElement | null;
     if (el) { el.focus(); if (curseur != null && "setSelectionRange" in el) el.setSelectionRange(curseur, curseur); }

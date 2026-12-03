@@ -794,3 +794,52 @@ button { border-radius: 3px; }
 .tel-sondage > summary::-webkit-details-marker { display: none; }
 .tel-sondage-corps { display: grid; gap: 0.3rem; margin: 0.4rem 0; padding: 0.5rem 0.6rem; background: var(--surface-2); border: 1px solid var(--bordure); border-radius: 8px; font-size: 0.8rem; }
 .tel-sondage-corps label { display: flex; gap: 0.4rem; align-items: center; }
+
+/* boîte de réception : canaux bien distincts, discussions en bulles, ouverture sur les derniers messages */
+.canal { display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 4px; font-size: 0.85rem; color: #fff; }
+.canal-mail { background: #2f6fd6; }
+.canal-whatsapp { background: #1f9d5b; }
+.canal-sms { background: #6b7a92; }
+.nom-canal { font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; padding: 0 0.3rem; border-radius: 3px; color: #fff; }
+span.nom-canal.canal-mail, span.nom-canal.canal-whatsapp, span.nom-canal.canal-sms { width: auto; height: auto; display: inline-block; }
+.ligne-boite { grid-template-columns: 1.6rem 1fr auto; }
+.tete-lecture { position: sticky; top: -0.8rem; z-index: 1; background: var(--surface); display: flex; align-items: center; gap: 0.5rem; margin-top: -0.8rem; padding-top: 0.8rem; }
+.tete-lecture b { flex: 1; }
+.fil-discussion { gap: 0.35rem; }
+.bulle-lecture { justify-self: start; max-width: 78%; background: var(--surface-2); border: 1px solid var(--bordure); border-radius: 4px 12px 12px 12px; padding: 0.4rem 0.65rem 0.3rem; display: grid; }
+.bulle-lecture.moi { justify-self: end; background: #144d37; border-color: transparent; border-radius: 12px 4px 12px 12px; }
+:root[data-theme="clair"] .bulle-lecture.moi { background: #d9fdd3; }
+.bulle-lecture .auteur { font-size: 0.75rem; color: var(--accent); }
+.bulle-lecture .texte { white-space: pre-line; }
+.bulle-lecture .heure { justify-self: end; font-size: 0.68rem; color: var(--discret); }
+.message-lecture.mail { border-left: 3px solid #2f6fd6; }
+.message-lecture.mail .meta { display: flex; justify-content: space-between; }
+.ligne-boite .canal, .tete-lecture .canal { color: #fff; font-size: 0.95rem; }
+
+/* ==================================================================== tableaux denses, façon jeu de gestion */
+table td, table th { padding: 0.22rem 0.5rem; }
+table th { position: sticky; top: 0; background: var(--surface); z-index: 1; text-align: left; }
+table td.num, table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.table-tournois tr:nth-child(even) td, .table-dense tbody tr:nth-child(even) td { background: rgba(255, 255, 255, 0.025); }
+:root[data-theme="clair"] .table-tournois tr:nth-child(even) td, :root[data-theme="clair"] .table-dense tbody tr:nth-child(even) td { background: rgba(0, 0, 0, 0.025); }
+.table-tournois tr:hover td, .table-dense tbody tr:hover td { background: var(--surface-2); }
+td .badge-classement { font-size: 0.74rem; min-width: 2.1rem; padding: 0.02rem 0.3rem; }
+.table-dense { width: 100%; }
+.table-dense td { font-size: 0.88rem; }
+details.aide { margin: 0 0 0.6rem; }
+details.aide > summary { cursor: pointer; font-size: 0.8rem; color: var(--discret); list-style: none; }
+details.aide > summary::before { content: "ⓘ "; }
+details.aide > summary::-webkit-details-marker { display: none; }
+details.aide[open] > summary { color: var(--texte); }
+.entete-resultats.tous, .ligne-resultat.tous > summary { grid-template-columns: 6.5rem minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 1fr) 4rem; }
+.ellipse { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-tournois th { padding: 0.35rem 0.5rem; }
+.table-tournois td { padding: 0.2rem 0.5rem; }
+.table-tournois td.nowrap, .table-tournois th.nowrap { white-space: nowrap; }
+.ligne-resultat summary { padding: 0.22rem 0; }
+.ligne-resultat:nth-of-type(even) > summary { background: rgba(255, 255, 255, 0.025); }
+:root[data-theme="clair"] .ligne-resultat:nth-of-type(even) > summary { background: rgba(0, 0, 0, 0.025); }
+.ligne-resultat > summary:hover { background: var(--surface-2); }
+.disque-affinite { width: 0.9rem; height: 0.9rem; }
+td button.lien-bouton { padding: 0; line-height: inherit; }
+.resultats details.ligne-resultat { padding: 0; }
