@@ -126,3 +126,41 @@ describe("double séance", () => {
     expect(gainSoirApresMidi).toBeLessThan(gainSoirSeul);
   });
 });
+
+describe("choix de progression", () => {
+  it("les axes de travail progressent plus vite, le reste un peu moins ; un point fort a un plafond plus haut", async () => {
+    const { gainsSeance, nouveauJoueur, rendement, BONUS_AXE, MALUS_HORS_AXE, ECART_TALENT, PARAMETRES_PROGRESSION } = await import("./progression");
+    const { attributsUniformes } = await import("./attributs");
+    const e = nouveauJoueur(attributsUniformes(55));
+    const lecture = { forme: 60, condition: 30, fatigue: 10 };
+    const sp = { id: "club-dirige", duree: 120 };
+    const sans = gainsSeance(e, sp, lecture as never);
+    const avec = gainsSeance({ ...e, axes: ["attaque", "defense"] }, sp, lecture as never);
+    expect(avec.attaque! / sans.attaque!).toBeCloseTo(BONUS_AXE, 5);
+    expect(avec.filet! / sans.filet!).toBeCloseTo(MALUS_HORS_AXE, 5);
+    expect(rendement(70, PARAMETRES_PROGRESSION, ECART_TALENT)).toBeGreaterThan(rendement(70, PARAMETRES_PROGRESSION, 0));
+  });
+
+  it("un match fait progresser dans la discipline jouée", async () => {
+    const { effetsDe } = await import("./progression");
+    const simple = effetsDe({ id: "match-competition", discipline: "simple" });
+    const double = effetsDe({ id: "match-competition", discipline: "double" });
+    expect(simple.endurance!).toBeGreaterThan(double.endurance!);
+    expect(double.reflexes!).toBeGreaterThan(simple.reflexes!);
+  });
+
+  it("chaque joueur a deux points forts et un point faible ; les axes se changent une fois par mois", async () => {
+    const { choisirAxes, nouvellePartie, tirerTalents } = await import("./partie");
+    const { attributsUniformes } = await import("./attributs");
+    const t = tirerTalents(5);
+    expect(Object.values(t).filter(v => v! > 0)).toHaveLength(2);
+    expect(Object.values(t).filter(v => v! < 0)).toHaveLength(1);
+    expect(tirerTalents(5)).toEqual(t);
+    const p = nouvellePartie({ nom: "X", genre: "homme", attributs: attributsUniformes(54) }, 5);
+    expect(p.etat.talents).toEqual(t);
+    const q = choisirAxes(p, ["attaque", "defense"], "double");
+    expect(q.etat.axes).toEqual(["attaque", "defense"]);
+    expect(q.tableauPrioritaire).toBe("double");
+    expect(() => choisirAxes(q, ["filet", "finesse"])).toThrow(/mois/);
+  });
+});

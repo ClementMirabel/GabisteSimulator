@@ -172,6 +172,8 @@ export interface SeanceProgrammee {
   qualiteEncadrement?: number;
   /** thème du jour d'une séance de club : nom et attributs travaillés en priorité */
   theme?: { nom: string; accent: Attribut[] };
+  /** pour un match : la discipline jouée (on progresse dans ce qu'on joue) */
+  discipline?: "simple" | "double" | "mixte";
   /** qualité du jour de la séance (contenu, partenaires, envie) : multiplie la progression ; 1 par défaut */
   variation?: number;
 }

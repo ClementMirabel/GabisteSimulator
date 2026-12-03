@@ -6,7 +6,7 @@
  * Après chaque semaine, une fenêtre résume les tournois joués et les événements marquants.
  * Tout l'état vit dans la partie (moteur) ; l'interface l'affiche et lui envoie les actions.
  */
-import { ATTRIBUTS, INFOS_ATTRIBUTS, attributsUniformes, type FamilleAttribut } from "../moteur/attributs.ts";
+import { ATTRIBUTS, INFOS_ATTRIBUTS, attributsUniformes, type Attribut, type FamilleAttribut } from "../moteur/attributs.ts";
 import {
   GRENOBLE, VILLES, debutSaison, finSaison, libelleSaison, clotureInscriptions, dateDuTableau, libelleTournoi, ouvertureInscriptions, plageSeries, plusJours,
   remplissage,
@@ -21,7 +21,7 @@ import {
   avancerJour, avancerJusquAuTournoi, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
   lectureForme, lireFil, modifiable, etatSelection, planDisponible, choisirPlan, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
-  conflitsInterclubs, pressionDuProchainMatch, categorieJeune, incarnerMembre, membresIncarnables, classementCircuitJeunes, planDisponibleIC, choisirPlanIC, tableauxDeTournoi, rencontreAVenir,
+  conflitsInterclubs, pressionDuProchainMatch, categorieJeune, AXES_PAR_TABLEAU, DELAI_AXES, choisirAxes, incarnerMembre, membresIncarnables, classementCircuitJeunes, planDisponibleIC, choisirPlanIC, tableauxDeTournoi, rencontreAVenir,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
   AU_CHOIX, partenairesPossibles, projeterForme, type RencontreDuJour, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
@@ -361,9 +361,11 @@ function blocAttributs(p: Partie): string {
     <h2>Attributs</h2>
     ${familles.map(f => `<div class="famille"><h3>${NOMS_FAMILLES_ATTRIBUTS[f]}</h3>${ATTRIBUTS.filter(a => INFOS_ATTRIBUTS[a].famille === f).map(a => {
       const v = p.etat.attributs[a], gain = v - p.attributsDebutSaison[a];
-      return `<div class="ligne" title="${esc(INFOS_ATTRIBUTS[a].description)}"><span>${INFOS_ATTRIBUTS[a].nom}</span>${barre(v - 30, 60)}<span class="num">${v.toFixed(1)}</span><span class="gain ${gain >= 0.05 ? "plus" : gain <= -0.05 ? "moins" : ""}">${Math.abs(gain) >= 0.05 ? `${gain > 0 ? "+" : ""}${gain.toFixed(1)}` : ""}</span></div>`;
+      const talent = p.etat.talents?.[a] ?? 0, axe = p.etat.axes?.includes(a);
+      const marque = `${talent > 0 ? ` <span class="talent fort" title="Point fort : ton plafond y est plus haut">★</span>` : talent < 0 ? ` <span class="talent faible" title="Point faible : ton plafond y est plus bas">▼</span>` : ""}${axe ? ` <span class="talent axe" title="Axe de travail : progresse plus vite">⚑</span>` : ""}`;
+      return `<div class="ligne ${axe ? "axe" : ""}" title="${esc(INFOS_ATTRIBUTS[a].description)}"><span>${INFOS_ATTRIBUTS[a].nom}${marque}</span>${barre(v - 30, 60)}<span class="num">${v.toFixed(1)}</span><span class="gain ${gain >= 0.05 ? "plus" : gain <= -0.05 ? "moins" : ""}">${Math.abs(gain) >= 0.05 ? `${gain > 0 ? "+" : ""}${gain.toFixed(1)}` : ""}</span></div>`;
     }).join("")}</div>`).join("")}
-    <p class="discret">Progression depuis le début de la saison. Ce qui compte dans chaque tableau, à toi de le découvrir.</p>
+    <p class="discret">Progression depuis le début de la saison. ★ point fort, ▼ point faible (ton plafond), ⚑ axe de travail. Ce qui compte dans chaque tableau, à toi de le découvrir.</p>
   </section>`;
 }
 
@@ -676,7 +678,7 @@ function ongletEntrainement(p: Partie): string {
         ${calendrierMois(p, true)}
         <p class="legende"><span class="seance club">Club</span><span class="seance midi">Midi</span><span class="seance perso">Perso</span><span class="etiquette-tournoi">Tournoi inscrit</span><span><span class="marque">●</span> jour réglé à part</span></p>
       </section>
-      <div>${panneauJour}${blocEntraineur(p)}</div>
+      <div>${panneauJour}${blocAxes(p)}${blocEntraineur(p)}</div>
     </div>
   </div>`;
 }
@@ -1594,6 +1596,23 @@ function actionsTelephone(p: Partie) {
   return { verre: peutProposerVerre(p), plan: { possible, raison }, expiree: (m: Message) => reponseExpiree(m, p.date) };
 }
 
+/** les axes de travail : un tableau prioritaire et deux attributs qui progressent plus vite (changement une fois par mois) */
+function blocAxes(p: Partie): string {
+  const axes = p.etat.axes ?? [];
+  const bloque = p.axesDepuis && plusJours(p.axesDepuis, DELAI_AXES) > p.date;
+  const choix = (i: number) => `<select name="axe-${i}" class="choix-axe" ${bloque ? "disabled" : ""}>${ATTRIBUTS.map(a =>
+    `<option value="${a}" ${axes[i] === a ? "selected" : ""}>${esc(INFOS_ATTRIBUTS[a].nom)}</option>`).join("")}</select>`;
+  return `<section class="carte axes">
+    <h2>Axes de travail</h2>
+    <p class="discret">Deux attributs travaillés en priorité progressent plus vite (×1,6), le reste un peu moins (×0,85). Les séances du club y penchent souvent. Les matchs, eux, font progresser dans le tableau joué.</p>
+    <div class="tableaux-prioritaires">${DISCIPLINES.map(d => `<button data-action="tableau-prioritaire" data-discipline="${d}" class="${p.tableauPrioritaire === d ? "actif" : ""}" ${bloque ? "disabled" : ""}
+      title="Proposer les axes du ${NOMS_DISCIPLINES[d].toLowerCase()} : ${AXES_PAR_TABLEAU[d].map(a => INFOS_ATTRIBUTS[a].nom.toLowerCase()).join(" et ")}">Priorité ${NOMS_DISCIPLINES[d].toLowerCase()}</button>`).join("")}</div>
+    <div class="axes-choisis">${choix(0)} ${choix(1)}
+      <button class="principal" data-action="choisir-axes" ${bloque ? "disabled" : ""}>Valider</button></div>
+    ${bloque ? `<p class="discret">Choisis le ${dateCourte(p.axesDepuis!)} : on s'y tient au moins un mois (prochain changement le ${dateCourte(plusJours(p.axesDepuis!, DELAI_AXES))}).</p>` : axes.length ? "" : `<p class="discret">Aucun axe pour l'instant : tout progresse au même rythme.</p>`}
+  </section>`;
+}
+
 /** carte de l'entraîneur (onglet Entraînement) : confiance, présence, demandes */
 function blocEntraineur(p: Partie): string {
   const s = p.entraineur ?? SUIVI_INITIAL;
@@ -1714,6 +1733,9 @@ function avancer(p: Partie, f: (p: Partie) => Partie, avecResultats = true) {
   if (resultats.length || evenements.length || messages.length) { bilan = { resultats, evenements, messages }; rendre(); }
 }
 
+/** tableau prioritaire proposé dans la carte des axes, avant validation */
+let tableauEnCours: Discipline | null = null;
+
 function surClic(ev: Event) {
   const cibleClic = ev.target as HTMLElement;
   const el = cibleClic.closest<HTMLElement>("[data-action]");
@@ -1755,6 +1777,18 @@ function surClic(ev: Event) {
     case "jouer": phaseJournee = null; return agir(() => jouerProchainMatch(p));
     case "plan": return agir(() => choisirPlan(p, el.dataset.choix as ChoixPlan | "passer"));
     case "plan-ic": return agir(() => choisirPlanIC(p, el.dataset.choix as ChoixPlan | "passer"));
+    case "tableau-prioritaire": {
+      // propose les axes du tableau dans les deux listes, sans valider
+      const d = el.dataset.discipline as Discipline;
+      AXES_PAR_TABLEAU[d].forEach((a, i) => { const s = document.querySelector<HTMLSelectElement>(`select[name="axe-${i}"]`); if (s) s.value = a; });
+      tableauEnCours = d;
+      document.querySelectorAll(".tableaux-prioritaires button").forEach(b => b.classList.toggle("actif", (b as HTMLElement).dataset.discipline === d));
+      return;
+    }
+    case "choisir-axes": {
+      const axes = [0, 1].map(i => document.querySelector<HTMLSelectElement>(`select[name="axe-${i}"]`)?.value as Attribut);
+      return agir(() => choisirAxes(p, axes, tableauEnCours ?? p.tableauPrioritaire));
+    }
     case "jouer-ic": return agir(() => jouerProchainMatchIC(p));
     case "match-ic": return agir(() => jouerMatchSuivantIC(p));
     case "aller-ic": return agir(() => allerAMonMatchIC(p));

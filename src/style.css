@@ -633,3 +633,12 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .detail-rencontre td:nth-child(2) { text-align: right; }
 .detail-rencontre td.score-match { width: 10rem; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .detail-rencontre td:nth-child(4) { text-align: left; }
+
+/* talents et axes de travail */
+.talent { font-size: 0.75rem; }
+.talent.fort { color: #d4a017; }
+.talent.faible { color: #c0392b; }
+.talent.axe { color: var(--accent); }
+.attributs .ligne.axe > span:first-child { font-weight: 600; }
+.tableaux-prioritaires, .axes-choisis { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0; align-items: center; }
+.tableaux-prioritaires button.actif { background: var(--accent); color: #fff; }

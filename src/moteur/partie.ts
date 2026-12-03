@@ -25,13 +25,13 @@ import {
 } from "./calendrier.ts";
 import { rangClassement, type Classement } from "./classements.ts";
 import {
-  CRENEAUX_GAB, MAX_CRENEAUX_ENCADRES, OBJECTIFS_CLUB, aleaDeCle, creneauxAccessibles, seanceDuCreneauLe, type Creneau, type Genre, type ProfilAcces,
+  CRENEAUX_GAB, MAX_CRENEAUX_ENCADRES, OBJECTIFS_CLUB, THEMES_SEANCE, aleaDeCle, creneauxAccessibles, seanceDuCreneauLe, type Creneau, type Genre, type ProfilAcces,
 } from "./club.ts";
 import { ajusterCotes, type Cotes } from "./cote.ts";
 import { ETAT_FORME_REPOS, avancerJour as avancerJourForme, chargeSeance, lireForme, type LectureForme } from "./forme.ts";
 import { creerHasard, entier, gaussienne, type Hasard } from "./hasard.ts";
 import { DISCIPLINES, classementDeCote, niveauJoueur, probaVictoire, type Discipline } from "./niveau.ts";
-import { avancerJourJoueur, nouveauJoueur, type EtatJoueur } from "./progression.ts";
+import { ECART_TALENT, avancerJourJoueur, nouveauJoueur, type EtatJoueur } from "./progression.ts";
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
 import { DONNEES_CLUB } from "./donnees.ts";
 import {
@@ -296,6 +296,9 @@ export interface Partie {
   planningJeunes?: string;
   /** finale du circuit départemental jeunes : qualification proposée (saison) */
   finaleJeunes?: number;
+  /** tableau prioritaire et date du dernier choix d'axes de travail */
+  tableauPrioritaire?: Discipline;
+  axesDepuis?: string;
   terminee: boolean;
 }
 
@@ -515,7 +518,7 @@ export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
       ...(options.profil ? { profil: options.profil, age: ageDeDepart(options.profil, aleaDeCle(`${graine}|age`)) } : {}),
     },
     date: DEBUT_SAISON,
-    etat: nouveauJoueur(options.attributs, forme),
+    etat: { ...nouveauJoueur(options.attributs, forme), talents: tirerTalents(graine) },
     cotes, classements, pointsEnAttente: zeros(), matchsSaison: zeros(),
     historiqueCotes: [{ date: DEBUT_SAISON, cotes }],
     equipe: null,
@@ -587,7 +590,12 @@ export function seancesDuJour(p: Partie, date: string): SeanceProgrammee[] {
   const vacances = enVacances(date, p.saison ?? 0);
   // l'entraîneur adapte ses thèmes aux demandes du joueur et le conseille plus volontiers s'il lui fait confiance
   const suivi = p.entraineur ?? SUIVI_INITIAL;
-  const souhait = suivi.souhait ? { ...suivi.souhait, chance: CHANCE_THEME_SOUHAITE } : undefined;
+  // un thème demandé à l'entraîneur ; à défaut, ses axes de travail reviennent souvent dans les séances
+  const themeAxe = p.etat.axes?.length
+    ? THEMES_SEANCE.find(t => t.accent[0] === p.etat.axes![jourSemaine(date) % p.etat.axes!.length]) ?? THEMES_SEANCE.find(t => t.accent.some(a => p.etat.axes!.includes(a)))
+    : undefined;
+  const souhait = suivi.souhait && suivi.souhait.jusquau >= date ? { ...suivi.souhait, chance: CHANCE_THEME_SOUHAITE }
+    : themeAxe ? { theme: themeAxe.nom, jusquau: date, chance: 0.4 } : undefined;
   const seance = (c: (typeof accessibles)[number]): SeanceProgrammee => {
     if (vacances && c.seance === "club-dirige") return { id: "jeu-libre", duree: seanceDuCreneauLe(c, date, p.graine).duree };
     const sp = seanceDuCreneauLe(c, date, p.graine, souhait);
@@ -973,7 +981,7 @@ function appliquerJournee(p: Partie, j: JourneeTournoi): { partie: Partie; match
   const t = tournoiDe(p, j.tournoiId)!;
   const d = j.discipline, r = j.resultat, tirage = j.tirage;
   const mesMatchs = r.matchs.filter((m): m is MatchJoue & { pointsJoueur: number } => m.pointsJoueur != null);
-  const matchs = mesMatchs.map(m => ({ id: "match-competition", duree: Math.round(m.duree) }));
+  const matchs = mesMatchs.map(m => ({ id: "match-competition", duree: Math.round(m.duree), discipline: d }));
   const resultat: ResultatTableau = {
     date: j.date, tournoi: libelleTournoi(t), tableau: tirage.nom, discipline: d, stade: r.stade,
     teteDeSerie: tirage.teteDeSerie, inscrits: tirage.inscrits, numeroTableau: tirage.numero, nombreTableaux: tirage.nombreTableaux,
@@ -2035,8 +2043,8 @@ export function terminerJourneeIC(p: Partie): Partie {
     return { poule, rencontre: poule.rencontres.find(r => r.id === rencontre)! };
   });
   const q = appliquerInterclubs({ ...p, journeeIC: null }, j.date, j.interclubs, new Map(j.points), jouees, j.hasard);
-  const mesMatchs = j.ordre.filter(m => m.joueur).length;
-  return finirJour(q, Array.from({ length: mesMatchs }, () => ({ id: "match-competition", duree: 35 })));
+  const disc = (code: string): Discipline => (code.startsWith("S") ? "simple" : code.startsWith("DX") ? "mixte" : "double");
+  return finirJour(q, j.ordre.filter(m => m.joueur).map(m => ({ id: "match-competition", duree: 35, discipline: disc(m.code) })));
 }
 
 /** un jour de plus, en jouant d'un bloc la journée de tournoi ou d'interclubs en cours (simulations, tests) */
@@ -2616,5 +2624,39 @@ export function incarnerMembre(nomMembre: string, graine: number): Partie {
   return {
     ...p0, creneauxAttribues: attribues, creneauxProposes: ouverts,
     programme: { ...p0.programme, creneaux: [...attribues, ...midis] },
+  };
+}
+
+// ---------------------------------------------------------------- talents et axes de travail
+
+/** deux points forts et un point faible, tirés de la graine (hors attributs mentaux) */
+export function tirerTalents(graine: number): Partial<Record<Attribut, number>> {
+  const candidats = ATTRIBUTS.filter(a => a !== "lectureJeu" && a !== "sangFroid")
+    .map(a => ({ a, x: aleaDeCle(`${graine}|talent|${a}`) })).sort((u, v) => u.x - v.x).map(({ a }) => a);
+  return { [candidats[0]]: ECART_TALENT, [candidats[1]]: ECART_TALENT, [candidats[2]]: -ECART_TALENT };
+}
+
+/** les axes de travail proposés pour chaque tableau prioritaire */
+export const AXES_PAR_TABLEAU: Record<Discipline, Attribut[]> = {
+  simple: ["deplacement", "endurance"],
+  double: ["attaque", "defense"],
+  mixte: ["filet", "serviceRetour"],
+};
+
+/** délai minimal entre deux changements d'axes */
+export const DELAI_AXES = 28;
+
+/**
+ * le joueur choisit ses deux axes de travail (et son tableau prioritaire) :
+ * ils progressent plus vite, les séances du club y penchent ; changement
+ * possible une fois par mois
+ */
+export function choisirAxes(p: Partie, axes: Attribut[], tableau?: Discipline): Partie {
+  const uniques = [...new Set(axes)];
+  if (uniques.length !== 2) throw new Error("Choisis deux axes de travail.");
+  if (p.axesDepuis && plusJours(p.axesDepuis, DELAI_AXES) > p.date) throw new Error(`Axes déjà choisis le ${p.axesDepuis.slice(8, 10)}/${p.axesDepuis.slice(5, 7)} : on s'y tient au moins un mois.`);
+  return {
+    ...p, etat: { ...p.etat, axes: uniques }, axesDepuis: p.date, ...(tableau ? { tableauPrioritaire: tableau } : {}),
+    journal: [...p.journal, { date: p.date, type: "entrainement", texte: `Nouveaux axes de travail : ${uniques.map(a => INFOS_ATTRIBUTS[a].nom.toLowerCase()).join(" et ")}${tableau ? ` (priorité au ${NOMS_DISCIPLINES[tableau]})` : ""}.` }],
   };
 }

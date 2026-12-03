@@ -28,6 +28,13 @@
 import { ATTRIBUTS, ATTRIBUTS_PHYSIQUES, type Attribut, type Attributs } from "./attributs.ts";
 import { ETAT_FORME_REPOS, ajouterCharge, avancerJour, chargeSeance, lireForme, type EtatForme, type LectureForme } from "./forme.ts";
 import { chargeDe, typeSeance, type Filiere, type Pratique, type SeanceProgrammee } from "./seances.ts";
+import { POIDS_DISCIPLINES } from "./niveau.ts";
+
+/** multiplicateur des gains sur les deux axes de travail choisis, et sur le reste */
+export const BONUS_AXE = 1.6;
+export const MALUS_HORS_AXE = 0.85;
+/** écart de plafond d'un talent (point fort) ou d'un point faible */
+export const ECART_TALENT = 8;
 
 export interface ParametresProgression {
   /** points gagnés par heure, pour un effet 1, à efficacité 1 */
@@ -80,8 +87,9 @@ export function qualiteDuJour(forme: number, filiere?: Filiere): number {
   return filiere === "vitesse" ? q * q : q;
 }
 
-export function rendement(x: number, p: ParametresProgression = PARAMETRES_PROGRESSION): number {
-  return borne((p.potentiel - x) / (p.potentiel - p.plancher), 0, 1);
+export function rendement(x: number, p: ParametresProgression = PARAMETRES_PROGRESSION, ecartPlafond = 0): number {
+  const plafond = p.potentiel + ecartPlafond;
+  return borne((plafond - x) / (plafond - p.plancher), 0, 1);
 }
 
 export interface EtatJoueur {
@@ -93,6 +101,10 @@ export interface EtatJoueur {
   dernierStimulus: Partial<Record<Attribut, number>>;
   /** numéro du jour courant depuis le début de la simulation */
   jour: number;
+  /** talents : plafond plus haut (points forts) ou plus bas (point faible) selon l'attribut */
+  talents?: Partial<Record<Attribut, number>>;
+  /** les deux attributs travaillés en priorité : ils progressent plus vite, le reste un peu moins */
+  axes?: Attribut[];
 }
 
 export const nouveauJoueur = (attributs: Attributs, forme: EtatForme = ETAT_FORME_REPOS): EtatJoueur =>
@@ -105,6 +117,12 @@ export const nouveauJoueur = (attributs: Attributs, forme: EtatForme = ETAT_FORM
  */
 export function effetsDe(sp: SeanceProgrammee): Partial<Record<Attribut, number>> {
   const t = typeSeance(sp.id);
+  // un match fait progresser dans la discipline jouée : ses attributs, selon leur poids
+  if (sp.discipline) {
+    const effets: Partial<Record<Attribut, number>> = { lectureJeu: 0.5, sangFroid: 0.6 };
+    for (const [a, w] of Object.entries(POIDS_DISCIPLINES[sp.discipline]) as [Attribut, number][]) effets[a] = (effets[a] ?? 0) + w * 3;
+    return effets;
+  }
   if (t.cibleLibre && sp.cible) return { ...t.effets, [sp.cible]: 2 };
   if (!sp.theme) return t.effets;
   const effets: Partial<Record<Attribut, number>> = Object.fromEntries(
@@ -129,7 +147,8 @@ export function gainsSeance(
   const gains: Partial<Attributs> = {};
   for (const [a, effet] of Object.entries(effets) as [Attribut, number][]) {
     const x = e.attributs[a];
-    gains[a] = commun * effet * efficacitePratique(t.pratique, x) * rendement(x, p);
+    const axe = !e.axes?.length ? 1 : e.axes.includes(a) ? BONUS_AXE : MALUS_HORS_AXE;
+    gains[a] = commun * effet * efficacitePratique(t.pratique, x) * rendement(x, p, e.talents?.[a] ?? 0) * axe;
   }
   return gains;
 }
@@ -159,7 +178,7 @@ export function avancerJourJoueur(
     if (depuis > p.delaiDesentrainement && attributs[a] > p.plancher)
       attributs[a] -= p.tauxDesentrainement * (attributs[a] - p.plancher);
   }
-  return { attributs, forme: avancerJour(e.forme, charge), semaine, dernierStimulus, jour: e.jour + 1 };
+  return { ...e, attributs, forme: avancerJour(e.forme, charge), semaine, dernierStimulus, jour: e.jour + 1 };
 }
 
 export interface JourProgression extends LectureForme {
