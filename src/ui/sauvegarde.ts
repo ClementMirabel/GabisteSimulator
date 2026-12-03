@@ -1,6 +1,22 @@
 /** Sauvegarde de la partie dans le navigateur (localStorage). */
 import { ANCIENS_CRENEAUX } from "../moteur/club.ts";
 import { completerCalendrier, tirerTalents, type Partie } from "../moteur/partie.ts";
+import { POINTS_PAR_NIVEAU } from "../moteur/progression.ts";
+import { SUCCES } from "../moteur/succes.ts";
+
+/**
+ * les points passent à 5 par niveau et les succès en rapportent : une partie
+ * plus ancienne convertit ses points et reçoit ceux de ses succès déjà
+ * obtenus (sauf ceux d'un membre incarné, acquis avant le jeu)
+ */
+function migrerPoints(p: Partie): void {
+  if (p.etat.unitePoints === POINTS_PAR_NIVEAU) return;
+  const debut = p.historiqueCotes[0]?.date;
+  const succes = (p.succes ?? []).filter(x => !(p.joueur.incarne && x.date === debut))
+    .reduce((s, x) => s + (SUCCES.find(y => y.id === x.id)?.points ?? 0), 0);
+  p.etat.points = (p.etat.points ?? 0) * POINTS_PAR_NIVEAU + succes;
+  p.etat.unitePoints = POINTS_PAR_NIVEAU;
+}
 
 /** les créneaux renommés depuis : la sauvegarde reprend leurs nouveaux identifiants */
 function migrerCreneaux(p: Partie): void {
@@ -22,6 +38,7 @@ export function charger(): Partie | null {
     migrerCreneaux(p);
     // les parties commencées avant les talents en reçoivent, tirés de leur graine
     p.etat.talents ??= tirerTalents(p.graine);
+    migrerPoints(p);
     return completerCalendrier(p);
   } catch {
     return null;
@@ -49,5 +66,6 @@ export async function importer(fichier: File): Promise<Partie> {
   if (p.version !== 8 || !p.etat || !p.calendrier) throw new Error("fichier de sauvegarde invalide");
   migrerCreneaux(p);
   p.etat.talents ??= tirerTalents(p.graine);
+  migrerPoints(p);
   return completerCalendrier(p);
 }

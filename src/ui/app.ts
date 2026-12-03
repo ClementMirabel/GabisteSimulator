@@ -34,7 +34,7 @@ import { CODES_IC, DIVISIONS, pointsDuMatch, classementPoule as classementPouleI
 import { charger, effacer, enregistrer, exporter, importer } from "./sauvegarde.ts";
 import { PROFILS, parametresDuJoueur, type Profil } from "../moteur/profils.ts";
 import { STYLES, STYLES_JEU, type StyleJeu } from "../moteur/styles.ts";
-import { coutPoint, xpPourNiveau } from "../moteur/progression.ts";
+import { COUT_POINT, POINTS_PAR_NIVEAU, coutPoint, xpPourNiveau } from "../moteur/progression.ts";
 import { PLANS, type ChoixPlan } from "../moteur/plans.ts";
 import { boutonTelephone, notifications, panneauTelephone, type EtatTelephone } from "./telephone.ts";
 import { SEUIL_PLAN, peutDemanderPlan, tauxPresence, SUIVI_INITIAL, DELAI_PLAN } from "../moteur/entraineur.ts";
@@ -311,7 +311,7 @@ function blocSucces(p: Partie): string {
     <div class="titre-bloc"><h2>Succès</h2><span class="discret">${obtenus.size} / ${SUCCES.length}</span></div>
     <ul>${liste.map(s => `<li class="${obtenus.has(s.id) ? "obtenu" : ""}" title="${esc(s.description)}">
       <span class="medaille" aria-hidden="true">${obtenus.has(s.id) ? "★" : "☆"}</span>
-      <span><b>${esc(s.nom)}</b><br><span class="discret">${esc(s.description)}${obtenus.has(s.id) ? ` · ${dateCourte(obtenus.get(s.id)!)}` : ""}</span></span>
+      <span><b>${esc(s.nom)}</b> <span class="points-succes">+${s.points} pts</span><br><span class="discret">${esc(s.description)}${obtenus.has(s.id) ? ` · ${dateCourte(obtenus.get(s.id)!)}` : ""}</span></span>
     </li>`).join("")}</ul>
   </section>`;
 }
@@ -399,13 +399,13 @@ function blocAttributs(p: Partie): string {
       const marque = talent > 0 ? `<span class="talent fort" title="Point fort : ton plafond y est plus haut">★</span>` : talent < 0 ? `<span class="talent faible" title="Point faible : ton plafond y est plus bas">▼</span>` : "";
       const cout = coutPoint(p.etat, a, parametresDuJoueur(p.joueur.profil, p.joueur.age));
       const plus = !(p.etat.points ?? 0) ? `<span></span>` : cout == null ? `<span class="plafond" title="Plafond atteint">max</span>`
-        : `<button class="placer" data-action="placer-point" data-attribut="${a}" ${cout > (p.etat.points ?? 0) || p.journee || p.journeeIC ? "disabled" : ""} title="+1 pour ${cout} point${cout > 1 ? "s" : ""}">+${cout > 1 ? `<small>${cout}</small>` : ""}</button>`;
+        : `<button class="placer" data-action="placer-point" data-attribut="${a}" ${cout > (p.etat.points ?? 0) || p.journee || p.journeeIC ? "disabled" : ""} title="+1 pour ${cout} points">+${cout > COUT_POINT ? `<small>${cout}</small>` : ""}</button>`;
       const tendance = gain >= 0.5 ? `<span class="tendance plus" title="+${gain.toFixed(1)} depuis le début de la saison">▲</span>` : gain <= -0.5 ? `<span class="tendance moins" title="${gain.toFixed(1)} depuis le début de la saison">▼</span>` : `<span class="tendance"></span>`;
       return `<div class="attribut ${(p.etat.points ?? 0) ? "avec-points" : ""}" title="${esc(`${INFOS_ATTRIBUTS[a].nom} : ${INFOS_ATTRIBUTS[a].description}`)}">
         <span class="tri">${TRIGRAMMES[a]}</span><span class="nom-attr">${INFOS_ATTRIBUTS[a].nom}${marque}</span>${tendance}<span class="val nv-${niveauAttribut(v)}">${Math.round(v)}</span>${plus}</div>`;
     }).join("")}</div>`).join("")}</div>
     <p class="discret legende-attributs"><span class="val nv-1">40</span><span class="val nv-2">50</span><span class="val nv-3">60</span><span class="val nv-4">70</span><span class="val nv-5">80</span><span class="val nv-6">90</span>
-      ★ point fort · ▼ point faible · ▲▼ tendance de la saison · + placer un point (2 ou 3 près du plafond)</p>
+      ★ point fort · ▼ point faible · ▲▼ tendance de la saison · + : +1 pour ${COUT_POINT} points (${2 * COUT_POINT} puis ${3 * COUT_POINT} près du plafond)</p>
   </section>`;
 }
 
@@ -1776,7 +1776,7 @@ function blocNiveau(p: Partie): string {
     <div class="ligne-niveau"><span class="niveau-grand">Niv. ${niveau}</span>${barre(xp, seuil, "xp")}<span class="discret">${Math.floor(xp)} / ${seuil} XP</span></div>
     ${points ? `<p><b>${points} point${points > 1 ? "s" : ""} à placer</b> dans tes attributs. <button class="lien-bouton" data-action="onglet" data-onglet="joueur">Les placer</button></p>`
       : `<p class="discret">Aucun point à placer pour l'instant.</p>`}
-    <details class="aide"><summary>Comment gagner de l'expérience ?</summary><p class="discret">Chaque séance et chaque match rapportent de l'expérience selon leur charge (durée × intensité), et davantage s'ils sont de qualité : encadrés par un coach, variés, et pas joués épuisé. Un match de compétition compte plus. Chaque niveau donne un point : +1 sur l'attribut de ton choix, deux ou trois points en approchant de ton plafond. Les séances font aussi progresser un peu, d'elles-mêmes, ce qu'elles travaillent.</p></details>
+    <details class="aide"><summary>Comment gagner de l'expérience ?</summary><p class="discret">Chaque séance et chaque match rapportent de l'expérience selon leur charge (durée × intensité), et davantage s'ils sont de qualité : encadrés par un coach, variés, et pas joués épuisé. Un match de compétition compte plus. Chaque niveau donne ${POINTS_PAR_NIVEAU} points, et chaque succès débloqué en donne autant (le double pour les plus durs). Un +1 sur l'attribut de ton choix coûte ${COUT_POINT} points, ${2 * COUT_POINT} puis ${3 * COUT_POINT} en approchant de ton plafond. Les séances font aussi progresser un peu, d'elles-mêmes, ce qu'elles travaillent.</p></details>
   </section>`;
 }
 

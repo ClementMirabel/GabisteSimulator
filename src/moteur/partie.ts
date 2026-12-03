@@ -31,7 +31,7 @@ import { ajusterCotes, type Cotes } from "./cote.ts";
 import { ETAT_FORME_REPOS, avancerJour as avancerJourForme, chargeSeance, lireForme, type LectureForme } from "./forme.ts";
 import { creerHasard, entier, gaussienne, type Hasard } from "./hasard.ts";
 import { DISCIPLINES, POIDS_DISCIPLINES, classementDeCote, coteDeNote, niveauJoueur, noteDiscipline, probaVictoire, type Discipline } from "./niveau.ts";
-import { ECART_TALENT, avancerJourJoueur, nouveauJoueur, placerPoint, type EtatJoueur } from "./progression.ts";
+import { ECART_TALENT, POINTS_PAR_NIVEAU, avancerJourJoueur, nouveauJoueur, placerPoint, type EtatJoueur } from "./progression.ts";
 import { styleProche, talentsDuStyle, type StyleJeu } from "./styles.ts";
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
 import { DONNEES_CLUB } from "./donnees.ts";
@@ -519,7 +519,7 @@ export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
       ...(options.style ? { style: options.style } : {}),
     },
     date: DEBUT_SAISON,
-    etat: { ...nouveauJoueur(options.attributs, forme), talents: options.style ? talentsDuStyle(options.style) : tirerTalents(graine), niveau: 1, xp: 0, points: 0 },
+    etat: { ...nouveauJoueur(options.attributs, forme), talents: options.style ? talentsDuStyle(options.style) : tirerTalents(graine), niveau: 1, xp: 0, points: 0, unitePoints: POINTS_PAR_NIVEAU },
     cotes, classements, pointsEnAttente: zeros(), matchsSaison: zeros(),
     historiqueCotes: [{ date: DEBUT_SAISON, cotes }],
     equipe: null,
@@ -1045,7 +1045,8 @@ function appliquerJournee(p: Partie, j: JourneeTournoi): { partie: Partie; match
       ...p,
       relations,
       messages,
-      etat: { ...p.etat, attributs },
+      // chaque succès débloqué donne des points à placer
+      etat: { ...p.etat, attributs, points: (p.etat.points ?? 0) + nouveaux.reduce((s, x) => s + x.points, 0) },
       historiqueMatchs,
       succes: [...(p.succes ?? []), ...nouveaux.map(x => ({ id: x.id, date: j.date }))],
       pointsEnAttente: { ...p.pointsEnAttente, [d]: p.pointsEnAttente[d] + r.pointsCote },
@@ -1056,7 +1057,7 @@ function appliquerJournee(p: Partie, j: JourneeTournoi): { partie: Partie; match
         ...(circuit && !dejaCompte ? [{ date: j.date, type: "tournoi" as const, texte: `Circuit ${circuit === "TDJ" ? "départemental" : "régional"} jeunes : +${ptsCircuit} pts (total ${circuitsJeunes![circuit]}).` }] : []),
         { date: j.date, type: "tournoi", texte: `${libelleTournoi(t)}, ${tirage.nom} : ${bilan} (${r.victoires} V / ${r.defaites} D, ${r.pointsCote >= 0 ? "+" : ""}${r.pointsCote} pts).` },
         ...effets.map(e => ({ date: j.date, type: "progres" as const, texte: e })),
-        ...nouveaux.map(x => ({ date: j.date, type: "succes" as const, texte: `Succès débloqué : ${x.nom} (${x.description.toLowerCase()}).` })),
+        ...nouveaux.map(x => ({ date: j.date, type: "succes" as const, texte: `Succès débloqué : ${x.nom} (${x.description.toLowerCase()}) · +${x.points} points à placer.` })),
         ...evenementsRelation],
       journee: null,
     },
@@ -1101,8 +1102,12 @@ function miseAJourClassement(p: Partie, date: string): Partie {
   const nouveaux = succesDebloques((suite.succes ?? []).map(x => x.id), {
     tousLesMatchs: suite.historiqueMatchs ?? [], matchsDuJour: [], tableauxJoues: tableauxDeTournoi(suite.resultats).length, meilleurClassement: meilleurClassement(suite),
   });
-  for (const x of nouveaux) suite.journal.push({ date, type: "succes", texte: `Succès débloqué : ${x.nom} (${x.description.toLowerCase()}).` });
-  return { ...suite, objectifsAtteints: atteints, succes: [...(suite.succes ?? []), ...nouveaux.map(x => ({ id: x.id, date }))] };
+  for (const x of nouveaux) suite.journal.push({ date, type: "succes", texte: `Succès débloqué : ${x.nom} (${x.description.toLowerCase()}) · +${x.points} points à placer.` });
+  const bonus = nouveaux.reduce((s, x) => s + x.points, 0);
+  return {
+    ...suite, objectifsAtteints: atteints, succes: [...(suite.succes ?? []), ...nouveaux.map(x => ({ id: x.id, date }))],
+    ...(bonus ? { etat: { ...suite.etat, points: (suite.etat.points ?? 0) + bonus } } : {}),
+  };
 }
 
 // ---------------------------------------------------------------- jour par jour

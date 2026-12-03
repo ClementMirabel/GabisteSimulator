@@ -38,12 +38,14 @@ import { POIDS_DISCIPLINES } from "./niveau.ts";
 /** part de la progression qui reste automatique (le contenu des séances et des matchs) ; le reste passe par les points */
 export const PART_AUTOMATIQUE = 1 / 3;
 /** expérience par unité de charge (UA), avant qualité */
-export const XP_PAR_UA = 0.015;
+export const XP_PAR_UA = 0.0054;
 /** une séance encadrée par un coach, un match de compétition : plus d'expérience */
 export const BONUS_XP_COACH = 1.25;
 export const BONUS_XP_MATCH = 1.5;
-/** points gagnés à chaque niveau */
-export const POINTS_PAR_NIVEAU = 1;
+/** points gagnés à chaque niveau (un succès en donne autant, ou le double s'il est difficile) */
+export const POINTS_PAR_NIVEAU = 5;
+/** coût d'un +1 sur un attribut, loin du plafond (le double, puis le triple en s'en approchant) */
+export const COUT_POINT = 5;
 /** expérience pour passer du niveau n au suivant */
 export const xpPourNiveau = (n: number) => 25 + 2 * (n - 1);
 /** écart de plafond d'un talent (point fort) ou d'un point faible */
@@ -120,6 +122,8 @@ export interface EtatJoueur {
   niveau?: number;
   xp?: number;
   points?: number;
+  /** unité des points (5 par niveau) : absente dans les parties d'avant les succès qui rapportent */
+  unitePoints?: number;
 }
 
 export const nouveauJoueur = (attributs: Attributs, forme: EtatForme = ETAT_FORME_REPOS): EtatJoueur =>
@@ -179,7 +183,7 @@ export function xpSeance(e: EtatJoueur, sp: SeanceProgrammee, lecture: LectureFo
   const max = t.filiere ? p.maxParFiliere[t.filiere] : undefined;
   const auQuota = max != null && e.semaine.filter(s => s.filiere === t.filiere).length >= max;
   // un profil à fort potentiel (un jeune) apprend plus de chaque séance
-  const potentiel = Math.pow(p.potentiel / PARAMETRES_PROGRESSION.potentiel, 2);
+  const potentiel = Math.pow(p.potentiel / PARAMETRES_PROGRESSION.potentiel, 5);
   return XP_PAR_UA * chargeSeance(chargeDe(sp)) * (p.taux / PARAMETRES_PROGRESSION.taux) * potentiel * qualiteDuJour(lecture.forme, t.filiere)
     * Math.pow(p.monotonie, repetitions) * (auQuota ? p.horsQuota : 1)
     * (t.encadrement === "coach" ? BONUS_XP_COACH : 1) * (sp.qualiteEncadrement ?? 1) * (t.famille === "competition" ? BONUS_XP_MATCH : 1);
@@ -188,10 +192,10 @@ export function xpSeance(e: EtatJoueur, sp: SeanceProgrammee, lecture: LectureFo
 /** plafond d'un attribut : le potentiel du joueur, déplacé par ses talents */
 export const plafondDe = (e: EtatJoueur, a: Attribut, p: ParametresProgression = PARAMETRES_PROGRESSION) => p.potentiel + (e.talents?.[a] ?? 0);
 
-/** coût en points d'un +1 sur un attribut : 1, puis 2 et 3 en approchant du plafond ; null au plafond */
+/** coût en points d'un +1 sur un attribut : 5, puis 10 et 15 en approchant du plafond ; null au plafond */
 export function coutPoint(e: EtatJoueur, a: Attribut, p: ParametresProgression = PARAMETRES_PROGRESSION): number | null {
   const reste = plafondDe(e, a, p) - e.attributs[a];
-  return reste < 1 ? null : reste <= 4 ? 3 : reste <= 12 ? 2 : 1;
+  return reste < 1 ? null : COUT_POINT * (reste <= 4 ? 3 : reste <= 12 ? 2 : 1);
 }
 
 /** place des points sur un attribut (+1 par achat) */

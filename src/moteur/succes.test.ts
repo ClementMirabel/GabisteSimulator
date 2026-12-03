@@ -58,3 +58,18 @@ describe("succès", () => {
     expect(p.resultats.some(r => r.effets?.length)).toBe(true);
   });
 });
+
+describe("points des succès", () => {
+  it("un succès donne 5 points à placer, 10 pour les plus durs ; ils s'ajoutent à ceux des niveaux", async () => {
+    const { SUCCES } = await import("./succes");
+    const { avancerSemaine, inscriptionConseillee, nouvellePartie } = await import("./partie");
+    const { attributsUniformes } = await import("./attributs");
+    expect(SUCCES.find(s => s.id === "premiere-victoire")!.points).toBe(5);
+    expect(SUCCES.find(s => s.id === "titre")!.points).toBe(10);
+    let p = nouvellePartie({ nom: "X", genre: "homme", attributs: attributsUniformes(54), profil: "adulte" }, 3);
+    for (let s = 0; s < 16; s++) { if (s % 2 === 0) p = inscriptionConseillee(p); p = avancerSemaine(p); }
+    expect((p.succes ?? []).length).toBeGreaterThan(0);
+    const points = (p.succes ?? []).reduce((a, x) => a + SUCCES.find(s => s.id === x.id)!.points, 0);
+    expect(p.etat.points).toBe(((p.etat.niveau ?? 1) - 1) * 5 + points);
+  }, 20000);
+});

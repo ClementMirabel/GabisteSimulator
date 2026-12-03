@@ -141,19 +141,19 @@ describe("choix de progression", () => {
     expect(xpSeance(e, { id: "match-competition", duree: 120 }, lecture)).toBeGreaterThan(xpSeance(e, { id: "jeu-libre", duree: 120 }, lecture));
   });
 
-  it("chaque niveau donne un point ; un point vaut +1, plus cher près du plafond, impossible au plafond", async () => {
+  it("chaque niveau donne 5 points ; un +1 en coûte 5, plus cher près du plafond, impossible au plafond", async () => {
     const { gagnerXp, nouveauJoueur, placerPoint, coutPoint, xpPourNiveau, PARAMETRES_PROGRESSION } = await import("./progression");
     const { attributsUniformes } = await import("./attributs");
     let e: import("./progression").EtatJoueur = { ...nouveauJoueur(attributsUniformes(55)), niveau: 1, xp: 0, points: 0 };
     e = gagnerXp(e, xpPourNiveau(1) + xpPourNiveau(2) + 3);
     expect(e.niveau).toBe(3);
-    expect(e.points).toBe(2);
+    expect(e.points).toBe(10);
     expect(e.xp).toBeCloseTo(3, 5);
     const apres = placerPoint(e, "revers");
     expect(apres.attributs.revers).toBe(56);
-    expect(apres.points).toBe(1);
+    expect(apres.points).toBe(5);
     const proche = { ...e, attributs: { ...e.attributs, revers: PARAMETRES_PROGRESSION.potentiel - 3 } };
-    expect(coutPoint(proche, "revers")).toBe(3);
+    expect(coutPoint(proche, "revers")).toBe(15);
     expect(() => placerPoint(proche, "revers")).toThrow(/points/);
     expect(coutPoint({ ...e, attributs: { ...e.attributs, revers: PARAMETRES_PROGRESSION.potentiel } }, "revers")).toBeNull();
   });
@@ -179,7 +179,7 @@ describe("choix de progression", () => {
     expect(p.etat.talents![STYLES.attaquant.faible]).toBeLessThan(0);
     expect(p.joueur.style).toBe("attaquant");
     expect(() => placerPointJoueur(p, "attaque")).toThrow();
-    expect(placerPointJoueur({ ...p, etat: { ...p.etat, points: 1 } }, "attaque").etat.attributs.attaque).toBe(55);
+    expect(placerPointJoueur({ ...p, etat: { ...p.etat, points: 5 } }, "attaque").etat.attributs.attaque).toBe(55);
   });
 
 });

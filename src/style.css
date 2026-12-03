@@ -890,3 +890,5 @@ button.placer:disabled { background: var(--surface-2); color: var(--discret); }
 .barre.xp > span { background: var(--serie-1); }
 .niveau-lateral { font-size: 0.68rem; font-weight: 700; color: #9fb3d4; border: 1px solid #22314a; border-radius: 3px; padding: 0 0.3rem; }
 .carte-identite button.pastille-nombre { border: none; cursor: pointer; }
+.points-succes { font-size: 0.68rem; font-weight: 700; color: var(--accent); }
+.succes li:not(.obtenu) .points-succes { color: var(--discret); }

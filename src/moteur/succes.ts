@@ -77,7 +77,14 @@ export interface Succes {
   id: string;
   nom: string;
   description: string;
+  /** points d'attributs gagnés en le débloquant (un niveau en donne autant que POINTS_SUCCES) */
+  points: number;
 }
+
+/** points d'un succès ordinaire, et d'un succès difficile */
+export const POINTS_SUCCES = 5;
+export const POINTS_SUCCES_DIFFICILE = 10;
+const DIFFICILES = new Set(["battre-N2", "battre-N1", "exploit-10", "titre", "trente-tableaux", "classe-N3"]);
 
 /** ce que l'on sait au moment de vérifier les succès */
 export interface ContexteSucces {
@@ -93,7 +100,7 @@ export interface ContexteSucces {
 
 const SERIES_A_BATTRE: Classement[] = ["R6", "R5", "R4", "N3", "N2", "N1"];
 
-export const SUCCES: readonly (Succes & { test: (c: ContexteSucces) => boolean })[] = [
+const SUCCES_SANS_POINTS: readonly (Omit<Succes, "points"> & { test: (c: ContexteSucces) => boolean })[] = [
   { id: "premiere-victoire", nom: "Première victoire", description: "Gagner un match en tournoi", test: c => c.matchsDuJour.some(m => m.victoire) },
   ...SERIES_A_BATTRE.map(serie => ({
     id: `battre-${serie}`, nom: `Battre mon premier ${serie}`, description: `Gagner un match contre un joueur classé ${serie} ou mieux`,
@@ -116,8 +123,11 @@ export const SUCCES: readonly (Succes & { test: (c: ContexteSucces) => boolean }
   })),
 ];
 
+export const SUCCES: readonly (Succes & { test: (c: ContexteSucces) => boolean })[] =
+  SUCCES_SANS_POINTS.map(s => ({ ...s, points: DIFFICILES.has(s.id) ? POINTS_SUCCES_DIFFICILE : POINTS_SUCCES }));
+
 /** succès nouvellement débloqués */
 export function succesDebloques(dejaObtenus: readonly string[], c: ContexteSucces): Succes[] {
-  return SUCCES.filter(s => !dejaObtenus.includes(s.id) && s.test(c)).map(({ id, nom, description }) => ({ id, nom, description }));
+  return SUCCES.filter(s => !dejaObtenus.includes(s.id) && s.test(c)).map(({ id, nom, description, points }) => ({ id, nom, description, points }));
 }
 
