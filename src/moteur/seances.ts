@@ -135,7 +135,7 @@ export const CATALOGUE: readonly TypeSeance[] = [
   // ---- formats complets
   { id: "club-dirige", nom: "Entraînement dirigé du club", famille: "formats", duree: 120, intensite: 5, pratique: "variee", encadrement: "groupe", contenuVarie: true, effets: { ...TOUT_LE_JEU, lectureJeu: 0.5 } },
   { id: "cours-particulier", nom: "Cours particulier avec un coach", famille: "formats", duree: 60, intensite: 6, pratique: "variee", encadrement: "coach", cibleLibre: true, effets: {} },
-  { id: "stage-intensif", nom: "Stage intensif (journée, 2 séances)", famille: "formats", duree: 300, intensite: 6, pratique: "variee", encadrement: "coach", contenuVarie: true, effets: { ...TOUT_LE_JEU, lectureJeu: 1, sangFroid: 0.5 } },
+  { id: "stage-intensif", nom: "Stage (journée, 2 séances de 2 h avec pauses)", famille: "formats", duree: 240, intensite: 4, pratique: "variee", encadrement: "coach", contenuVarie: true, effets: { ...TOUT_LE_JEU, lectureJeu: 1, sangFroid: 0.5 } },
 
   // ---- hors terrain : tactique, mental, récupération
   { id: "video-ses-matchs", nom: "Analyse vidéo de ses propres matchs", famille: "hors-terrain", duree: 60, intensite: 1, pratique: "hors-terrain", encadrement: "seul", effets: { lectureJeu: 2 } },

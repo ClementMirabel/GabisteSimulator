@@ -98,3 +98,15 @@ describe("partenaires en tournoi", () => {
     }
   });
 });
+
+describe("affinité selon la génération", () => {
+  it("entre jeunes ou entre adultes elle monte plus vite, entre un jeune et un adulte plus lentement ; une perte reste entière", async () => {
+    const { gainSelonGeneration } = await import("./relations");
+    expect(gainSelonGeneration(4, true, true)).toBe(5);
+    expect(gainSelonGeneration(4, false, false)).toBe(5);
+    expect(gainSelonGeneration(4, true, false)).toBe(2);
+    expect(gainSelonGeneration(4, false, true)).toBe(2);
+    expect(gainSelonGeneration(1, true, false)).toBe(1);
+    expect(gainSelonGeneration(-3, true, false)).toBe(-3);
+  });
+});

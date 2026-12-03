@@ -483,9 +483,8 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 
 /* ---------------------------------------------------------------- téléphone */
 :root { --tel-fond: #f2f2f6; --tel-bulle: #ffffff; --tel-fil-wa: #efe7dd; --tel-fil-sms: #ffffff; --tel-gris: #e9e9eb; }
-@media (prefers-color-scheme: dark) {
-  :root { --tel-fond: #0d0f13; --tel-bulle: #22262f; --tel-fil-wa: #161a20; --tel-fil-sms: #0d0f13; --tel-gris: #2a2e37; }
-}
+/* le thème sombre est celui par défaut ; le clair se choisit dans la barre latérale */
+:root:not([data-theme="clair"]) { --tel-fond: #0d0f13; --tel-bulle: #22262f; --tel-fil-wa: #161a20; --tel-fil-sms: #0d0f13; --tel-gris: #2a2e37; }
 .bouton-telephone { position: relative; font-size: 1.1rem; padding: 0.25rem 0.55rem; line-height: 1.2; }
 .bouton-telephone.actif { border-color: var(--accent); background: var(--accent-doux); }
 .pastille-non-lu { display: inline-grid; place-items: center; min-width: 1.15rem; height: 1.15rem; padding: 0 0.3rem; border-radius: 999px; background: var(--ko); color: #fff; font-size: 0.7rem; font-weight: 700; line-height: 1; }
@@ -536,7 +535,7 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .tel-bulle { align-self: flex-start; max-width: 85%; background: var(--tel-bulle); padding: 0.4rem 0.6rem 0.25rem; border-radius: 4px 12px 12px 12px; box-shadow: 0 1px 1px rgb(0 0 0 / 0.08); display: grid; }
 .fil-sms .tel-bulle { background: var(--tel-gris); border-radius: 16px 16px 16px 4px; box-shadow: none; }
 .tel-auteur { font-size: 0.75rem; color: hsl(var(--teinte) 55% 40%); }
-@media (prefers-color-scheme: dark) { .tel-auteur { color: hsl(var(--teinte) 65% 68%); } }
+:root:not([data-theme="clair"]) .tel-auteur { color: hsl(var(--teinte) 65% 68%); }
 .tel-texte { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.88rem; }
 .tel-heure { justify-self: end; font-size: 0.66rem; color: var(--discret); }
 .tel-mail { border-bottom: 1px solid var(--bordure); padding-bottom: 0.8rem; }
@@ -553,7 +552,7 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .tel-bulle.moi { align-self: flex-end; background: #d9fdd3; border-radius: 12px 4px 12px 12px; }
 .fil-sms .tel-bulle.moi { background: #2f7cf6; color: #fff; border-radius: 16px 16px 4px 16px; }
 .fil-sms .tel-bulle.moi .tel-heure { color: rgb(255 255 255 / 0.8); }
-@media (prefers-color-scheme: dark) { .tel-bulle.moi { background: #144d37; } }
+:root:not([data-theme="clair"]) .tel-bulle.moi { background: #144d37; }
 .tel-choix { align-self: flex-start; display: flex; flex-wrap: wrap; gap: 0.35rem; max-width: 90%; margin: 0.1rem 0 0.3rem; }
 .tel-choix button { font-size: 0.8rem; padding: 0.3rem 0.65rem; border-radius: 999px; border-color: var(--accent); color: var(--accent); background: var(--surface); }
 .tel-choix button:hover:not(:disabled) { background: var(--accent-doux); }
@@ -652,11 +651,11 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 /* ==================================================================== cadre façon jeu de gestion */
 .cadre { display: grid; grid-template-columns: 210px 1fr; min-height: 100vh; }
 .barre-laterale { background: var(--lateral); color: #cfd8e8; display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid #000; }
-.marque { display: flex; gap: 0.6rem; align-items: center; padding: 0.9rem 0.9rem 0.7rem; border-bottom: 3px solid var(--rouge); background: var(--marine); }
-.marque .blason { display: grid; place-items: center; width: 34px; height: 38px; background: var(--rouge); color: #fff; font-weight: 800; font-size: 0.72rem; letter-spacing: 0.02em;
+.marque-jeu { display: flex; gap: 0.6rem; align-items: center; padding: 0.9rem 0.9rem 0.7rem; border-bottom: 3px solid var(--rouge); background: var(--marine); }
+.marque-jeu .blason { display: grid; place-items: center; width: 34px; height: 38px; background: var(--rouge); color: #fff; font-weight: 800; font-size: 0.72rem; letter-spacing: 0.02em;
   clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); }
-.marque b { display: block; color: #fff; font-size: 1rem; letter-spacing: 0.02em; }
-.marque span { font-size: 0.72rem; color: #9fb3d4; text-transform: uppercase; letter-spacing: 0.12em; }
+.marque-jeu b { display: block; color: #fff; font-size: 1rem; letter-spacing: 0.02em; }
+.marque-jeu span { font-size: 0.72rem; color: #9fb3d4; text-transform: uppercase; letter-spacing: 0.12em; }
 .carte-identite { padding: 0.8rem 0.9rem; border-bottom: 1px solid #1a2436; }
 .carte-identite .nom { color: #fff; font-weight: 700; margin-bottom: 0.35rem; }
 .carte-identite .classements { display: flex; gap: 0.25rem; margin-bottom: 0.45rem; }
@@ -788,3 +787,10 @@ button { border-radius: 3px; }
 .legende-attributs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin-top: 0.7rem; }
 .legende-attributs .val { font-size: 0.7rem; min-width: 1.7rem; }
 @media (max-width: 1000px) { .fiche-joueur { grid-template-columns: auto 1fr; } .classements-fiche { grid-column: 1 / -1; } }
+
+/* sondage des créneaux, dans le fil de Jordan */
+.tel-sondage { width: 100%; }
+.tel-sondage > summary { list-style: none; cursor: pointer; text-align: center; }
+.tel-sondage > summary::-webkit-details-marker { display: none; }
+.tel-sondage-corps { display: grid; gap: 0.3rem; margin: 0.4rem 0; padding: 0.5rem 0.6rem; background: var(--surface-2); border: 1px solid var(--bordure); border-radius: 8px; font-size: 0.8rem; }
+.tel-sondage-corps label { display: flex; gap: 0.4rem; align-items: center; }

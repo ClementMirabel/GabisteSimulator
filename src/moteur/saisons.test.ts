@@ -80,3 +80,15 @@ describe("incarner un membre du club", () => {
     expect(p.date > "2026-10-25").toBe(true);
   });
 });
+
+describe("incarner un spécialiste", () => {
+  it("le niveau réel colle à la cote de chaque tableau, même quand le simple dépasse de loin les doubles", async () => {
+    const { incarnerMembre, membresIncarnables } = await import("./partie");
+    const { DISCIPLINES, niveauJoueur } = await import("./niveau");
+    const specialiste = membresIncarnables().filter(m => m.cotes[0] > 0)
+      .sort((a, b) => (b.cotes[0] - (b.cotes[1] + b.cotes[2]) / 2) - (a.cotes[0] - (a.cotes[1] + a.cotes[2]) / 2))[0];
+    const p = incarnerMembre(specialiste.nom, 1);
+    const n = niveauJoueur(p.etat.attributs, p.joueur.genre);
+    for (const d of DISCIPLINES) expect(Math.abs(n[d].cote - p.cotes[d])).toBeLessThan(80);
+  });
+});

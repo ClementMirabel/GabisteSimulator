@@ -406,14 +406,58 @@ export function messageSelection(capitaine: MembreClub, nomJoueur: string, equip
   }, cle);
 }
 
+const JOURS_RENCONTRE = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+export type MotifAbsenceIC = "blessure" | "absence" | "tournoi";
+
+/**
+ * un joueur de l'équipe prévient le groupe qu'il ne sera pas là à la
+ * prochaine rencontre (blessure, empêchement, ou tournoi pour le joueur
+ * lui-même) ; le capitaine lui répond
+ */
+export function messagesAbsenceIC(auteur: { id: string; nom: string; genre: Genre }, moi: boolean, motif: MotifAbsenceIC, capitaine: MembreClub | undefined,
+  equipe: number, division: string, jour: string, date: string): Message[] {
+  const cle = `absence-ic|${auteur.id}|${jour}`;
+  const quand = JOURS_RENCONTRE[new Date(jour + "T00:00:00Z").getUTCDay()];
+  const texte = choisirTexte(`${cle}|texte`, motif === "blessure" ? [
+    `Mauvaise nouvelle, je me suis blessé·e 🤕 Je ne pourrai pas jouer ${quand}, désolé·e les gars.`,
+    `Je suis blessé·e, pas d'interclubs pour moi ${quand}. Je viendrai encourager si je peux !`,
+    `Petite blessure, je préfère ne pas forcer : je ne joue pas ${quand}. Sorry 😕`,
+  ] : motif === "tournoi" ? [
+    `Je suis inscrit·e en tournoi ${quand}, je ne pourrai pas être là pour la rencontre. Désolé·e !`,
+    `Attention, j'ai un tournoi ${quand} : pas dispo pour les interclubs.`,
+  ] : [
+    `Je ne serai pas dispo ${quand}, empêchement de dernière minute 😕`,
+    `Désolé·e, je ne peux pas venir ${quand} (boulot). Je vous suis de loin !`,
+    `Pas là ${quand}, week-end en famille prévu depuis longtemps. Bon courage à vous 💪`,
+  ]);
+  const msgs = [message({ date, ...filEquipe(equipe, division), de: auteur.nom, ...(moi ? { moi: true, lu: true } : {}), heure: heureDe(cle, 9, 19), texte }, cle)];
+  if (capitaine && capitaine.id !== auteur.id) {
+    const cleCapi = `${cle}|capitaine`;
+    const prenom = prenomDe(auteur.nom);
+    msgs.push(message({
+      date, ...filEquipe(equipe, division), de: capitaine.nom, heure: heureDe(cleCapi, 19, 23),
+      texte: choisirTexte(cleCapi, motif === "blessure" ? [
+        `Merci de prévenir ${prenom}, soigne-toi bien ! On s'organise pour la compo.`,
+        `Aïe, bon rétablissement ${prenom} 🤕 Je refais la compo.`,
+      ] : [
+        `Ok, merci de prévenir ${prenom}. Je m'organise.`,
+        `Noté ${prenom} 👍 Je cherche une solution pour la compo.`,
+      ]),
+    }, cleCapi));
+  }
+  return msgs;
+}
+
 /** la composition annoncée la veille d'une rencontre */
-export function messageComposition(capitaine: MembreClub, equipe: number, division: string, codes: string[], adversaire: string, date: string): Message {
+export function messageComposition(capitaine: MembreClub, equipe: number, division: string, lignes: { code: string; noms: string[] }[],
+  remplacants: string[], adversaire: string, date: string): Message {
   const cle = `${date}|compo|${equipe}`;
+  const intro = choisirTexte(cle, [`Compo de demain contre ${adversaire} 📋`, `Voilà la compo pour demain contre ${adversaire} :`, `Compo pour ${adversaire} demain, la voici :`]);
+  const fin = choisirTexte(`${cle}|fin`, ["Rendez-vous 1 h avant au gymnase 💪", "On se retrouve 1 h avant pour s'échauffer. Allez le GAB ! 🔥", "1 h avant au gymnase, on va chercher la victoire 💪"]);
   return message({
     date, ...filEquipe(equipe, division), de: capitaine.nom, heure: heureDe(cle, 18, 21),
-    texte: codes.length
-      ? `Compo de demain contre ${adversaire} : tu joues ${codes.join(" et ")}. Rendez-vous 1 h avant au gymnase 💪`
-      : `Compo de demain contre ${adversaire} : tu es remplaçant·e cette fois, mais viens encourager l'équipe 📣`,
+    texte: [intro, ...lignes.map(l => `${l.code} : ${l.noms.map(prenomDe).join(" / ")}`),
+      ...(remplacants.length ? [`Remplaçant${remplacants.length > 1 ? "s" : ""} : ${remplacants.map(prenomDe).join(", ")}, venez encourager 📣`] : []), fin].join("\n"),
   }, cle);
 }
 

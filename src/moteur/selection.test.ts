@@ -44,7 +44,7 @@ describe("sélection en interclubs", () => {
     const premiere = premiereRencontreJouee(p);
     expect(matchsICDuJoueur(p, premiere).length).toBeGreaterThan(0);
     p = jusquA(p, plusJours(premiere, 1));
-    expect(p.messages!.some(m => m.fil === "equipe-6" && /Compo/.test(m.texte))).toBe(true);
+    expect(p.messages!.some(m => m.fil === "equipe-6" && /compo/i.test(m.texte))).toBe(true);
     expect(p.journal.some(e => e.type === "interclubs" && e.texte.startsWith("Tes matchs"))).toBe(true);
   });
 

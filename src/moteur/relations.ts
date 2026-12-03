@@ -64,12 +64,20 @@ export function affecterCreneaux(effectif: MembreClub[], graine: number): Membre
 export const presentsAuCreneau = (effectif: readonly MembreClub[], creneauId: string, date: string, graine: number) =>
   effectif.filter(m => m.creneaux?.includes(creneauId) && aleaDeCle(`${graine}|${date}|${m.id}|present`) < 0.85);
 
+/** entre jeunes, ou entre adultes, l'affinité monte plus vite ; entre un jeune et un adulte, plus lentement */
+export const FACTEUR_MEME_GENERATION = 1.25;
+export const FACTEUR_AUTRE_GENERATION = 0.6;
+export const facteurGeneration = (jeuneA: boolean, jeuneB: boolean) => (jeuneA === jeuneB ? FACTEUR_MEME_GENERATION : FACTEUR_AUTRE_GENERATION);
+/** un gain d'affinité ajusté à la génération (une perte reste entière) */
+export const gainSelonGeneration = (gain: number, jeuneA: boolean, jeuneB: boolean) =>
+  gain <= 0 ? gain : Math.max(1, Math.round(gain * facteurGeneration(jeuneA, jeuneB)));
+
 /**
  * membres avec qui le joueur joue pendant une séance du club : 3 à 5 parmi les
  * présents ce jour-là, plutôt de son niveau ; gain d'affinité pour chacun
  */
 export function rencontresDeSeance(
-  effectif: MembreClub[], creneauId: string, date: string, graine: number, valeurJoueur: number,
+  effectif: MembreClub[], creneauId: string, date: string, graine: number, valeurJoueur: number, joueurJeune = false,
 ): { id: string; gain: number }[] {
   const presents = presentsAuCreneau(effectif, creneauId, date, graine);
   const proximite = (m: MembreClub) => Math.max(0.15, 1 - Math.abs(valeurIC(m) - valeurJoueur) / 600);
@@ -79,7 +87,7 @@ export function rencontresDeSeance(
   const nombre = 3 + Math.floor(aleaDeCle(`${graine}|${date}|${creneauId}|nombre`) * 3);
   return tries.slice(0, nombre).map(({ m }) => ({
     id: m.id,
-    gain: 2 + Math.floor(aleaDeCle(`${graine}|${date}|${m.id}|gain`) * 4) + (proximite(m) > 0.7 ? 1 : 0),
+    gain: gainSelonGeneration(2 + Math.floor(aleaDeCle(`${graine}|${date}|${m.id}|gain`) * 4) + (proximite(m) > 0.7 ? 1 : 0), joueurJeune, !!m.jeune),
   }));
 }
 

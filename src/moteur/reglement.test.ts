@@ -125,3 +125,48 @@ describe("redescendre jouer", () => {
     expect(p.equipe).toBe(5);
   });
 });
+
+describe("absences annoncées sur le groupe de l'équipe", () => {
+  it("un coéquipier absent ou blessé prévient le groupe avant la rencontre, le capitaine répond ; une seule fois", async () => {
+    const { avancerJourAuto, nouvellePartie, absentIC, ANNONCE_ABSENCE_IC } = await import("./partie");
+    const { attributsUniformes } = await import("./attributs");
+    // plusieurs graines : il faut tomber sur une rencontre avec un absent
+    for (const graine of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      let p = { ...nouvellePartie({ nom: "Camille Roux", genre: "homme", attributs: attributsUniformes(54), profil: "adulte" }, graine), equipe: 6 };
+      const poule = p.interclubs.poules.find(x => x.equipeGab === 6)!;
+      const gab = poule.equipes.find(e => e.gab === 6)!;
+      const rencontres = poule.rencontres.filter(x => x.domicile === gab.id || x.exterieur === gab.id).sort((a, b) => a.date.localeCompare(b.date));
+      const r = rencontres.find(x => p.effectif.some(m => m.equipe === 6 && absentIC(p, m.id, x.date)));
+      if (!r) continue;
+      const absent = p.effectif.find(m => m.equipe === 6 && absentIC(p, m.id, r.date))!;
+      const veilleAnnonce = new Date(Date.parse(r.date) - ANNONCE_ABSENCE_IC * 86400000).toISOString().slice(0, 10);
+      while (p.date <= veilleAnnonce && !p.terminee) p = { ...avancerJourAuto(p), equipe: 6 };
+      const annonces = (p.messages ?? []).filter(m => m.fil === "equipe-6" && m.id.endsWith(`|absence-ic|${absent.id}|${r.date}`));
+      expect(annonces).toHaveLength(1);
+      expect(annonces[0].de).toBe(absent.nom);
+      while (p.date < r.date && !p.terminee) p = { ...avancerJourAuto(p), equipe: 6 };
+      expect((p.messages ?? []).filter(m => m.id.endsWith(`|absence-ic|${absent.id}|${r.date}`))).toHaveLength(1);
+      return;
+    }
+    throw new Error("aucune rencontre avec un absent sur les graines testées");
+  });
+});
+
+describe("composition annoncée au groupe", () => {
+  it("la veille, le capitaine donne la compo complète de l'équipe, pas seulement celle du joueur", async () => {
+    const { avancerJourAuto, nouvellePartie } = await import("./partie");
+    const { attributsUniformes } = await import("./attributs");
+    let p = { ...nouvellePartie({ nom: "Camille Roux", genre: "homme", attributs: attributsUniformes(54), profil: "adulte" }, 1), equipe: 6 };
+    const poule = p.interclubs.poules.find(x => x.equipeGab === 6)!;
+    const gab = poule.equipes.find(e => e.gab === 6)!;
+    const r = poule.rencontres.filter(x => x.domicile === gab.id || x.exterieur === gab.id).sort((a, b) => a.date.localeCompare(b.date))[0];
+    while (p.date < r.date && !p.journeeIC) p = { ...avancerJourAuto(p), equipe: 6 };
+    const compo = (p.messages ?? []).find(m => m.fil === "equipe-6" && m.id.includes("|compo|6"))!;
+    expect(compo).toBeDefined();
+    const lignes = compo.texte.split("\n").filter(l => /^(SH|SD|DH|DD|DX)\d : /.test(l));
+    expect(lignes.length).toBeGreaterThanOrEqual(6);
+    // d'autres joueurs que le joueur y figurent
+    const autres = p.effectif.filter(m => m.equipe === 6).map(m => m.nom.split(" ").find(x => x !== x.toUpperCase()) ?? m.nom);
+    expect(autres.some(prenom => compo.texte.includes(prenom))).toBe(true);
+  });
+});

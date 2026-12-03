@@ -30,7 +30,7 @@ import {
 import { ajusterCotes, type Cotes } from "./cote.ts";
 import { ETAT_FORME_REPOS, avancerJour as avancerJourForme, chargeSeance, lireForme, type LectureForme } from "./forme.ts";
 import { creerHasard, entier, gaussienne, type Hasard } from "./hasard.ts";
-import { DISCIPLINES, classementDeCote, niveauJoueur, probaVictoire, type Discipline } from "./niveau.ts";
+import { DISCIPLINES, POIDS_DISCIPLINES, classementDeCote, coteDeNote, niveauJoueur, noteDiscipline, probaVictoire, type Discipline } from "./niveau.ts";
 import { ECART_TALENT, avancerJourJoueur, nouveauJoueur, type EtatJoueur } from "./progression.ts";
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
 import { DONNEES_CLUB } from "./donnees.ts";
@@ -40,7 +40,7 @@ import {
   messageConnaissance, messageInvitationVerre, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
   PRESIDENT, messageFinaleJeunes, messageAnnulation, messageEvenement, messageStage, messagePlanningJeunes, messageRenfort, messagePropositionTournoi,
   messageInvitationCreneau, reponseInvitationCreneau, texteDemandeCreneaux, reponseDemandeCreneaux,
-  filEquipe, messageRefusPartenaire, messageVoyage, messageBlessure, messageComposition, messageDepannage, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
+  filEquipe, messagesAbsenceIC, messageRefusPartenaire, messageVoyage, messageBlessure, messageComposition, messageDepannage, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
 } from "./messages.ts";
 import {
   SELECTION_INITIALE, SEMAINES_TRIMESTRE, auDessusDesTitulaires, entraineurSoutient, equipeAuDessus, niveauProche, partenaireSoutien, titulairesVises,
@@ -56,7 +56,7 @@ import {
 } from "./social.ts";
 import { ajusterEquipes, classementsMembre, completerPartenairesHabituels, effectifReel, evoluerEffectif, valeurIC, type MembreClub } from "./effectif.ts";
 import {
-  CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, affecterCreneaux, estomper, journeeEnPaire, presentsAuCreneau, renforcer, rencontresDeSeance, synergie,
+  CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, affecterCreneaux, estomper, gainSelonGeneration, journeeEnPaire, presentsAuCreneau, renforcer, rencontresDeSeance, synergie,
   type Relations,
 } from "./relations.ts";
 import { SUCCES, effetDuMatch, succesDebloques, versMatchDuJoueur, type MatchDuJoueur } from "./succes.ts";
@@ -584,7 +584,7 @@ export function seancesDuJour(p: Partie, date: string): SeanceProgrammee[] {
   const perso = partiels ? [] : prog.perso;
   const js = jourSemaine(date);
   // un jour de stage : la journée entière au gymnase, rien d'autre
-  if (stageDuJour(p, date)) return [{ id: "stage-intensif", duree: 300 }];
+  if (stageDuJour(p, date)) return [{ id: "stage-intensif", duree: 240 }];
   const accessibles = creneauxDisponibles(p).filter(c => c.jour === js && creneaux.includes(c.id) && creneauTenuLe(p, c, date));
   // pendant les vacances scolaires, pas d'entraînement encadré : du jeu libre sur les mêmes créneaux
   const vacances = enVacances(date, p.saison ?? 0);
@@ -1226,7 +1226,7 @@ function seancesEnClub(p: Partie, date: string): Partie {
   let relations = p.relations ?? {};
   const nouveaux: string[] = [];
   for (const c of creneaux) {
-    const r = renforcer(relations, rencontresDeSeance(disponibles(p, date), c.id, date, p.graine, valeur), date);
+    const r = renforcer(relations, rencontresDeSeance(disponibles(p, date), c.id, date, p.graine, valeur, p.joueur.profil === "jeune"), date);
     relations = r.relations;
     nouveaux.push(...r.nouveauxPartenaires);
   }
@@ -1262,7 +1262,7 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
     partie = { ...partie, journal: [...partie.journal, { date, type: "info", texte: "Partiels pendant deux semaines : pas de midi ni de séance perso, et une séance du club sur deux." }] };
   }
   if (jourSemaine(date) === 3) partie = examinerSelection(miseAJourClassement(partie, date), date);
-  partie = gererAgenda(gererCreneaux(annoncerComposition(partie, date), date), date);
+  partie = gererAgenda(gererCreneaux(annoncerComposition(prevenirAbsencesIC(partie, date), date), date), date);
   const lendemain = plusJours(date, 1);
   if (lendemain > finSaison(partie.saison ?? 0)) {
     partie = miseAJourClassement(partie, date);
@@ -1473,6 +1473,9 @@ const nomsDe = (p: Partie, ids: readonly string[]) => ids.map(id => membreDe(p, 
 /** gains d'affinité hors des terrains ; un membre qui passe le seuil écrit sur WhatsApp */
 function rapprocher(p: Partie, gains: { id: string; gain: number }[], date: string): Partie {
   if (!gains.length) return p;
+  // entre jeunes ou entre adultes, on se rapproche plus vite
+  const jeune = p.joueur.profil === "jeune";
+  gains = gains.map(g => ({ ...g, gain: gainSelonGeneration(g.gain, jeune, !!membreDe(p, g.id)?.jeune) }));
   const r = renforcer(p.relations ?? {}, gains, date, false);
   const journal: Evenement[] = r.nouveauxPartenaires.map(id => ({
     date, type: "relation" as const, texte: `${membreDe(p, id)!.nom} accepte désormais de jouer en tournoi avec toi (affinité ${SEUIL_PARTENAIRE}).`,
@@ -1864,18 +1867,31 @@ export function rencontreDuJoueur(p: Partie, date: string) {
   return poule && rencontre ? { poule, rencontre } : null;
 }
 
-/** les matchs que le joueur jouerait lors de la rencontre du jour (composition d'après les cotes) ; vide s'il est remplaçant ou pris par un tournoi */
-export function matchsICDuJoueur(p: Partie, date: string): CodeMatchIC[] {
-  if (!rencontreDuJoueur(p, date) || planDuJour(p, date).tableau || joueurBlesseLe(p, date)) return [];
+/** le joueur ne peut pas être aligné ce jour-là : tournoi, blessure, ou règlement */
+const joueurIndisponibleIC = (p: Partie, date: string) => {
   const equipe = equipeDuJour(p, date);
-  if (equipe != null && interditEnEquipe(p, equipe)) return [];
-  const nous = sansMutesEnTrop([...disponiblesIC(p, date).filter(m => m.equipe === equipe), alignementJoueur(p)]);
+  return !!planDuJour(p, date).tableau || joueurBlesseLe(p, date) || (equipe != null && interditEnEquipe(p, equipe));
+};
+
+/** la composition de l'équipe du joueur pour la rencontre du jour, et les présents (d'après les cotes) */
+export function compositionIC(p: Partie, date: string) {
+  const rd = rencontreDuJoueur(p, date);
+  if (!rd) return null;
+  const equipe = equipeDuJour(p, date)!;
+  const nous = sansMutesEnTrop([...disponiblesIC(p, date).filter(m => m.equipe === equipe), ...(joueurIndisponibleIC(p, date) ? [] : [alignementJoueur(p)])]);
   // le capitaine compose pour gagner, face à la composition probable de l'adversaire
-  const { poule, rencontre } = rencontreDuJoueur(p, date)!;
+  const { poule, rencontre } = rd;
   const gab = poule.equipes.find(e => e.gab === equipe)!;
   const adverse = poule.equipes.find(e => e.id === (rencontre.domicile === gab.id ? rencontre.exterieur : rencontre.domicile))!;
   const compo = adverse.gab == null ? composerPourGagner(nous, composer(adverse.joueurs), tempsDeJeuDansLaPoule(poule, gab, nous)) : composer(nous);
-  return CODES_IC.filter(code => compo[code].some(j => j.id === ID_JOUEUR));
+  return { compo, presents: nous };
+}
+
+/** les matchs que le joueur jouerait lors de la rencontre du jour (composition d'après les cotes) ; vide s'il est remplaçant ou pris par un tournoi */
+export function matchsICDuJoueur(p: Partie, date: string): CodeMatchIC[] {
+  if (joueurIndisponibleIC(p, date)) return [];
+  const c = compositionIC(p, date);
+  return c ? CODES_IC.filter(code => c.compo[code].some(j => j.id === ID_JOUEUR)) : [];
 }
 
 const capitaineDe = (p: Partie, equipe: number) =>
@@ -1955,6 +1971,40 @@ function examinerSelection(p: Partie, date: string): Partie {
 }
 
 /** la veille d'une rencontre, le capitaine annonce la composition */
+/** combien de jours avant une rencontre les absences prévues sont annoncées sur le groupe de l'équipe */
+export const ANNONCE_ABSENCE_IC = 4;
+
+/**
+ * les joueurs de l'équipe absents à la prochaine rencontre le disent sur
+ * le groupe : un empêchement dès quatre jours avant, une blessure dès
+ * qu'elle arrive ; le joueur lui-même prévient s'il est blessé ou en tournoi
+ */
+function prevenirAbsencesIC(p: Partie, date: string): Partie {
+  if (p.equipe == null) return p;
+  const poule = pouleDeLEquipe(p, p.equipe);
+  const gab = poule?.equipes.find(e => e.gab === p.equipe);
+  const r = gab && poule!.rencontres.filter(x => !x.jouee && x.date > date && x.date <= plusJours(date, ANNONCE_ABSENCE_IC)
+    && (x.domicile === gab.id || x.exterieur === gab.id)).sort((a, b) => a.date.localeCompare(b.date))[0];
+  if (!poule || !r) return p;
+  const jour = r.date, equipe = p.equipe;
+  const deja = new Set((p.messages ?? []).map(m => m.id));
+  const annonce = (id: string) => [...deja].some(x => x.endsWith(`|absence-ic|${id}|${jour}`));
+  const capitaine = capitaineDe(p, equipe);
+  const recus: Message[] = [];
+  for (const m of p.effectif.filter(x => x.equipe === equipe)) {
+    if (annonce(m.id)) continue;
+    // une blessure se dit quand elle est là, pas quand elle est tirée à l'avance
+    const blesse = (p.blessuresMembres ?? []).some(b => b.id === m.id && b.debut <= date && estBlesseLe(b, jour));
+    const motif = blesse ? "blessure" : absentIC(p, m.id, jour) && !blessureDuMembre(p, m.id, jour) ? "absence" : null;
+    if (motif) recus.push(...messagesAbsenceIC(m, false, motif, capitaine, equipe, poule.division, jour, date));
+  }
+  if (!annonce(ID_JOUEUR)) {
+    const motif = p.blessure && p.blessure.debut <= date && estBlesseLe(p.blessure, jour) ? "blessure" : planDuJour(p, jour).tableau ? "tournoi" : null;
+    if (motif) recus.push(...messagesAbsenceIC({ id: ID_JOUEUR, nom: p.joueur.nom, genre: p.joueur.genre }, true, motif, capitaine, equipe, poule.division, jour, date));
+  }
+  return recus.length ? recevoir(p, recus) : p;
+}
+
 function annoncerComposition(p: Partie, date: string): Partie {
   const demain = plusJours(date, 1);
   const r = rencontreDuJoueur(p, demain);
@@ -1963,11 +2013,18 @@ function annoncerComposition(p: Partie, date: string): Partie {
   const capitaine = capitaineDe(p, equipe);
   if (!capitaine) return p;
   const adverse = r.rencontre.domicile === `gab-${equipe}` ? r.rencontre.exterieur : r.rencontre.domicile;
+  // la compo complète, annoncée à toute l'équipe sur le groupe
+  const { compo, presents } = compositionIC(p, demain)!;
+  const nomDe = (j: { id: string; nom: string }) => (j.id === ID_JOUEUR ? p.joueur.nom : j.nom);
+  const lignes = CODES_IC.filter(code => compo[code].length).map(code => ({ code, noms: compo[code].map(nomDe) }));
+  const alignes = new Set(CODES_IC.flatMap(code => compo[code].map(j => j.id)));
+  const remplacants = presents.filter(j => !alignes.has(j.id)).map(nomDe);
+  const annonce = messageComposition(capitaine, equipe, r.poule.division, lignes, remplacants, nomEquipe(r.poule, adverse), date);
   if (planDuJour(p, demain).tableau || joueurBlesseLe(p, demain)) {
-    return { ...p, journal: [...p.journal, { date, type: "interclubs", texte: `Interclubs demain : tu es absent·e (${joueurBlesseLe(p, demain) ? "blessure" : "tournoi"}), l'équipe ${equipe} jouera sans toi.` }] };
+    return recevoir({ ...p, journal: [...p.journal, { date, type: "interclubs", texte: `Interclubs demain : tu es absent·e (${joueurBlesseLe(p, demain) ? "blessure" : "tournoi"}), l'équipe ${equipe} jouera sans toi.` }] }, [annonce]);
   }
   const codes = matchsICDuJoueur(p, demain);
-  const recus = [messageComposition(capitaine, equipe, r.poule.division, codes, nomEquipe(r.poule, adverse), date)];
+  const recus = [annonce];
   // remplaçant : l'équipe du dessous, si elle joue aussi demain et si le règlement le permet encore, lui propose de venir
   const dessous = equipe + 1;
   const pouleDessous = pouleDeLEquipe(p, dessous);
@@ -2561,16 +2618,33 @@ export function completerCalendrier(p: Partie): Partie {
 
 // ---------------------------------------------------------------- incarner un membre du club
 
-/** les attributs (uniformes) qui donnent à peu près ce niveau moyen */
+/**
+ * des attributs qui donnent à peu près le niveau de chaque tableau : on part
+ * d'attributs uniformes au niveau moyen, puis on corrige chaque attribut selon
+ * son poids dans les tableaux où le joueur est trop fort ou trop faible
+ * (un spécialiste du simple a le physique et le fond de court qui vont avec)
+ */
 function attributsPourCotes(cotes: Cotes, genre: Genre): Attributs {
-  const cible = (cotes.simple + cotes.double + cotes.mixte) / 3;
-  const moyenne = (a: Attributs) => DISCIPLINES.reduce((s, d) => s + niveauJoueur(a, genre)[d].cote, 0) / 3;
-  let bas = 5, haut = 99;
-  for (let i = 0; i < 25; i++) {
-    const milieu = (bas + haut) / 2;
-    if (moyenne(attributsUniformes(milieu)) < cible) bas = milieu; else haut = milieu;
+  // la note visée dans chaque tableau : coteDeNote est croissante, on l'inverse par dichotomie
+  const noteVisee = (d: Discipline) => {
+    let bas = 0, haut = 110;
+    for (let i = 0; i < 30; i++) { const m = (bas + haut) / 2; if (coteDeNote(m, genre, d) < cotes[d]) bas = m; else haut = m; }
+    return (bas + haut) / 2;
+  };
+  const visees = Object.fromEntries(DISCIPLINES.map(d => [d, noteVisee(d)])) as Record<Discipline, number>;
+  const depart = DISCIPLINES.reduce((s, d) => s + visees[d], 0) / DISCIPLINES.length;
+  const a = attributsUniformes(depart);
+  for (let iteration = 0; iteration < 200; iteration++) {
+    const ecarts = Object.fromEntries(DISCIPLINES.map(d => [d, visees[d] - noteDiscipline(a, d)])) as Record<Discipline, number>;
+    for (const x of ATTRIBUTS) {
+      const poids = DISCIPLINES.map(d => POIDS_DISCIPLINES[d][x] ?? 0);
+      const total = poids.reduce((s, w) => s + w, 0);
+      if (!total) continue;
+      const correction = DISCIPLINES.reduce((s, d, i) => s + poids[i] * ecarts[d], 0) / total;
+      a[x] = Math.max(5, Math.min(99, a[x] + 0.5 * correction));
+    }
   }
-  return attributsUniformes(Math.round((bas + haut) / 2 * 10) / 10);
+  return Object.fromEntries(ATTRIBUTS.map(x => [x, Math.round(a[x] * 10) / 10])) as Attributs;
 }
 
 /** âge d'après la catégorie FFBaD (« Cadet 2 », « Senior », « Veteran 3 ») */

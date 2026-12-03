@@ -12,6 +12,7 @@
     "equilibrage:progression": "node scripts/equilibrage-progression.ts",
     "equilibrage": "npm run equilibrage:forme && npm run equilibrage:progression && npm run equilibrage:tournoi",
     "equilibrage:tournoi": "node scripts/equilibrage-tournoi.ts",
+    "equilibrage:tableaux": "node scripts/equilibrage-tableaux.ts",
     "saison": "node scripts/saison-auto.ts"
   },
   "devDependencies": {

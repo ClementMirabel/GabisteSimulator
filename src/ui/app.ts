@@ -754,7 +754,7 @@ function ongletEntrainement(p: Partie): string {
         ${calendrierMois(p, true)}
         <p class="legende"><span class="seance club">Club</span><span class="seance midi">Midi</span><span class="seance perso">Perso</span><span class="etiquette-tournoi">Tournoi inscrit</span><span><span class="marque">●</span> jour réglé à part</span></p>
       </section>
-      <div>${panneauJour}${blocAxes(p)}${blocEntraineur(p)}</div>
+      <div>${panneauJour}${blocAxes(p)}</div>
     </div>
   </div>`;
 }
@@ -1098,7 +1098,7 @@ function ongletRelationsClub(p: Partie): string {
   const partants = connus.filter(m => (p.relations[m.id]?.affinite ?? 0) >= SEUIL_PARTENAIRE).length;
   return `<section class="carte">
     <div class="barre-outils"><h2>Mes relations au club</h2><span class="discret">${connus.length} membres côtoyés · ${partants} prêt${partants > 1 ? "s" : ""} à jouer avec toi</span></div>
-    <p class="discret">À chaque séance, tu joues avec quelques membres présents et l'affinité monte (plus vite avec ceux de ton niveau) ; elle s'estompe un peu chaque semaine. Dès ${SEUIL_PARTENAIRE}, un membre accepte de jouer en double ou en mixte avec toi. En tournoi, les victoires rapprochent (un titre beaucoup), les défaites éloignent, et une série de défaites de plus en plus. Synergie de la paire : de ${synergie(0)} à +${synergie(100)} points de cote selon l'affinité ; un partenaire trouvé au choix : ${SYNERGIE_AU_CHOIX}.</p>
+    <p class="discret">À chaque séance, tu joues avec quelques membres présents et l'affinité monte (plus vite avec ceux de ton niveau, et entre jeunes ou entre adultes) ; elle s'estompe un peu chaque semaine. Dès ${SEUIL_PARTENAIRE}, un membre accepte de jouer en double ou en mixte avec toi. En tournoi, les victoires rapprochent (un titre beaucoup), les défaites éloignent, et une série de défaites de plus en plus. Synergie de la paire : de ${synergie(0)} à +${synergie(100)} points de cote selon l'affinité ; un partenaire trouvé au choix : ${SYNERGIE_AU_CHOIX}.</p>
     ${connus.length ? `<table class="table-tournois table-club">
       <tr><th>Membre</th>${DISCIPLINES.map(d => `<th>${NOMS_DISCIPLINES[d]}</th>`).join("")}<th>Créneaux</th><th>Affinité</th><th class="num">Séances</th><th class="num">Matchs ensemble</th><th class="num">Synergie</th></tr>
       ${connus.map(m => {
@@ -1663,7 +1663,7 @@ function ecranPartie(p: Partie): string {
   return `
   <div class="cadre">
   <aside class="barre-laterale">
-    <div class="marque"><span class="blason" aria-hidden="true">GAB</span><div><b>Gabiste</b><span>Simulateur</span></div></div>
+    <div class="marque-jeu"><span class="blason" aria-hidden="true">GAB</span><div><b>Gabiste</b><span>Simulateur</span></div></div>
     <div class="carte-identite">
       <div class="nom">${esc(p.joueur.nom)}</div>
       <div class="classements">${(["simple", "double", "mixte"] as const).map(d => `<span class="badge-classement niveau-${niveauClassement(p.classements[d])}" title="${NOMS_DISCIPLINES[d]}">${p.classements[d]}</span>`).join("")}</div>
@@ -1707,9 +1707,18 @@ function actionsTelephone(p: Partie) {
   const suivi = p.entraineur ?? SUIVI_INITIAL;
   const possible = !p.terminee && !p.journee && !p.journeeIC && peutDemanderPlan(suivi, p.date);
   const raison = suivi.confiance < SEUIL_PLAN
-    ? `L'entraîneur te connaît encore peu (confiance ${Math.round(suivi.confiance)}/${SEUIL_PLAN}) : viens aux séances, donne-lui des retours.`
+    ? `Jordan te connaît encore peu : viens aux séances et donne-lui des retours.`
     : `Dernier plan le ${dateCourte(suivi.dernierPlan!)} : un nouveau plan est possible ${DELAI_PLAN} jours après.`;
-  return { verre: peutProposerVerre(p), plan: { possible, raison }, expiree: (m: Message) => reponseExpiree(m, p.date) };
+  const attribues = creneauxAttribues(p), enCours = demandeEnCours(p), ouverts = creneauxOuverts(p);
+  // le sondage n'a de sens que s'il y a un créneau ouvert que le joueur n'a pas déjà
+  const aChanger = ouverts.some(c => !attribues.includes(c.id));
+  const creneaux = {
+    ouverts: (aChanger ? ouverts : []).map(c => ({ id: c.id, libelle: `${c.nom} · ${c.debut.replace(":", "h")} · ${c.entraineur!.split(" ")[0]}`, coche: attribues.includes(c.id) })),
+    max: MAX_CRENEAUX_ENCADRES,
+    enCours: enCours ? (enCours.reponse === "acceptee" ? `Changement de créneaux accepté, effectif le ${dateCourte(enCours.effet!).replace(/\.$/, "")}.` : "Sondage envoyé, Jordan répond demain.") : null,
+    possible: !p.terminee && !p.journee && !p.journeeIC,
+  };
+  return { verre: peutProposerVerre(p), plan: { possible, raison }, creneaux, expiree: (m: Message) => reponseExpiree(m, p.date) };
 }
 
 /** les axes de travail : un tableau prioritaire et deux attributs qui progressent plus vite (changement une fois par mois) */
@@ -1727,43 +1736,6 @@ function blocAxes(p: Partie): string {
       <button class="principal" data-action="choisir-axes" ${bloque ? "disabled" : ""}>Valider</button></div>
     ${bloque ? `<p class="discret">Choisis le ${dateCourte(p.axesDepuis!)} : on s'y tient au moins un mois (prochain changement le ${dateCourte(plusJours(p.axesDepuis!, DELAI_AXES))}).</p>` : axes.length ? "" : `<p class="discret">Aucun axe pour l'instant : tout progresse au même rythme.</p>`}
   </section>`;
-}
-
-/** carte de l'entraîneur (onglet Entraînement) : confiance, présence, demandes */
-function blocEntraineur(p: Partie): string {
-  const s = p.entraineur ?? SUIVI_INITIAL;
-  const taux = tauxPresence(s);
-  const actions = actionsTelephone(p);
-  return `<section class="carte entraineur">
-    <h2>Tes entraîneurs</h2>
-    <p class="discret">Elwenn, jeune entraîneur, gère ses créneaux ; Jordan, le directeur sportif, gère le reste et décide des changements de créneaux. La confiance ci-dessous est celle de Jordan.</p>
-    <div class="ligne-entraineur"><span>Confiance</span>${barre(s.confiance, 100, s.confiance >= SEUIL_PLAN ? "ok" : "")}<b>${Math.round(s.confiance)}</b></div>
-    <p class="discret">Présence aux séances encadrées : <b>${taux == null ? "pas encore de séance" : `${Math.round(taux * 100)} %`}</b>${taux == null ? "" : ` (${s.presences} sur ${s.presences + s.absences})`}
-      · ${s.retours} retour${s.retours > 1 ? "s" : ""} donné${s.retours > 1 ? "s" : ""}${s.souhait && s.souhait.jusquau >= p.date ? ` · thème demandé : <b>${esc(s.souhait.theme.toLowerCase())}</b> jusqu'au ${dateCourte(s.souhait.jusquau).replace(/\.$/, "")}` : ""}.</p>
-    <p class="discret">Plus il te fait confiance, plus tu tires de ses séances (de −10 % à +10 %). À partir de ${SEUIL_PLAN}, il te prépare un plan autour de tes tournois.
-      La confiance s'érode chaque semaine : viens régulièrement, et réponds-lui franchement (après une séance ratée, un retour constructif vaut mieux qu'un « top »).</p>
-    <button data-action="tel-plan" ${actions.plan.possible ? "" : "disabled"} title="${esc(actions.plan.possible ? "Lui demander un plan pour les quatre prochaines semaines" : actions.plan.raison)}">📋 Demander un plan d'entraînement</button>
-    ${blocCreneaux(p)}
-  </section>`;
-}
-
-/** les séances encadrées attribuées, et la demande de changement au directeur sportif */
-function blocCreneaux(p: Partie): string {
-  const attribues = creneauxAttribues(p);
-  const ouverts = creneauxOuverts(p);
-  const enCours = demandeEnCours(p);
-  const nom = (id: string) => CRENEAUX_GAB.find(c => c.id === id)!;
-  const fini = p.terminee || !!p.journee || !!p.journeeIC;
-  return `<h3>Tes créneaux encadrés (${attribues.length}/${MAX_CRENEAUX_ENCADRES})</h3>
-    <ul class="creneaux-attribues">${attribues.map(id => { const c = nom(id); return `<li>${esc(c.nom)} · ${c.debut.replace(":", "h")}-${c.fin.replace(":", "h")} · ${esc(c.entraineur!.split(" ")[0])}</li>`; }).join("") || "<li>Aucun pour l'instant</li>"}</ul>
-    ${enCours ? `<p class="discret">${enCours.reponse === "acceptee" ? `✓ Changement accepté, effectif le ${dateCourte(enCours.effet!).replace(/\.$/, "")}.` : "Demande envoyée à Jordan, réponse attendue demain."}</p>`
-      : ouverts.length > attribues.length || ouverts.some(c => !attribues.includes(c.id)) ? `
-    <details class="demande-creneaux"><summary>Demander à Jordan de changer mes créneaux</summary>
-      <p class="discret">Coche jusqu'à ${MAX_CRENEAUX_ENCADRES} créneaux parmi ceux ouverts à ton niveau. Il décide selon sa confiance, ton assiduité, et le nombre de demandes que tu lui as déjà faites.</p>
-      ${ouverts.map(c => `<label class="creneau"><input type="checkbox" name="demande-creneau" value="${c.id}" ${attribues.includes(c.id) ? "checked" : ""}>
-        <span>${esc(c.nom)} · ${c.debut.replace(":", "h")} · ${esc(c.entraineur!.split(" ")[0])}</span></label>`).join("")}
-      <button data-action="demande-creneaux" ${fini ? "disabled" : ""}>Envoyer la demande à Jordan</button>
-    </details>` : ""}`;
 }
 
 /** fin de saison : classement, tableaux joués, montées et descentes des équipes, puis la saison suivante */

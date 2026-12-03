@@ -4,7 +4,7 @@
  * leur fil. Les nouveaux messages s'annoncent par une notification.
  */
 import { aleaDeCle } from "../moteur/club.ts";
-import { prenomDe, type Canal, type Message } from "../moteur/messages.ts";
+import { COACHS, prenomDe, type Canal, type Message } from "../moteur/messages.ts";
 
 export interface EtatTelephone {
   ouvert: boolean;
@@ -18,6 +18,8 @@ export interface ActionsTelephone {
   verre: boolean;
   /** demander un plan à l'entraîneur : possible, sinon pourquoi */
   plan: { possible: boolean; raison: string };
+  /** changer de créneaux encadrés : un sondage envoyé au directeur sportif */
+  creneaux: { ouverts: { id: string; libelle: string; coche: boolean }[]; max: number; enCours: string | null; possible: boolean };
   /** une réponse proposée a expiré (sortie passée) */
   expiree: (m: Message) => boolean;
 }
@@ -94,7 +96,12 @@ function zoneSaisie(canal: Canal, fil: string, actions: ActionsTelephone): strin
     return `<div class="tel-saisie"><button class="tel-action" data-action="tel-verre">🍻 Proposer un verre après la séance de ce soir</button></div>`;
   }
   if (fil === "coach-jordan") {
-    return `<div class="tel-saisie"><button class="tel-action" data-action="tel-plan" ${actions.plan.possible ? "" : "disabled"}>📋 Demander un plan d'entraînement</button>
+    const c = actions.creneaux;
+    const sondage = c.enCours ? `<span class="tel-indice">${esc(c.enCours)}</span>` : c.ouverts.length ? `<details class="tel-sondage"><summary class="tel-action">📊 Changer mes créneaux</summary>
+      <div class="tel-sondage-corps"><b>Sondage · mes créneaux (${c.max} max)</b>
+      ${c.ouverts.map(o => `<label><input type="checkbox" name="demande-creneau" value="${esc(o.id)}" ${o.coche ? "checked" : ""}> ${esc(o.libelle)}</label>`).join("")}
+      <button class="tel-action" data-action="demande-creneaux" ${c.possible ? "" : "disabled"}>Envoyer à Jordan</button></div></details>` : "";
+    return `<div class="tel-saisie">${sondage}<button class="tel-action" data-action="tel-plan" ${actions.plan.possible ? "" : "disabled"}>📋 Demander un plan d'entraînement</button>
       ${actions.plan.possible ? "" : `<span class="tel-indice">${esc(actions.plan.raison)}</span>`}</div>`;
   }
   return `<div class="tel-saisie tel-indice">Réponds avec les propositions sous les messages.</div>`;
@@ -102,7 +109,8 @@ function zoneSaisie(canal: Canal, fil: string, actions: ActionsTelephone): strin
 
 function filConversation(messages: readonly Message[], canal: Canal, fil: string, date: string, actions: ActionsTelephone): string {
   const ms = messages.filter(m => m.fil === fil).sort((a, b) => ordre(a).localeCompare(ordre(b)));
-  const titre = ms[0]?.titreFil ?? "";
+  // un fil encore vide (le directeur sportif, joignable avant son premier message) prend le nom du contact
+  const titre = ms[0]?.titreFil ?? Object.values(COACHS).find(c => c.fil === fil)?.titre ?? "";
   const groupe = fil.startsWith("groupe");
   let jour = "";
   const corps = ms.map(m => {
@@ -120,7 +128,7 @@ function filConversation(messages: readonly Message[], canal: Canal, fil: string
   }).join("");
   return `<div class="tel-barre"><button class="tel-retour" data-action="tel-app" data-canal="${canal}" aria-label="Retour aux conversations">‹</button>
     ${avatar(titre, true)}<b class="tel-titre-fil">${esc(titre)}</b><span></span></div>
-  <div class="tel-fil fil-${canal}">${corps}</div>
+  <div class="tel-fil fil-${canal}">${corps || `<div class="tel-systeme">Pas encore de message. Tu peux lui écrire ci-dessous.</div>`}</div>
   ${zoneSaisie(canal, fil, actions)}`;
 }
 

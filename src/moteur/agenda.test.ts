@@ -72,7 +72,7 @@ describe("stages", () => {
     const mail = p.messages!.find(m => m.action?.type === "stage")!;
     expect(mail).toBeDefined();
     p = repondre(p, mail.id, "oui");
-    expect(seancesDuJour(p, perf.debut)).toEqual([{ id: "stage-intensif", duree: 300 }]);
+    expect(seancesDuJour(p, perf.debut)).toEqual([{ id: "stage-intensif", duree: 240 }]);
   });
 });
 
