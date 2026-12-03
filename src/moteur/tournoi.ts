@@ -88,6 +88,8 @@ export interface JoueurInscrit {
   bonusMatchs?: Record<number, number>;
   /** sang-froid, expérience et domicile : la pression des matchs qui comptent (voir stress.ts) */
   mental?: Mental;
+  /** ajustement de niveau pour toute la journée (un verre la veille…), en points de cote */
+  ajustementJour?: number;
 }
 
 export interface SetJoue { a: number; b: number }
@@ -417,7 +419,7 @@ function jouer(ctx: Contexte, tour: string, a: Participant, b: Participant): Mat
     const moi = niveauJoueur(joueur.attributs, joueur.genre, formeJoueur)[cfg.discipline].cote;
     const bonus = joueur.bonusMatchs?.[ctx.matchs.filter(m => m.a.joueur || m.b.joueur).length] ?? 0;
     stress = joueur.mental ? effetStress(joueur.mental, pressionDuTour(tour)) : undefined;
-    return (joueur.partenaire ? (moi + joueur.partenaire.niveau) / 2 + (joueur.synergie ?? 0) : moi) + bonus + (stress ?? 0);
+    return (joueur.partenaire ? (moi + joueur.partenaire.niveau) / 2 + (joueur.synergie ?? 0) : moi) + bonus + (stress ?? 0) + (joueur.ajustementJour ?? 0);
   };
   const probaA = probaVictoire(niveauDe(a), niveauDe(b), cfg.discipline);
   const { vainqueur, sets } = tirerMatch(ctx.h, probaA);
@@ -589,7 +591,9 @@ export function simulerTableau(h: Hasard, cfg: ConfigTableau, joueur: JoueurInsc
     const classements = poules.map((poule, ip) => classerPoule(poule, matchsParPoule[ip]));
     if (nbPoules === 1) {
       vainqueur = classements[0][0];
-      stade = vainqueur.joueur ? "vainqueur" : "poule";
+      // poule unique (soirée) : pas de « sortie de poule », le rang final
+      const rang = classements[0].findIndex(x => x.joueur) + 1;
+      stade = rang === 1 ? "vainqueur" : `${rang}e sur ${classements[0].length}`;
     } else {
       passerAuJour(ctx, cfg.jours - 1);
       const pouleDe = new Map(poules.flatMap((p, i) => p.map(x => [x.id, i] as const)));

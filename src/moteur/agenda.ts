@@ -95,6 +95,12 @@ export function evenementsDeLaSaison(saison: number): EvenementClub[] {
   ].filter(e => e.date >= debutSaison(saison) && e.date <= finSaison(saison));
 }
 
+/** le week-end déplacement club est annoncé plus tôt : il faut avoir le temps de s'inscrire au tournoi */
+export const ANNONCE_EVENEMENT = 10;
+export const ANNONCE_DEPLACEMENT = 40;
+/** le boost de motivation du week-end club, sur le tournoi commun, en points de cote */
+export const BOOST_DEPLACEMENT = 20;
+
 /** affinité gagnée avec chaque membre rencontré lors d'un événement */
 export const GAIN_EVENEMENT = 7;
 /** affinité de départ avec un membre qu'on ne connaissait pas encore */

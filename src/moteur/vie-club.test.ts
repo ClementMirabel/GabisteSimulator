@@ -146,3 +146,16 @@ describe("vie du club", () => {
     expect(reponseExpiree(sortie, p.date)).toBe(true);
   });
 });
+
+describe("vie sociale et compétition", () => {
+  it("un verre la veille d'un tournoi pèse sur le niveau du lendemain", async () => {
+    const { MALUS_VERRE_VEILLE, verreLaVeille } = await import("./partie");
+    const base = partie();
+    const p = { ...base, social: { groupes: [], sorties: [{ date: "2026-10-02", type: "verre" as const, fil: "groupe-club", participants: ["m1"] }] } };
+    expect(verreLaVeille(p, "2026-10-03")).toBe(true);
+    expect(verreLaVeille(p, "2026-10-04")).toBe(false);
+    expect(MALUS_VERRE_VEILLE).toBeLessThan(0);
+    // un verre où personne n'est venu ne compte pas
+    expect(verreLaVeille({ ...p, social: { groupes: [], sorties: [{ ...p.social.sorties[0], participants: [] }] } }, "2026-10-03")).toBe(false);
+  });
+});

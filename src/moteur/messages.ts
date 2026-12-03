@@ -19,7 +19,7 @@ export type ActionMessage =
   | { type: "rejoindre"; groupe: string }
   | { type: "sortie"; groupe: string; date: string }
   | { type: "invitation-verre"; date: string; hote: string; participants: string[] }
-  | { type: "depannage"; date: string; equipe: number }
+  | { type: "depannage"; date: string; equipe: number; renfort?: boolean }
   | { type: "voyage"; tournoiId: string; discipline: string }
   | { type: "creneau"; creneau: string }
   | { type: "evenement"; id: string; date: string }
@@ -570,11 +570,11 @@ export function messageAnnulation(a: Annulation): Message {
 }
 
 /** le club invite ses adhérents à un événement */
-export function messageEvenement(e: EvenementClub, date: string): Message {
+export function messageEvenement(e: EvenementClub, date: string, tournoi?: { nom: string; ville: string; cloture: string }): Message {
   const cle = `${e.date}|${e.id}|invitation`;
   return message({
     date, canal: "whatsapp", fil: GROUPE_CLUB.fil, titreFil: GROUPE_CLUB.titre, de: PRESIDENT, heure: heureDe(cle, 10, 20),
-    texte: `📣 ${e.nom} ${e.fin ? `le week-end du ${jourLong(e.date)}` : `${jourLong(e.date)}`} : ${e.description}. ${e.occupeClemenceau ? "Les créneaux du soir à Clemenceau sont libérés pour l'occasion. " : ""}Inscrivez-vous, ce sera l'occasion de croiser les joueurs des autres créneaux ! 🙌`,
+    texte: `📣 ${e.nom} ${e.fin ? `le week-end du ${jourLong(e.date)}` : `${jourLong(e.date)}`} : ${e.description}.${tournoi ? ` Cette année : ${tournoi.nom} (${tournoi.ville}). ⚠️ Le gîte, on s'en occupe, mais l'inscription au tournoi, c'est à chacun de la faire, avant le ${jourLong(tournoi.cloture)} !` : ""} ${e.occupeClemenceau ? "Les créneaux du soir à Clemenceau sont libérés pour l'occasion. " : ""}Dites-nous si vous venez, ce sera l'occasion de croiser les joueurs des autres créneaux ! 🙌`,
     choix: [{ id: "oui", libelle: e.femmes ? "Je viens avec une copine 💃" : "Je m'inscris 🙋" }, { id: "non", libelle: "Pas cette fois" }],
     action: { type: "evenement", id: e.id, date: e.date },
   }, cle);
@@ -609,5 +609,16 @@ export function messagePlanningJeunes(nomJoueur: string, tournois: readonly { id
     texte: `Salut ${prenomDe(nomJoueur)} ! Avec ton niveau, je te propose ce programme de gros tournois pour les semaines à venir :\n${liste}\nJe m'occupe des inscriptions et je viens te coacher sur place 💪`,
     choix: [{ id: "oui", libelle: "Carrément, merci Jordan ! 🔥" }, { id: "non", libelle: "Pas cette fois, je préfère souffler" }],
     action: { type: "planning-jeunes", tournois: tournois.map(t => t.id) },
+  }, cle);
+}
+
+/** remplaçant dans son équipe : le capitaine de l'équipe du dessous lui propose de venir jouer avec eux */
+export function messageRenfort(capitaine: MembreClub, nomJoueur: string, equipe: number, equipeHaute: number, division: string, date: string, dateRencontre: string): Message {
+  const cle = `${dateRencontre}|renfort|${equipe}`;
+  return message({
+    date, canal: "whatsapp", fil: capitaine.id, titreFil: capitaine.nom, de: capitaine.nom, heure: heureDe(cle, 19, 22),
+    texte: `Salut ${prenomDe(nomJoueur)} ! J'ai vu que tu n'es pas dans la compo de l'équipe ${equipeHaute} demain. On joue aussi en ${division} avec l'équipe ${equipe} : tu viens avec nous plutôt que de regarder ? 😉`,
+    choix: [{ id: "oui", libelle: "Avec plaisir, je viens ! 💪" }, { id: "non", libelle: "Non, je reste avec l'équipe " + equipeHaute }],
+    action: { type: "depannage", date: dateRencontre, equipe, renfort: true },
   }, cle);
 }

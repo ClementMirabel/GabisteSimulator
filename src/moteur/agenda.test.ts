@@ -108,3 +108,23 @@ describe("filière jeunes", () => {
     expect(ids.every(id => p.inscriptions.find(x => x.tournoiId === id)?.coach)).toBe(true);
   });
 });
+
+describe("week-end déplacement club", () => {
+  it("annoncé plus tôt avec son tournoi ; venir ne vaut pas inscription ; inscrit, l'ambiance donne un boost", async () => {
+    const { auDeplacementClub, evenementsDe, inscrire, tournoiDuDeplacement } = await import("./partie");
+    let p: Partie = partie();
+    const t = tournoiDuDeplacement(p)!;
+    expect(t).toBeDefined();
+    const e = evenementsDe(p).find(x => x.id === "deplacement")!;
+    expect(e.date).toBe(t.date);
+    while (p.date <= plusJours(e.date, -40)) p = avancerJourAuto(p);
+    const invitation = p.messages!.find(m => m.action?.type === "evenement" && (m.action as { id: string }).id === "deplacement")!;
+    expect(invitation.texte).toContain("l'inscription au tournoi, c'est à chacun");
+    p = repondre(p, invitation.id, "oui");
+    expect(p.inscriptions.some(x => x.tournoiId === t.id)).toBe(false);
+    expect(p.messages!.at(-1)!.texte).toContain("N'oublie pas de t'inscrire");
+    expect(auDeplacementClub(p, t)).toBe(true);
+    const d = t.disciplines.find(x => p.classements[x] && t.series.includes(p.classements[x]));
+    if (d) expect(inscrire(p, t.id, [d]).inscriptions.some(x => x.tournoiId === t.id)).toBe(true);
+  });
+});

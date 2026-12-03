@@ -185,7 +185,7 @@ describe("tirage et tournoi", () => {
   it("au fil d'une saison : tantôt tête de série, tantôt outsider", () => {
     let p = definirProgramme(partie(6), programme(["mardi", "midi-1"]));
     while (!p.terminee) p = avancerSemaine(inscriptionConseillee(p));
-    const places = p.resultats.map(r => r.teteDeSerie / r.inscrits);
+    const places = p.resultats.filter(r => !r.interclubs).map(r => r.teteDeSerie / r.inscrits);
     expect(Math.min(...places)).toBeLessThan(0.25);
     expect(Math.max(...places)).toBeGreaterThan(0.75);
   });

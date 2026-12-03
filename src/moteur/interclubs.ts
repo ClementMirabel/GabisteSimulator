@@ -49,6 +49,8 @@ export interface MatchIC {
   sets: SetJoue[];
   /** 0 = domicile, 1 = extérieur */
   vainqueur: 0 | 1;
+  /** points de cote gagnés ou perdus par les joueurs du GAB sur ce match */
+  points?: Record<string, number>;
 }
 
 export interface RencontreIC {
@@ -270,6 +272,17 @@ export function composer(joueurs: Aligne[]): Record<CodeMatchIC, Aligne[]> {
 
 const moyenne = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
 
+/** points de cote d'un camp sur un match joué (recalculés d'après les cotes du match) */
+export function pointsDuMatch(m: MatchIC, k: 0 | 1): Record<string, number> {
+  const d = DISCIPLINE_DU_CODE[m.code];
+  const [moi, adv] = [m.cotes[k], m.cotes[1 - k]], gagne = m.vainqueur === k;
+  if (!m.sets.length || !moi.length || !adv.length) return {};
+  if (d === "simple") return { [m.joueurs[k][0]]: pointsMatchSimple(moi[0], adv[0], gagne) };
+  if (moi.length !== 2 || adv.length !== 2) return {};
+  const pts = pointsMatchDouble([moi[0], moi[1]], [adv[0], adv[1]], gagne);
+  return { [m.joueurs[k][0]]: pts[0], [m.joueurs[k][1]]: pts[1] };
+}
+
 /** bonus de temps de jeu par rencontre manquée (en matchs gagnés espérés), plafonné */
 export const BONUS_TEMPS_DE_JEU = 0.12;
 const PLAFOND_TEMPS_DE_JEU = 0.3;
@@ -409,19 +422,21 @@ export function jouerRencontres(
         const p = probaVictoire(moyenne(a.map(j => j.niveau[d])) + gaussienne(h, 0, 50), moyenne(b.map(j => j.niveau[d])) + gaussienne(h, 0, 50), d);
         const { vainqueur, sets } = tirerMatch(h, p);
         const v: 0 | 1 = vainqueur === "a" ? 0 : 1;
-        matchs.push({
-          code, joueurs: [a.map(j => j.id), b.map(j => j.id)], noms: [a.map(j => j.nom), b.map(j => j.nom)],
-          cotes: [a.map(j => j.cotes[d]), b.map(j => j.cotes[d])], sets, vainqueur: v,
-        });
+        const parMatch: Record<string, number> = {};
         // points de cote des joueurs du GAB (interclubs : coefficient 1)
         [a, b].forEach((camp, k) => {
           if (!gab[k]) return;
           const adv = k === 0 ? b : a, gagne = v === k;
-          if (d === "simple") ajouter(camp[0].id, d, pointsMatchSimple(camp[0].cotes[d], adv[0].cotes[d], gagne));
+          if (d === "simple") parMatch[camp[0].id] = pointsMatchSimple(camp[0].cotes[d], adv[0].cotes[d], gagne);
           else if (camp.length === 2 && adv.length === 2) {
             const pts = pointsMatchDouble([camp[0].cotes[d], camp[1].cotes[d]], [adv[0].cotes[d], adv[1].cotes[d]], gagne);
-            ajouter(camp[0].id, d, pts[0]); ajouter(camp[1].id, d, pts[1]);
+            parMatch[camp[0].id] = pts[0]; parMatch[camp[1].id] = pts[1];
           }
+        });
+        for (const [id, pts] of Object.entries(parMatch)) ajouter(id, d, pts);
+        matchs.push({
+          code, joueurs: [a.map(j => j.id), b.map(j => j.id)], noms: [a.map(j => j.nom), b.map(j => j.nom)],
+          cotes: [a.map(j => j.cotes[d]), b.map(j => j.cotes[d])], sets, vainqueur: v, ...(Object.keys(parMatch).length ? { points: parMatch } : {}),
         });
       }
       const score: [number, number] = [matchs.filter(m => m.vainqueur === 0).length, matchs.filter(m => m.vainqueur === 1).length];

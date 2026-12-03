@@ -570,7 +570,6 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 /* ---------------------------------------------------------------- journée d'interclubs */
 .rencontre-ic { margin-bottom: 1rem; }
 .tete-rencontre-ic { display: grid; grid-template-columns: 1fr auto 1fr; gap: 0.8rem; align-items: center; font-weight: 600; margin-bottom: 0.6rem; }
-.tete-rencontre-ic > span:last-child { text-align: right; }
 .tete-rencontre-ic .moi, .detail-rencontre .moi { color: var(--accent); }
 .tete-rencontre-ic .score-rencontre { font-size: 1.3rem; }
 .detail-rencontre tr.du-joueur { background: var(--accent-doux); }
@@ -625,3 +624,12 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .etiquette-club.inscrit { background: #8e44ad; color: #fff; font-weight: 600; }
 .annule { color: #b5531a; font-size: 0.7rem; }
 .pastille.jeunes { background: #16a085; color: #fff; }
+
+/* rencontre d'interclubs : les noms de part et d'autre du score, centré sous celui de la rencontre */
+.tete-rencontre-ic > span:first-child { text-align: right; }
+.tete-rencontre-ic > span:last-child { text-align: left; }
+.detail-rencontre { width: 100%; table-layout: fixed; }
+.detail-rencontre td:first-child, .detail-rencontre td:last-child { width: 3rem; }
+.detail-rencontre td:nth-child(2) { text-align: right; }
+.detail-rencontre td.score-match { width: 10rem; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.detail-rencontre td:nth-child(4) { text-align: left; }

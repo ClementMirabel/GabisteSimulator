@@ -102,3 +102,26 @@ describe("interclubs dans le calendrier", () => {
     expect(planDuJour({ ...p, equipe: null }, r.date).interclubs).toBeUndefined();
   });
 });
+
+describe("redescendre jouer", () => {
+  it("remplaçant en équipe 5 : l'équipe 6, qui joue le même jour, lui propose de venir ; sa place en équipe 5 reste acquise", async () => {
+    const { avancerJourAuto, equipeDuJour, nouvellePartie, repondre } = await import("./partie");
+    const { attributsUniformes } = await import("./attributs");
+    // un joueur faible en équipe 5 : le capitaine ne l'aligne pas
+    let p: import("./partie").Partie = { ...nouvellePartie({ nom: "Camille Roux", genre: "homme", attributs: attributsUniformes(40), profil: "adulte" }, 1), equipe: 5 };
+    const date = (n: number) => {
+      const po = p.interclubs.poules.find(x => x.equipeGab === n)!, g = po.equipes.find(e => e.gab === n)!;
+      return po.rencontres.filter(r => r.domicile === g.id || r.exterieur === g.id).map(r => r.date);
+    };
+    const commune = date(5).find(d => date(6).includes(d))!;
+    let renfort;
+    while (p.date < commune && !renfort) {
+      p = { ...avancerJourAuto(p), equipe: 5 };
+      renfort = p.messages!.find(m => m.action?.type === "depannage" && (m.action as { renfort?: boolean }).renfort);
+    }
+    expect(renfort).toBeDefined();
+    p = repondre(p, renfort!.id, "oui");
+    expect(equipeDuJour(p, commune)).toBe(6);
+    expect(p.equipe).toBe(5);
+  });
+});

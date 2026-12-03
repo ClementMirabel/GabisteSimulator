@@ -21,7 +21,7 @@ import {
   avancerJour, avancerJusquAuTournoi, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
   lectureForme, lireFil, modifiable, etatSelection, planDisponible, choisirPlan, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, rencontreAVenir, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
-  conflitsInterclubs, pressionDuProchainMatch, categorieJeune,
+  conflitsInterclubs, pressionDuProchainMatch, categorieJeune, tableauxDeTournoi,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
   AU_CHOIX, partenairesPossibles, projeterForme, type RencontreDuJour, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
@@ -30,7 +30,7 @@ import type { MatchJoue, Participant } from "../moteur/tournoi.ts";
 import { SUCCES } from "../moteur/succes.ts";
 import { CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, libelleCreneau, synergie } from "../moteur/relations.ts";
 import { classementsMembre } from "../moteur/effectif.ts";
-import { CODES_IC, DIVISIONS, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
+import { CODES_IC, DIVISIONS, pointsDuMatch, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
 import { charger, effacer, enregistrer, exporter, importer } from "./sauvegarde.ts";
 import { PROFILS, type Profil } from "../moteur/profils.ts";
 import { PLANS, type ChoixPlan } from "../moteur/plans.ts";
@@ -268,7 +268,7 @@ function blocResultatsSaison(p: Partie): string {
     ${rs.map(r => `<details class="ligne-resultat">
       <summary><span>${dateCourte(r.date)}</span><span>${esc(r.tournoi)}</span><span>${esc(r.tableau)} <span class="discret">· ${stadeLisible(r.stade)}</span></span><span class="num ${r.points >= 0 ? "plus" : "moins"}">${signe(r.points)}</span></summary>
       <table class="matchs">
-        <tr><th>Tour</th><th>Adversaire</th><th>Classement</th><th>Cote</th><th class="num">Chances</th><th>Score</th><th class="num">Points</th></tr>
+        <tr><th>${r.interclubs ? "Match" : "Tour"}</th><th>Adversaire</th><th>Classement</th><th>Cote</th><th class="num">Chances</th><th>Score</th><th class="num">Points</th></tr>
         ${r.matchs.map(m => `<tr class="${m.victoire ? "v" : "d"}"><td>${esc(m.tour)}</td><td>${esc(m.adversaires)}</td>
           <td>${m.cotesAdverses.map(c => classementDeCote(c, p.joueur.genre, d)).join("/")}</td><td>${m.cotesAdverses.join("/")}</td><td class="num">${m.chances != null ? `${m.chances} %` : ""}</td>
           <td>${m.victoire ? "V" : "D"} ${m.score}</td><td class="num">${signe(m.points)}</td></tr>`).join("")}
@@ -793,7 +793,7 @@ function blocResultats(p: Partie, nombre = 10): string {
     <h2>Résultats</h2>
     ${derniers.map(r => `<details>
       <summary><span>${dateCourte(r.date)} · ${esc(r.tournoi)} · ${esc(r.tableau)}</span><span class="stade">${stadeLisible(r.stade)}</span><span class="${r.points >= 0 ? "plus" : "moins"}">${signe(r.points)}</span></summary>
-      <div class="discret">Tête de série n°${r.teteDeSerie} sur ${r.inscrits} · tableau ${r.numeroTableau} sur ${r.nombreTableaux}</div>
+      ${r.interclubs ? "" : `<div class="discret">Tête de série n°${r.teteDeSerie} sur ${r.inscrits} · tableau ${r.numeroTableau} sur ${r.nombreTableaux}</div>`}
       ${tableMatchs(r)}
     </details>`).join("")}
   </section>`;
@@ -1236,7 +1236,7 @@ function fenetreBilan(): string {
       <h2 id="titre-bilan">${titre}</h2>
       ${resultats.map(r => `<div class="resultat-tableau">
         <div class="tete-resultat">
-          <div><b>${esc(r.tableau)}</b> <span class="discret">· ${dateCourte(r.date)}${resultats.some(x => x.tournoi !== r.tournoi) ? ` · ${esc(r.tournoi)}` : ""}</span><div class="discret">Tête de série n°${r.teteDeSerie} sur ${r.inscrits} · tableau ${r.numeroTableau} sur ${r.nombreTableaux}</div></div>
+          <div><b>${esc(r.tableau)}</b> <span class="discret">· ${dateCourte(r.date)}${resultats.some(x => x.tournoi !== r.tournoi) ? ` · ${esc(r.tournoi)}` : ""}</span>${r.interclubs ? `<div class="discret">${esc(r.tournoi)}</div>` : `<div class="discret">Tête de série n°${r.teteDeSerie} sur ${r.inscrits} · tableau ${r.numeroTableau} sur ${r.nombreTableaux}</div>`}</div>
           <div class="stade-grand">${stadeLisible(r.stade)}</div>
         </div>
         ${tableMatchs(r)}
@@ -1480,7 +1480,8 @@ function ecranJourneeIC(p: Partie, j: JourneeIC): string {
   const resultatDernier = dernier ? (() => {
     const k = campDuJoueur(dernier), gagne = dernier.vainqueur === k;
     const score = dernier.sets.map(x => (k === 0 ? `${x.a}-${x.b}` : `${x.b}-${x.a}`)).join(" ");
-    return `<div class="dernier-match ${gagne ? "gagne" : "perdu"}"><b>${dernier.code} : ${gagne ? "victoire" : "défaite"}</b> ${score}<br>contre ${dernier.noms[1 - k].map(n => esc(nomTableau(n))).join(" / ")}</div>`;
+    const pts = dernier.points?.joueur ?? pointsDuMatch(dernier, k as 0 | 1).joueur;
+    return `<div class="dernier-match ${gagne ? "gagne" : "perdu"}"><b>${dernier.code} : ${gagne ? "victoire" : "défaite"}</b> ${score}${pts != null ? ` · <b>${signe(pts)} pts</b>` : ""}<br>contre ${dernier.noms[1 - k].map(n => esc(nomTableau(n))).join(" / ")}</div>`;
   })() : "";
 
   const carteRencontre = (r: RencontreIC) => {
@@ -1498,7 +1499,7 @@ function ecranJourneeIC(p: Partie, j: JourneeIC): string {
         const vu = devoiles.has(`${r.id}|${m.code}`);
         const mien = m.joueurs.some(c => c.includes("joueur"));
         return `<tr class="${mien ? "du-joueur" : ""} ${vu ? "" : "a-jouer"}"><td><b>${m.code}</b></td><td>${camp(m, 0, vu)}</td>
-          <td class="num">${vu ? (m.sets.length ? m.sets.map(x => `${x.a}-${x.b}`).join(" ") : "forfait") : "à jouer"}</td><td>${camp(m, 1, vu)}</td></tr>`;
+          <td class="score-match">${vu ? (m.sets.length ? m.sets.map(x => `${x.a}-${x.b}`).join(" ") : "forfait") : "à jouer"}</td><td>${camp(m, 1, vu)}</td><td></td></tr>`;
       }).join("")}</table>
       <div class="discret">J${r.journee} · ${vus.length === matchs.length ? "rencontre terminée" : `${vus.length} match${vus.length > 1 ? "s" : ""} joué${vus.length > 1 ? "s" : ""} sur ${matchs.length}`}</div>
     </section>`;
@@ -1604,7 +1605,7 @@ function blocCreneaux(p: Partie): string {
 
 /** fin de saison : classement, tableaux joués, montées et descentes des équipes, puis la saison suivante */
 function bandeauFinDeSaison(p: Partie): string {
-  const tableaux = p.resultats.filter(r => r.date >= debutDe(p)).length;
+  const tableaux = tableauxDeTournoi(p.resultats).filter(r => r.date >= debutDe(p)).length;
   return `<div class="bandeau-fin">
     <div>Fin de la saison ${libelleSaison(p.saison ?? 0)} : classé <b>${p.classements.simple}/${p.classements.double}/${p.classements.mixte}</b> après ${tableaux} tableau${tableaux > 1 ? "x" : ""} joué${tableaux > 1 ? "s" : ""}${p.equipe ? `, en équipe ${p.equipe}` : ""}.</div>
     <ul class="bilan-equipes">${bilanDeSaison(p).map(b => `<li class="${b.evolution === "montée" ? "plus" : b.evolution === "descente" ? "moins" : ""}">Équipe ${b.equipe} : ${b.rang}e sur ${b.nombre} en ${esc(b.division)}${b.evolution === "maintien" ? ", maintien" : ` → ${b.evolution} en ${esc(b.nouvelle)}`}</li>`).join("")}</ul>

@@ -68,6 +68,10 @@ describe("saison d'interclubs", () => {
     expect(rencontresDuClub.length).toBe(10 + 14 * 3 + 10 + 6);
     // le joueur, pris en équipe 6, y joue ses matchs
     expect(p.journal.some(e => e.texte.startsWith("Tes matchs"))).toBe(true);
+    // ses rencontres figurent dans ses résultats, avec les points de chaque match
+    const ic = p.resultats.filter(r => r.interclubs);
+    expect(ic.length).toBeGreaterThan(0);
+    for (const r of ic) expect(r.points).toBe(r.matchs.reduce((s, m) => s + m.points, 0));
     // les cotes des joueurs du club bougent avec leurs matchs d'interclubs
     const initial = composerEquipes(genererEffectif(creerHasard(1)));
     expect(initial).toBeDefined();

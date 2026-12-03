@@ -258,8 +258,11 @@ function placerRecurrents(h: Hasard, recurrents: readonly TournoiRecurrent[], sa
     ?? (["CEJ", "France"].includes(circuitJeunes(r.nom) ?? "") ? VILLES_NATIONALES[Math.floor(aleaDeCle(`lieu|${r.nom}|${saison}`) * VILLES_NATIONALES.length)] : undefined);
   // pas de doublon : un même tournoi qui revient sous deux noms (« Trophée des Alpes » et « … Victor Ecobad »)
   const vus = new Set<string>();
+  // le Trophée des Alpes du GAB se joue désormais le dernier week-end des vacances de la Toussaint
+  const finToussaint = vacancesScolaires(saison)[0].fin;
+  const dateDe = (r: TournoiRecurrent) => /Trophée des Alpes/.test(r.nom) ? plusJours(finToussaint, -1) : samediProche(plusJours(debutSaison(saison), r.jourDeSaison));
   return recurrents.filter(r => !r.soiree && lieuDe(r)).flatMap((r, i) => {
-    const date = samediProche(plusJours(debutSaison(saison), r.jourDeSaison));
+    const date = dateDe(r);
     const lieu = lieuDe(r)!;
     if (enTreve(date) || enTreve(plusJours(date, 1)) || date > finSaison(saison) || vus.has(date + lieu.nom)) return [];
     vus.add(date + lieu.nom);
