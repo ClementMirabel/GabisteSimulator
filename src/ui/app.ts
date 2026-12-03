@@ -21,7 +21,7 @@ import {
   avancerJour, avancerJusquAuTournoi, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
   lectureForme, lireFil, modifiable, etatSelection, planDisponible, choisirPlan, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
-  conflitsInterclubs, pressionDuProchainMatch, categorieJeune, placerPointJoueur, incarnerMembre, membresIncarnables, classementCircuitJeunes, planDisponibleIC, choisirPlanIC, tableauxDeTournoi, rencontreAVenir,
+  conflitsInterclubs, pressionDuProchainMatch, categorieJeune, placerPointJoueur, incarnerMembre, membresIncarnables, classementCircuitJeunes, commencerMatchIC, jouerSetIC, finirMatchEnCoursIC, ficheAdversaireIC, tableauxDeTournoi, rencontreAVenir,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
   AU_CHOIX, partenairesPossibles, projeterForme, type RencontreDuJour, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
@@ -34,6 +34,7 @@ import { CODES_IC, DIVISIONS, pointsDuMatch, classementPoule as classementPouleI
 import { charger, effacer, enregistrer, exporter, importer } from "./sauvegarde.ts";
 import { PROFILS, parametresDuJoueur, type Profil } from "../moteur/profils.ts";
 import { STYLES, STYLES_JEU, type StyleJeu } from "../moteur/styles.ts";
+import { CURSEURS, CURSEURS_PLAN, PLAN_NEUTRE, SEUILS_REPERAGE, type Curseur, type PlanDeJeu } from "../moteur/coaching.ts";
 import { COUT_POINT, POINTS_PAR_NIVEAU, coutPoint, xpPourNiveau } from "../moteur/progression.ts";
 import { PLANS, type ChoixPlan } from "../moteur/plans.ts";
 import { boutonTelephone, notifications, panneauTelephone, type EtatTelephone } from "./telephone.ts";
@@ -1466,20 +1467,48 @@ function blocPlan(p: Partie, j: JourneeTournoi): string {
   return "";
 }
 
-/** le plan de match avant un match d'interclubs qui compte (chances faibles, rencontre serrée) */
-function blocPlanIC(p: Partie): string {
-  const dispo = planDisponibleIC(p);
-  if (dispo) return `<div class="plan-match">
-    <div><b>Plan de match</b> <span class="discret">· un seul par journée</span></div>
-    <div class="discret">« ${esc(dispo.indice)} »</div>
-    <div class="choix-plan">${PLANS.map(x => `<button data-action="plan-ic" data-choix="${x.id}" title="${esc(x.detail)}">${esc(x.libelle)}</button>`).join("")}
-      <button class="lien-bouton" data-action="plan-ic" data-choix="passer">Passer</button></div>
+/** la fiche de repérage d'un adversaire : son style et ses attributs, au fur et à mesure qu'on les découvre */
+function ficheReperage(info: ReturnType<typeof ficheAdversaireIC>): string {
+  const { fiche, connaissance, connus } = info;
+  const familles = [...new Set(ATTRIBUTS.map(a => INFOS_ATTRIBUTS[a].famille))];
+  return `<div class="fiche-reperage">
+    <div class="tete-reperage"><b>${esc(nomComplet(info.nom))}</b>
+      <span class="discret" title="Ce que tu sais de lui : tes matchs contre lui, et ce qu'en ont vu tes coéquipiers">${connaissance >= SEUILS_REPERAGE.style ? `style ${STYLES[fiche.style].nom.toLowerCase()}` : "style inconnu"} · ${connaissance >= SEUILS_REPERAGE.complet ? "fiche complète" : connaissance >= SEUILS_REPERAGE.forces ? "forces et faiblesse connues" : connaissance >= SEUILS_REPERAGE.style ? "à découvrir" : "jamais vu"}</span></div>
+    <div class="attributs-reperage">${familles.map(f => ATTRIBUTS.filter(a => INFOS_ATTRIBUTS[a].famille === f).map(a => connus.has(a)
+      ? `<span title="${esc(INFOS_ATTRIBUTS[a].nom)}"><i>${TRIGRAMMES[a]}</i><b class="val nv-${niveauAttribut(fiche.attributs[a])}">${fiche.attributs[a]}</b></span>`
+      : `<span title="${esc(INFOS_ATTRIBUTS[a].nom)} : inconnu"><i>${TRIGRAMMES[a]}</i><b class="val inconnu">?</b></span>`).join("")).join("")}</div>
   </div>`;
-  const plan = p.journeeIC?.plan;
-  const prochain = prochainMatchICDuJoueur(p);
-  if (plan && plan.choix !== "passer" && prochain && plan.code === prochain.code && plan.rencontre === prochain.rencontre)
-    return `<div class="plan-match choisi">Plan : <b>${esc(PLANS.find(x => x.id === plan.choix)!.libelle)}</b></div>`;
-  return "";
+}
+
+/** le plan de jeu : trois curseurs (et, en double, la cible) ; le conseil du coéquipier est mis en avant */
+function panneauPlan(plan: PlanDeJeu, adversaires: string[], conseil?: { curseur: Curseur; sens: 1 | -1 }): string {
+  const nomAttrs = (xs: Attribut[]) => xs.map(a => INFOS_ATTRIBUTS[a].nom.toLowerCase()).join(", ");
+  const curseur = (c: Curseur) => {
+    const [neg, pos] = CURSEURS[c].poles;
+    const conseille = conseil?.curseur === c;
+    return `<label class="curseur-plan ${conseille ? "conseille" : ""}">
+      <span class="nom-curseur">${CURSEURS[c].libelle}${conseille ? ` <span class="conseil">conseil : plus ${conseil!.sens > 0 ? pos.nom : neg.nom}</span>` : ""}</span>
+      <span class="pole" title="${esc(`Demande : ${nomAttrs(neg.moi)} · vise chez lui : ${nomAttrs(neg.lui)}`)}">${neg.nom}</span>
+      <input type="range" name="plan-${c}" min="-2" max="2" step="1" value="${plan[c] ?? 0}">
+      <span class="pole" title="${esc(`Demande : ${nomAttrs(pos.moi)} · vise chez lui : ${nomAttrs(pos.lui)}`)}">${pos.nom}</span>
+    </label>`;
+  };
+  const cible = adversaires.length === 2 ? `<label class="curseur-plan">
+      <span class="nom-curseur">Cible</span>
+      <span class="pole">${esc(nomTableau(adversaires[0]))}</span>
+      <input type="range" name="plan-cible" min="-1" max="1" step="1" value="${plan.cible ?? 0}">
+      <span class="pole">${esc(nomTableau(adversaires[1]))}</span>
+    </label>` : "";
+  return `<div class="plan-jeu">
+    <div class="tete-plan"><b>Plan de jeu</b><span class="discret">au centre : ton jeu habituel · survole un pôle pour voir ce qu'il demande</span></div>
+    ${CURSEURS_PLAN.map(curseur).join("")}${cible}
+  </div>`;
+}
+
+/** le plan de jeu réglé à l'écran */
+function lirePlan(): PlanDeJeu {
+  const v = (c: string) => Number(document.querySelector<HTMLInputElement>(`input[name="plan-${c}"]`)?.value ?? 0);
+  return { rythme: v("rythme"), zone: v("zone"), risque: v("risque"), cible: v("cible") };
 }
 
 function ecranJournee(p: Partie, j: JourneeTournoi): string {
@@ -1615,12 +1644,29 @@ function ecranJourneeIC(p: Partie, j: JourneeIC): string {
     const moy = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
     const chances = Math.round(100 * probaVictoire(moy(m.cotes[k]), moy(m.cotes[1 - k]), d));
     const camp = (c: 0 | 1, detail?: string): CampFace => ({ noms: m.noms[c], classements: m.cotes[c].map(x => classementDeCote(x, p.joueur.genre, d)), cotes: m.cotes[c], detail });
+    // les adversaires, leur fiche de repérage ; puis le plan de jeu, le match set par set et le coaching
+    const zoneMatchIC = (m: MatchIC, k: 0 | 1, d: Discipline) => {
+      const genres: Genre[] = d === "mixte" ? ["homme", "femme"] : [p.joueur.genre, p.joueur.genre];
+      const infos = m.noms[1 - k].map((nom, n) => ficheAdversaireIC(p, nom, m.cotes[1 - k][n], m.noms[1 - k].length === 1 ? p.joueur.genre : genres[n], d));
+      const fiches = `<div class="fiches-reperage">${infos.map(ficheReperage).join("")}</div>`;
+      const mc = j.matchEnCours;
+      if (mc) {
+        const n = mc.sets.length + 1;
+        return `<div class="sets-en-cours"><span class="discret">Sets</span>${mc.sets.map(([a, b]) => `<span class="set ${a > b ? "gagne" : ""}"><b>${a}</b><i>${b}</i></span>`).join("")}</div>
+          ${mc.coaching ? `<div class="coaching">${esc(mc.coaching.texte)}</div>` : ""}
+          ${fiches}
+          ${panneauPlan(mc.plans.at(-1) ?? PLAN_NEUTRE, infos.map(i => i.nom), mc.coaching?.conseil)}
+          <div class="boutons"><button class="principal" data-action="set-ic">Jouer le ${n === 3 ? "set décisif" : `set ${n}`}</button><button data-action="finir-match-ic">Finir le match avec ce plan</button></div>`;
+      }
+      if (!suivant?.joueur) return `${fiches}<div class="boutons">${boutonsIC}</div>`;
+      return `${fiches}${panneauPlan(p.planDeJeu ?? PLAN_NEUTRE, infos.map(i => i.nom))}
+        <div class="boutons"><button class="principal" data-action="commencer-ic">Commencer le match</button><button data-action="match-ic">Jouer d'un coup</button></div>`;
+    };
     return `<div class="prochain-match">
       ${faceAFace(`Prochain match · <b>${m.code}</b> · contre ${esc(nomEquipe(poule, r.domicile === gab ? r.exterieur : r.domicile))}`,
         { ...camp(k as 0 | 1, `forme du jour ${Math.round(lectureForme(p).forme)}`), moi: m.joueurs[k].indexOf("joueur") }, camp((1 - k) as 0 | 1), chances)}
       ${lignePression(p)}
-      ${blocPlanIC(p)}
-      <div class="boutons">${boutonsIC}</div>
+      ${zoneMatchIC(m, k as 0 | 1, d)}
     </div>`;
   })() : `<div class="prochain-match fini">
       <div class="stade-grand">${victoires}/${mesDevoiles.length}</div>
@@ -1917,7 +1963,9 @@ function surClic(ev: Event) {
     case "jusquau": phaseJournee = null; return avancer(p, avancerJusquAuTournoi);
     case "jouer": phaseJournee = null; return agir(() => jouerProchainMatch(p));
     case "plan": return agir(() => choisirPlan(p, el.dataset.choix as ChoixPlan | "passer"));
-    case "plan-ic": return agir(() => choisirPlanIC(p, el.dataset.choix as ChoixPlan | "passer"));
+    case "commencer-ic": return agir(() => commencerMatchIC(p, lirePlan()));
+    case "set-ic": return agir(() => jouerSetIC(p, lirePlan()));
+    case "finir-match-ic": return agir(() => finirMatchEnCoursIC(p, lirePlan()));
     case "placer-point": return agir(() => placerPointJoueur(p, el.dataset.attribut as Attribut));
     case "jouer-ic": return agir(() => jouerProchainMatchIC(p));
     case "match-ic": return agir(() => jouerMatchSuivantIC(p));

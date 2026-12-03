@@ -358,6 +358,13 @@ function scoreSet(h: Hasard, ps: number): [number, number] {
   return [perdant + 2, perdant];
 }
 
+/** un set seul : `p` = probabilité que A gagne le match (le set en découle) */
+export function tirerSet(h: Hasard, p: number): SetJoue {
+  const ps = probaSet(p);
+  const [g, perd] = scoreSet(h, ps);
+  return h.suivant() < ps ? { a: g, b: perd } : { a: perd, b: g };
+}
+
 /** déroulé d'un match ; `p` = probabilité que A gagne */
 export function tirerMatch(h: Hasard, p: number): { vainqueur: "a" | "b"; sets: SetJoue[] } {
   const ps = probaSet(p);

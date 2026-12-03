@@ -1,0 +1,175 @@
+/**
+ * Plan de jeu, repérage des adversaires et coaching entre les sets.
+ *
+ * Plan de jeu : trois curseurs (rythme, zone, prise de risque), de -2 à +2.
+ * Pousser un curseur vers un pôle, c'est s'appuyer sur certains de ses
+ * attributs et viser certains attributs de l'adversaire : jouer au filet
+ * rapporte si l'on est bon au filet et si lui ne l'est pas. Au neutre, rien
+ * ne change ; à fond dans la mauvaise direction, on se met en difficulté.
+ *
+ * Repérage : chaque adversaire a sa fiche (un style et des attributs, tirés
+ * de son nom et de sa cote). Elle se dévoile au fil des matchs joués contre
+ * lui et de ce que les coéquipiers en savent : son style d'abord, puis ses
+ * points forts et faibles, puis toute sa fiche.
+ *
+ * Coaching : à la fin d'un set d'interclubs, un coéquipier qui lit bien le
+ * jeu dit ce qu'il a vu (un attribut de l'adversaire, juste ou non selon sa
+ * vision du jeu) et suggère d'ajuster un curseur.
+ */
+import { ATTRIBUTS, INFOS_ATTRIBUTS, attributsUniformes, type Attribut, type Attributs } from "./attributs.ts";
+import { aleaDeCle, type Genre } from "./club.ts";
+import { coteDeNote, type Discipline } from "./niveau.ts";
+import { STYLES, STYLES_JEU, type StyleJeu } from "./styles.ts";
+
+// ---------------------------------------------------------------- plan de jeu
+
+export type Curseur = "rythme" | "zone" | "risque";
+/** les trois curseurs ; en double, `cible` : -1 insister sur le premier adversaire, 1 sur le second, 0 neutre */
+export type PlanDeJeu = Record<Curseur, number> & { cible?: number };
+export const PLAN_NEUTRE: PlanDeJeu = { rythme: 0, zone: 0, risque: 0, cible: 0 };
+export const CURSEURS_PLAN: Curseur[] = ["rythme", "zone", "risque"];
+
+interface Pole { nom: string; moi: Attribut[]; lui: Attribut[] }
+/** chaque curseur : le pôle négatif, puis le pôle positif */
+export const CURSEURS: Record<Curseur, { libelle: string; poles: [Pole, Pole] }> = {
+  rythme: { libelle: "Rythme", poles: [
+    { nom: "patient", moi: ["endurance", "defense"], lui: ["endurance", "defense"] },
+    { nom: "rapide", moi: ["explosivite", "reflexes"], lui: ["reflexes", "explosivite"] },
+  ] },
+  zone: { libelle: "Zone", poles: [
+    { nom: "fond de court", moi: ["coupDroit", "revers", "deplacement"], lui: ["revers", "deplacement"] },
+    { nom: "filet", moi: ["filet", "finesse"], lui: ["filet", "deplacement"] },
+  ] },
+  risque: { libelle: "Prise de risque", poles: [
+    { nom: "prudent", moi: ["defense", "sangFroid"], lui: ["sangFroid", "finesse"] },
+    { nom: "agressif", moi: ["attaque", "finesse"], lui: ["defense", "reflexes"] },
+  ] },
+};
+
+/** points de cote d'un curseur poussé à fond, pour un avantage maximal (ou un désavantage) */
+export const POINTS_CURSEUR = 35;
+
+const moyenne = (a: Attributs, xs: Attribut[]) => xs.reduce((s, x) => s + a[x], 0) / xs.length;
+const borne = (x: number) => Math.max(-1, Math.min(1, x));
+
+/** avantage d'un pôle, de -1 à 1 : mes attributs qu'il demande, et la faiblesse de l'adversaire dans ce qu'il vise */
+export function avantagePole(pole: Pole, moi: Attributs, lui: Attributs): number {
+  return borne(((moyenne(moi, pole.moi) - 55) + (55 - moyenne(lui, pole.lui))) / 20);
+}
+
+/** effet du plan sur le niveau du joueur, en points de cote */
+export function bonusPlan(plan: PlanDeJeu, moi: Attributs, lui: Attributs): number {
+  let total = 0;
+  for (const c of CURSEURS_PLAN) {
+    const v = Math.max(-2, Math.min(2, Math.round(plan[c] ?? 0)));
+    if (!v) continue;
+    total += (Math.abs(v) / 2) * POINTS_CURSEUR * avantagePole(CURSEURS[c].poles[v > 0 ? 1 : 0], moi, lui);
+  }
+  return Math.round(total);
+}
+
+/** en double, part du joueur visé dans ce que vise le plan (le reste : son partenaire) */
+export const PART_CIBLE = 0.7;
+/** points de cote à viser le plus faible des deux (ou à perdre en visant le plus fort), pour 300 points d'écart et plus */
+export const POINTS_CIBLE = 30;
+
+/** en double : les attributs que vise le plan (ceux du joueur ciblé surtout, ou la moyenne de la paire) et l'effet du ciblage lui-même */
+export function cibleDuPlan(plan: PlanDeJeu, fiches: FicheAdversaire[], cotes: number[]): { lui: Attributs; bonus: number } {
+  const c = Math.max(-1, Math.min(1, Math.round(plan.cible ?? 0)));
+  if (fiches.length < 2 || !c) {
+    const lui = Object.fromEntries(ATTRIBUTS.map(x => [x, fiches.reduce((s, f) => s + f.attributs[x], 0) / fiches.length])) as Attributs;
+    return { lui, bonus: 0 };
+  }
+  const vise = c < 0 ? 0 : 1, autre = 1 - vise;
+  const lui = Object.fromEntries(ATTRIBUTS.map(x => [x, PART_CIBLE * fiches[vise].attributs[x] + (1 - PART_CIBLE) * fiches[autre].attributs[x]])) as Attributs;
+  return { lui, bonus: Math.round(POINTS_CIBLE * Math.max(-1, Math.min(1, (cotes[autre] - cotes[vise]) / 300))) };
+}
+
+// ---------------------------------------------------------------- fiche d'un adversaire
+
+/** note (niveau moyen des attributs) qui donne cette cote dans ce tableau */
+function noteDeCote(cote: number, genre: Genre, d: Discipline): number {
+  let bas = 0, haut = 110;
+  for (let i = 0; i < 30; i++) { const m = (bas + haut) / 2; if (coteDeNote(m, genre, d) < cote) bas = m; else haut = m; }
+  return (bas + haut) / 2;
+}
+
+export interface FicheAdversaire { style: StyleJeu; attributs: Attributs }
+
+/** la fiche d'un adversaire : toujours la même pour un même nom, à son niveau */
+export function ficheAdversaire(nom: string, cote: number, genre: Genre, d: Discipline): FicheAdversaire {
+  const style = STYLES_JEU[Math.floor(aleaDeCle(`style-jeu|${nom}`) * STYLES_JEU.length)];
+  const base = noteDeCote(cote, genre, d);
+  const a = attributsUniformes(base);
+  for (const x of ATTRIBUTS) a[x] = Math.round(base + (aleaDeCle(`attribut|${nom}|${x}`) - 0.5) * 10);
+  for (const x of STYLES[style].forts) a[x] += 7;
+  a[STYLES[style].faible] -= 7;
+  return { style, attributs: a };
+}
+
+/** une paire adverse : la moyenne des deux fiches (le style affiché est celui du mieux classé) */
+export function fichePaire(noms: string[], cotes: number[], genres: Genre[], d: Discipline): FicheAdversaire {
+  const fiches = noms.map((n, i) => ficheAdversaire(n, cotes[i], genres[i] ?? genres[0], d));
+  const attributs = Object.fromEntries(ATTRIBUTS.map(x => [x, Math.round(fiches.reduce((s, f) => s + f.attributs[x], 0) / fiches.length)])) as Attributs;
+  const meilleur = cotes.indexOf(Math.max(...cotes));
+  return { style: fiches[meilleur].style, attributs };
+}
+
+// ---------------------------------------------------------------- repérage
+
+/** ce que le joueur sait d'un adversaire : matchs joués contre lui, et attributs que des coéquipiers lui ont révélés */
+export interface Reperage { matchs: number; reveles?: Attribut[] }
+
+/** degré de connaissance : 1 = son style, 2 = ses points forts et faibles, 4 = toute sa fiche */
+export const SEUILS_REPERAGE = { style: 1, forces: 2, complet: 4 } as const;
+
+/** les attributs connus d'un adversaire, selon le degré de connaissance (matchs + ce que savent les coéquipiers) */
+export function attributsConnus(fiche: FicheAdversaire, connaissance: number, reveles: readonly Attribut[] = []): Set<Attribut> {
+  if (connaissance >= SEUILS_REPERAGE.complet) return new Set(ATTRIBUTS);
+  const connus = new Set(reveles);
+  if (connaissance >= SEUILS_REPERAGE.forces) {
+    const tries = [...ATTRIBUTS].sort((x, y) => fiche.attributs[y] - fiche.attributs[x]);
+    [tries[0], tries[1], tries[tries.length - 1]].forEach(x => connus.add(x));
+  }
+  return connus;
+}
+
+// ---------------------------------------------------------------- coaching entre les sets
+
+/** la vision du jeu d'un coéquipier (0-1), d'après son niveau : un N lit mieux le jeu qu'un D */
+export const visionDe = (cote: number) => Math.max(0.35, Math.min(0.95, 0.35 + (cote - 1000) / 3000));
+
+export interface Coaching {
+  coach: string;
+  /** l'attribut de l'adversaire qu'il a repéré */
+  revele: Attribut;
+  /** le curseur qu'il conseille de bouger, et dans quel sens */
+  conseil?: { curseur: Curseur; sens: 1 | -1 };
+  texte: string;
+}
+
+/**
+ * le coéquipier a observé le set : avec une probabilité égale à sa vision,
+ * il repère le vrai point faible de l'adversaire (sinon un attribut moins
+ * utile), et conseille le changement de curseur qui rapporterait le plus
+ */
+export function coacher(coach: { nom: string; cote: number }, fiche: FicheAdversaire, moi: Attributs, plan: PlanDeJeu, dejaConnus: Set<Attribut>, cle: string): Coaching {
+  const vision = visionDe(coach.cote);
+  const juste = aleaDeCle(`${cle}|lecture`) < vision;
+  const inconnus = ATTRIBUTS.filter(x => !dejaConnus.has(x));
+  const parFaiblesse = [...(inconnus.length ? inconnus : ATTRIBUTS)].sort((x, y) => fiche.attributs[x] - fiche.attributs[y]);
+  const revele = juste ? parFaiblesse[0] : parFaiblesse[Math.floor(aleaDeCle(`${cle}|autre`) * parFaiblesse.length)];
+  // le meilleur ajustement d'un cran, d'après la vraie fiche s'il lit bien le jeu, au hasard sinon
+  const options = CURSEURS_PLAN.flatMap(c => ([-1, 1] as const).filter(s => Math.abs(plan[c] + s) <= 2).map(sens => ({ curseur: c, sens })));
+  const gain = (o: { curseur: Curseur; sens: 1 | -1 }) => bonusPlan({ ...plan, [o.curseur]: plan[o.curseur] + o.sens }, moi, fiche.attributs) - bonusPlan(plan, moi, fiche.attributs);
+  const meilleur = juste ? [...options].sort((a, b) => gain(b) - gain(a))[0] : options[Math.floor(aleaDeCle(`${cle}|conseil`) * options.length)];
+  const conseil = meilleur && (!juste || gain(meilleur) > 0) ? meilleur : undefined;
+  const prenom = coach.nom.split(" ").find(x => x !== x.toUpperCase()) ?? coach.nom;
+  const v = fiche.attributs[revele];
+  const vu = `${v < 50 ? "il est faible" : v < 60 ? "il est moyen" : "il est solide"} en ${INFOS_ATTRIBUTS[revele].nom.toLowerCase()} (${v})`;
+  const pole = conseil ? CURSEURS[conseil.curseur].poles[conseil.sens > 0 ? 1 : 0].nom : null;
+  return {
+    coach: coach.nom, revele, ...(conseil ? { conseil } : {}),
+    texte: `${prenom} vient te voir : « J'ai regardé, ${vu}.${pole ? ` Je jouerais plus ${pole === "fond de court" ? "en fond de court" : pole === "filet" ? "au filet" : pole}.` : " Garde ton plan, ça marche."} »`,
+  };
+}

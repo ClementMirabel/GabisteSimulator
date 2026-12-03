@@ -49,25 +49,59 @@ describe("plan de match", () => {
   });
 });
 
-describe("plan de match en interclubs", () => {
-  it("avant un match difficile : indice et tactiques ; le match est rejoué, le score de la rencontre et les points suivent", async () => {
-    const { allerAMonMatchIC, avancerJour, avancerJourAuto, choisirPlanIC, nouvellePartie, planDisponibleIC, prochainMatchICDuJoueur } = await import("./partie");
+describe("plan de jeu, repérage et coaching en interclubs", () => {
+  it("le match se joue set par set avec un plan ; entre deux sets, un coéquipier révèle un attribut de l'adversaire ; le score de la rencontre suit", async () => {
+    const { avancerJour, avancerJourAuto, commencerMatchIC, jouerSetIC, finirMatchEnCoursIC, nouvellePartie, prochainMatchICDuJoueur, terminerJourneeIC } = await import("./partie");
     const { attributsUniformes } = await import("./attributs");
     let p: import("./partie").Partie = { ...nouvellePartie({ nom: "Camille Roux", genre: "homme", attributs: attributsUniformes(60), profil: "adulte" }, 8), equipe: 6 };
     for (let i = 0; i < 200 && !p.journeeIC; i++) p = p.journee ? avancerJourAuto(p) : avancerJour(p.journee ? p : { ...p, equipe: 6 });
     expect(p.journeeIC).toBeTruthy();
-    p = allerAMonMatchIC(p);
     const prochain = prochainMatchICDuJoueur(p)!;
-    // un adversaire nettement plus fort : le plan devient possible
-    const j = p.journeeIC!;
-    p = { ...p, journeeIC: { ...j, interclubs: { poules: j.interclubs.poules.map(po => ({ ...po, rencontres: po.rencontres.map(r => r.id !== prochain.rencontre ? r : {
-      ...r, matchs: r.matchs!.map(m => m.code !== prochain.code ? m : { ...m, cotes: m.joueurs[0].includes("joueur") ? [m.cotes[0], m.cotes[1].map(c => c + 1200)] as [number[], number[]] : [m.cotes[0].map(c => c + 1200), m.cotes[1]] as [number[], number[]] }),
-    }) })) } } };
-    expect(planDisponibleIC(p)).not.toBeNull();
-    const q = choisirPlanIC(p, "allonger");
-    expect(q.journeeIC!.plan).toMatchObject({ code: prochain.code, choix: "allonger" });
-    const r = q.journeeIC!.interclubs.poules.flatMap(po => po.rencontres).find(x => x.id === prochain.rencontre)!;
+    const plan = { rythme: 1, zone: -1, risque: 0 };
+    p = commencerMatchIC(p, plan);
+    const mc = p.journeeIC!.matchEnCours!;
+    expect(mc.sets).toHaveLength(1);
+    expect(mc.coaching!.coach).not.toBe("Camille Roux");
+    // l'attribut repéré par le coéquipier est mémorisé
+    expect(p.reperage![mc.coaching!.adversaire].reveles).toContain(mc.coaching!.revele);
+    expect(p.planDeJeu).toEqual(plan);
+    expect(() => jouerSetIC(p, plan)).not.toThrow();
+    p = finirMatchEnCoursIC(p, { rythme: 0, zone: 0, risque: 2 });
+    expect(p.journeeIC!.matchEnCours).toBeUndefined();
+    expect(p.journeeIC!.revele).toBe(prochain.index + 1);
+    const r = p.journeeIC!.interclubs.poules.flatMap(po => po.rencontres).find(x => x.id === prochain.rencontre)!;
+    expect(r.matchs!.find(x => x.code === prochain.code)!.sets.length).toBeGreaterThanOrEqual(2);
     expect(r.score![0] + r.score![1]).toBe(r.matchs!.length);
-    expect(planDisponibleIC(q)).toBeNull();
+    // la journée finie, ses adversaires ont un match de plus au repérage
+    const adversaires = r.matchs!.find(x => x.code === prochain.code)!.noms.find(ns => !ns.includes("Camille Roux"))!;
+    const q = terminerJourneeIC(p);
+    for (const nom of adversaires) expect(q.reperage![nom].matchs).toBeGreaterThanOrEqual(1);
+  });
+
+  it("un curseur rapporte si l'on est bon dans ce qu'il demande et si l'adversaire est faible dans ce qu'il vise", async () => {
+    const { bonusPlan, PLAN_NEUTRE, attributsConnus, ficheAdversaire } = await import("./coaching");
+    const { attributsUniformes } = await import("./attributs");
+    const moiFilet = { ...attributsUniformes(55), filet: 75, finesse: 72 };
+    const luiFaibleFilet = { ...attributsUniformes(55), filet: 40, deplacement: 45 };
+    expect(bonusPlan(PLAN_NEUTRE, moiFilet, luiFaibleFilet)).toBe(0);
+    expect(bonusPlan({ ...PLAN_NEUTRE, zone: 2 }, moiFilet, luiFaibleFilet)).toBeGreaterThan(20);
+    // le même plan avec un joueur faible au filet face à un bon joueur de filet : il se retourne contre lui
+    expect(bonusPlan({ ...PLAN_NEUTRE, zone: 2 }, { ...attributsUniformes(55), filet: 40, finesse: 42 }, { ...attributsUniformes(55), filet: 72 })).toBeLessThan(0);
+    // la fiche d'un adversaire est stable, et se dévoile avec la connaissance
+    const f = ficheAdversaire("Jean DUPONT", 1500, "homme", "simple");
+    expect(ficheAdversaire("Jean DUPONT", 1500, "homme", "simple")).toEqual(f);
+    expect(attributsConnus(f, 0).size).toBe(0);
+    expect(attributsConnus(f, 2).size).toBe(3);
+    expect(attributsConnus(f, 4).size).toBe(14);
+  });
+
+  it("en double, insister sur le plus faible des deux rapporte, sur le plus fort coûte", async () => {
+    const { cibleDuPlan, ficheAdversaire, PLAN_NEUTRE } = await import("./coaching");
+    const fiches = [ficheAdversaire("Paul MARTIN", 1300, "homme", "double"), ficheAdversaire("Luc DURAND", 1700, "homme", "double")];
+    expect(cibleDuPlan(PLAN_NEUTRE, fiches, [1300, 1700]).bonus).toBe(0);
+    expect(cibleDuPlan({ ...PLAN_NEUTRE, cible: -1 }, fiches, [1300, 1700]).bonus).toBeGreaterThan(0);
+    expect(cibleDuPlan({ ...PLAN_NEUTRE, cible: 1 }, fiches, [1300, 1700]).bonus).toBeLessThan(0);
   });
 });
+
+

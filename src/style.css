@@ -892,3 +892,23 @@ button.placer:disabled { background: var(--surface-2); color: var(--discret); }
 .carte-identite button.pastille-nombre { border: none; cursor: pointer; }
 .points-succes { font-size: 0.68rem; font-weight: 700; color: var(--accent); }
 .succes li:not(.obtenu) .points-succes { color: var(--discret); }
+
+/* interclubs : repérage, plan de jeu, match set par set */
+.fiches-reperage { display: grid; gap: 0.4rem; margin: 0.6rem 0; }
+.fiche-reperage { background: var(--surface-2); border: 1px solid var(--bordure); border-radius: var(--rayon); padding: 0.4rem 0.55rem; }
+.tete-reperage { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.85rem; margin-bottom: 0.3rem; }
+.attributs-reperage { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.2rem; }
+.attributs-reperage span { display: grid; justify-items: center; gap: 0.05rem; }
+.attributs-reperage i { font-style: normal; font-size: 0.6rem; font-weight: 700; color: var(--discret); }
+.attributs-reperage .val { min-width: 1.7rem; font-size: 0.72rem; }
+.val.inconnu { background: var(--surface); color: var(--discret); border: 1px dashed var(--bordure); }
+.plan-jeu { border: 1px solid var(--bordure); border-radius: var(--rayon); padding: 0.5rem 0.6rem; margin: 0.6rem 0; display: grid; gap: 0.35rem; }
+.tete-plan { display: flex; justify-content: space-between; gap: 0.5rem; align-items: baseline; font-size: 0.85rem; }
+.tete-plan .discret { font-size: 0.7rem; }
+.curseur-plan { display: grid; grid-template-columns: 7.5rem 5.5rem 1fr 5.5rem; align-items: center; gap: 0.4rem; font-size: 0.8rem; }
+.curseur-plan .pole { color: var(--discret); font-size: 0.75rem; text-align: center; cursor: help; }
+.curseur-plan input[type="range"] { width: 100%; accent-color: var(--accent); }
+.curseur-plan.conseille { background: var(--accent-doux); border-radius: 3px; }
+.conseil { display: block; font-size: 0.66rem; color: var(--accent); }
+.sets-en-cours { display: flex; gap: 0.35rem; align-items: center; margin: 0.4rem 0; }
+.coaching { background: var(--surface-2); border-left: 3px solid var(--serie-1); border-radius: var(--rayon); padding: 0.45rem 0.6rem; font-size: 0.85rem; margin: 0.4rem 0; }
