@@ -601,3 +601,14 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .plan-match.choisi { border-style: solid; }
 .choix-plan { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
 .choix-plan button:not(.lien-bouton) { font-size: 0.85rem; }
+
+/* règlement des interclubs */
+.liste-reglement { margin: 0.4rem 0 0.6rem; padding-left: 1.1rem; display: grid; gap: 0.35rem; }
+
+/* interclubs dans le calendrier et conflits à l'inscription */
+.etiquette-ic { background: #2f6fb3; color: #fff; border-radius: 4px; padding: 2px 4px; font-weight: 600; line-height: 1.25; margin-top: 2px; }
+.etiquette-ic span { display: block; font-weight: 400; font-size: 0.68rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.etiquette-ic.gagne { background: #2e8b57; }
+.etiquette-ic.perdu { background: #8a8f98; }
+.etiquette-ic.conflit { background: repeating-linear-gradient(45deg, #2f6fb3, #2f6fb3 6px, #c0392b 6px, #c0392b 12px); }
+.lt-conflit { grid-column: 1 / -1; font-size: 0.8rem; color: #b5531a; background: rgba(232, 144, 47, 0.12); border-radius: 4px; padding: 0.3rem 0.5rem; }

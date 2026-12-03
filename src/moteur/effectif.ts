@@ -31,6 +31,8 @@ export interface MembreClub {
   partenaireHabituel?: string;
   /** part des tournois joués hors région (historique, ou estimée) */
   horsRegion?: number;
+  /** joueur muté (a changé de club) : au plus deux par rencontre d'interclubs */
+  mute?: boolean;
 }
 
 /** [sexe, jeune, meilleur classement, nombre de joueurs] : répartition réelle du club, sans les noms */
@@ -101,6 +103,7 @@ export function effectifReel(h: Hasard, membres: readonly MembreReel[] = DONNEES
       cotes, niveau,
       equipe: m.anonyme ? null : m.equipe,
       ...(!m.anonyme && m.capitaine ? { capitaine: true } : {}),
+      ...(!m.anonyme && m.mute ? { mute: true } : {}),
       ...(!m.anonyme && m.partenaire && ids.has(m.partenaire) ? { partenaireHabituel: ids.get(m.partenaire)! } : {}),
       ...(!m.anonyme && m.habitudes ? { horsRegion: m.habitudes.horsRegion } : {}),
     };

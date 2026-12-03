@@ -5,6 +5,7 @@
  * SD2, DH1, DD1, DX1, DX2) ; chaque joueur joue au plus 2 matchs, jamais deux
  * dans la même discipline. Victoire 3 points, nul 2, défaite 1.
  */
+import { limiterMutes } from "./reglement.ts";
 import type { Classement } from "./classements.ts";
 import type { Genre } from "./club.ts";
 import { pointsMatchDouble, pointsMatchSimple, type Cotes } from "./cote.ts";
@@ -232,7 +233,12 @@ export function genererInterclubs(h: Hasard, niveaux?: Record<number, NiveauIC>,
 }
 
 /** un joueur tel qu'il apparaît dans une composition */
-export interface Aligne { id: string; nom: string; genre: Genre; cotes: Cotes; niveau: Cotes }
+export interface Aligne { id: string; nom: string; genre: Genre; cotes: Cotes; niveau: Cotes; mute?: boolean }
+
+/** au plus deux mutés par rencontre : les meilleurs jouent, les autres restent sur le banc */
+export const sansMutesEnTrop = (joueurs: readonly Aligne[]): Aligne[] =>
+  limiterMutes(joueurs, j => { const [a, b] = DISCIPLINE_COTES(j.cotes); return (a + b) / 2; });
+const DISCIPLINE_COTES = (c: Cotes) => [c.simple, c.double, c.mixte].sort((x, y) => y - x);
 
 /** identifiant du joueur dans les compositions */
 export const ID_JOUEUR = "joueur";
@@ -284,7 +290,7 @@ export function jouerRencontres(
       const e = poule.equipes.find(x => x.id === id)!;
       if (e.gab == null) return e.joueurs;
       const membres: Aligne[] = effectif.filter(m => m.equipe === e.gab);
-      return joueur?.equipe === e.gab ? [...membres, joueur.aligne] : membres;
+      return sansMutesEnTrop(joueur?.equipe === e.gab ? [...membres, joueur.aligne] : membres);
     };
     const rencontres = poule.rencontres.map(r => {
       if (r.date !== date || r.jouee) return r;

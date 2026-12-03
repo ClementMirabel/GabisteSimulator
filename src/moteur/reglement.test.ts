@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+import { COMPTEUR_VIDE, compterRencontre, equipesQueBruleraitUneRencontre, limiterMutes, motifInterdit, valeurEquipe, valeurReglementaire } from "./reglement";
+import { composer, sansMutesEnTrop, type Aligne } from "./interclubs";
+
+const DIVISIONS = { 1: "N2", 2: "PN", 3: "R2", 4: "R3", 5: "PR", 6: "D1" };
+const compteur = (rencontres: [number, string][]) => rencontres.reduce((c, [eq, date]) => compterRencontre(c, eq, date), COMPTEUR_VIDE);
+
+describe("valeurs réglementaires", () => {
+  it("le meilleur classement ; un N1 en nationale vaut selon ses points", () => {
+    const cotes = { simple: 1500, double: 1700, mixte: 1600 };
+    expect(valeurReglementaire({ simple: "D7", double: "R5", mixte: "R6" }, cotes, "homme", false)).toBe(24);
+    expect(valeurReglementaire({ simple: "N1", double: "N1", mixte: "N1" }, { simple: 4500, double: 3000, mixte: 3000 }, "homme", true)).toBe(93);
+    expect(valeurReglementaire({ simple: "N1", double: "N1", mixte: "N1" }, { simple: 4500, double: 3000, mixte: 3000 }, "homme", false)).toBe(57);
+  });
+
+  it("valeur d'équipe : 3 meilleurs hommes + 3 meilleures femmes", () => {
+    const h = [30, 24, 18, 12].map(valeur => ({ genre: "homme" as const, valeur }));
+    const f = [24, 12].map(valeur => ({ genre: "femme" as const, valeur }));
+    expect(valeurEquipe([...h, ...f])).toBe(30 + 24 + 18 + 24 + 12);
+  });
+});
+
+describe("joueurs brûlés", () => {
+  it("en départementale : bloqué dès 2 journées en équipes supérieures", () => {
+    expect(motifInterdit(compteur([[4, "2026-10-04"]]), 5, DIVISIONS)).toBeNull();
+    expect(motifInterdit(compteur([[4, "2026-10-04"], [3, "2026-11-08"]]), 5, DIVISIONS)).toMatch(/CD38 art. 8/);
+    // deux rencontres le même jour ne font qu'une journée
+    expect(motifInterdit(compteur([[4, "2026-10-04"], [4, "2026-10-04"]]), 5, DIVISIONS)).toBeNull();
+  });
+
+  it("en régionale : dès 3 pour une R3, dès 4 en régionale, dès 3 en nationale, dès 4 en mêlant les deux", () => {
+    const r3 = compteur([[2, "a"], [3, "b"], [3, "c"]]);
+    expect(motifInterdit(r3, 4, DIVISIONS)).toMatch(/dès 3 pour une équipe de R3/);
+    expect(motifInterdit(compteur([[2, "a"], [2, "b"], [2, "c"]]), 3, DIVISIONS)).toBeNull();
+    expect(motifInterdit(compteur([[2, "a"], [2, "b"], [2, "c"], [2, "d"]]), 3, DIVISIONS)).toMatch(/dès 4/);
+    expect(motifInterdit(compteur([[1, "a"], [1, "b"], [1, "c"]]), 3, DIVISIONS)).toMatch(/nationales/);
+    expect(motifInterdit(compteur([[1, "a"], [2, "b"], [2, "c"]]), 3, DIVISIONS)).toBeNull();
+    expect(motifInterdit(compteur([[1, "a"], [2, "b"], [2, "c"], [2, "d"]]), 3, DIVISIONS)).toMatch(/au total/);
+  });
+
+  it("rien ne bloque une équipe nationale ; on sait d'avance quelles équipes une rencontre brûlerait", () => {
+    expect(motifInterdit(compteur([[1, "a"], [1, "b"], [1, "c"], [1, "d"]]), 1, DIVISIONS)).toBeNull();
+    expect(equipesQueBruleraitUneRencontre(compteur([[4, "2026-10-04"]]), 4, "2026-11-08", DIVISIONS)).toEqual([5, 6]);
+  });
+});
+
+describe("mutés", () => {
+  const aligne = (id: string, cote: number, genre: "homme" | "femme", mute = false): Aligne =>
+    ({ id, nom: id, genre, cotes: { simple: cote, double: cote, mixte: cote }, niveau: { simple: cote, double: cote, mixte: cote }, ...(mute ? { mute } : {}) });
+
+  it("au plus deux mutés par rencontre : les meilleurs jouent", () => {
+    const xs = [{ id: "a", mute: true, v: 3 }, { id: "b", mute: true, v: 9 }, { id: "c", v: 1 }, { id: "d", mute: true, v: 5 }];
+    expect(limiterMutes(xs, x => x.v).map(x => x.id)).toEqual(["b", "c", "d"]);
+  });
+
+  it("la composition n'aligne jamais plus de deux mutés", () => {
+    const equipe = [aligne("h1", 1800, "homme", true), aligne("h2", 1700, "homme", true), aligne("h3", 1600, "homme", true), aligne("h4", 1200, "homme"),
+      aligne("f1", 1500, "femme"), aligne("f2", 1400, "femme"), aligne("f3", 1300, "femme")];
+    const compo = composer(sansMutesEnTrop(equipe));
+    const alignes = new Set(Object.values(compo).flat().map(j => j.id));
+    expect([...alignes].filter(id => ["h1", "h2", "h3"].includes(id))).toEqual(["h1", "h2"]);
+  });
+});
+
+describe("dans la partie", () => {
+  it("brûlé pour son équipe : il ne joue plus avec elle, et le mercredi il intègre l'équipe du dessus", async () => {
+    const { avancerJourAuto, interditEnEquipe, matchsICDuJoueur, nouvellePartie } = await import("./partie");
+    const { attributsUniformes } = await import("./attributs");
+    let p = nouvellePartie({ nom: "Camille Roux", genre: "homme", attributs: attributsUniformes(54), profil: "adulte" }, 1);
+    // en équipe 6 (départementale), déjà deux journées en équipe 5
+    p = { ...p, equipe: 6, compteurIC: compteur([[5, "2026-08-30"], [5, "2026-08-31"]]) };
+    expect(interditEnEquipe(p, 6)).toMatch(/CD38 art. 8/);
+    expect(matchsICDuJoueur(p, p.date)).toEqual([]);
+    while (!p.journal.some(e => e.texte.includes("règlement"))) p = avancerJourAuto(p);
+    expect(p.equipe).toBe(5);
+    expect(p.journal.at(-1)!.texte).toMatch(/brûlé pour l'équipe 6/);
+  });
+
+  it("arrivé d'un autre club, le joueur est muté sa première saison", async () => {
+    const { alignementJoueur, nouvellePartie } = await import("./partie");
+    const { attributsUniformes } = await import("./attributs");
+    const p = nouvellePartie({ nom: "Camille Roux", genre: "homme", attributs: attributsUniformes(54), profil: "adulte" }, 1);
+    expect(alignementJoueur(p).mute).toBe(true);
+    expect(alignementJoueur({ ...p, saison: 1 }).mute).toBeUndefined();
+  });
+});
+
+describe("interclubs dans le calendrier", () => {
+  it("les rencontres de l'équipe apparaissent au plan du jour, et un tournoi la veille ou le jour même est signalé", async () => {
+    const { conflitsInterclubs, nouvellePartie, planDuJour } = await import("./partie");
+    const { attributsUniformes } = await import("./attributs");
+    const p = { ...nouvellePartie({ nom: "Camille Roux", genre: "homme", attributs: attributsUniformes(54), profil: "adulte" }, 1), equipe: 6 };
+    const poule = p.interclubs.poules.find(x => x.equipeGab === 6)!;
+    const gab = poule.equipes.find(e => e.gab === 6)!;
+    const r = poule.rencontres.find(x => x.domicile === gab.id || x.exterieur === gab.id)!;
+    expect(planDuJour(p, r.date).interclubs).toMatchObject({ equipe: 6, division: poule.division });
+    // un tournoi la veille : signalé (le lendemain, ou le même jour si un de ses tableaux se joue le dimanche)
+    const veille = p.calendrier.find(t => t.date === new Date(Date.parse(r.date) - 86400000).toISOString().slice(0, 10));
+    if (veille) expect(conflitsInterclubs(p, veille).length).toBeGreaterThan(0);
+    const memeJour = p.calendrier.find(t => t.date === r.date);
+    if (memeJour) expect(conflitsInterclubs(p, memeJour).some(c => c.quand === "meme-jour")).toBe(true);
+    expect(planDuJour({ ...p, equipe: null }, r.date).interclubs).toBeUndefined();
+  });
+});

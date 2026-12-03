@@ -14,13 +14,16 @@ import {
 } from "../moteur/calendrier.ts";
 import { CLASSEMENTS, type Classement } from "../moteur/classements.ts";
 import { CRENEAUX_GAB, MAX_CRENEAUX_ENCADRES, OBJECTIFS_CLUB, type Genre } from "../moteur/club.ts";
+import { COMPTEUR_VIDE } from "../moteur/reglement.ts";
 import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
 import { DISCIPLINES, SEUILS_COTE, classementDeCote, probaVictoire, type Discipline } from "../moteur/niveau.ts";
 import {
   avancerJour, avancerJusquAuTournoi, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
   lectureForme, lireFil, modifiable, etatSelection, planDisponible, choisirPlan, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, rencontreAVenir, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
+  divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
+  conflitsInterclubs,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
-  AU_CHOIX, partenairesPossibles, projeterForme, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
+  AU_CHOIX, partenairesPossibles, projeterForme, type RencontreDuJour, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
 import { CATALOGUE, chargeDe, typeSeance, type FamilleSeance, type SeanceProgrammee } from "../moteur/seances.ts";
 import type { MatchJoue, Participant } from "../moteur/tournoi.ts";
@@ -389,6 +392,14 @@ function navigationMois(p: Partie): string {
 }
 
 /** calendrier du mois : séances prévues, tournois inscrits en couleur ; cliquable dans l'onglet Entraînement */
+/** une rencontre d'interclubs dans le calendrier : à venir, ou son score */
+function etiquetteIC(r: RencontreDuJour, enConflit: boolean): string {
+  const score = r.score ? ` · ${r.score[0]}-${r.score[1]}` : "";
+  const issue = r.score ? (r.score[0] > r.score[1] ? "gagne" : r.score[0] < r.score[1] ? "perdu" : "") : "";
+  return `<div class="etiquette-ic ${issue} ${enConflit ? "conflit" : ""}" title="${esc(`Interclubs ${r.division}, équipe ${r.equipe} ${r.domicile ? "contre" : "chez"} ${r.adversaire}${enConflit ? " : tu joues un tournoi ce jour-là, tu seras absent" : ""}`)}">
+    🏸 Éq. ${r.equipe}${score}<span>${r.domicile ? "vs" : "@"} ${esc(r.adversaire)}</span></div>`;
+}
+
 function calendrierMois(p: Partie, cliquable: boolean): string {
   const m = moisCourant(p);
   let debut = `${m}-01`;
@@ -403,8 +414,10 @@ function calendrierMois(p: Partie, cliquable: boolean): string {
     const classes = ["case", plan.passe ? "passe" : "", d === p.date ? "aujourdhui" : "", plan.tableau ? "avec-tournoi" : "",
       plan.treve ? "treve" : "", d === jourChoisi ? "choisi" : "", actif ? "cliquable" : ""].join(" ");
     const joues = p.resultats.filter(r => r.date === d);
-    const contenu = plan.passe ? joues.map(r => `<div class="resultat-passe ${r.stade === "vainqueur" ? "gagne" : ""}">${esc(r.tableau)} : ${esc(stadeLisible(r.stade))}</div>`).join("") : [
+    const contenu = plan.passe ? [...joues.map(r => `<div class="resultat-passe ${r.stade === "vainqueur" ? "gagne" : ""}">${esc(r.tableau)} : ${esc(stadeLisible(r.stade))}</div>`),
+      plan.interclubs?.score ? etiquetteIC(plan.interclubs, false) : ""].join("") : [
       plan.tableau ? `<div class="etiquette-tournoi" title="${esc(libelleTournoi(plan.tableau.tournoi))}">${esc(plan.tableau.tournoi.ville)}<span>${plan.tableau.tirage ? `${esc(plan.tableau.tirage.nom)} · TS ${plan.tableau.tirage.teteDeSerie}/${plan.tableau.tirage.inscrits}` : NOMS_DISCIPLINES[plan.tableau.discipline]}</span></div>` : "",
+      plan.interclubs ? etiquetteIC(plan.interclubs, !!plan.tableau) : "",
       plan.treve ? `<div class="discret">Trêve</div>` : "",
       joueurBlesseLe(p, d) ? `<div class="seance blesse">🩹 Blessé</div>` : "",
       ...(plan.tableau ? [] : plan.seances.map(sp => `<div class="seance ${sp.id === "club-dirige" ? "club" : sp.id === "jeu-libre" ? "midi" : "perso"}">${esc(nomCourt(sp))}</div>`)),
@@ -737,6 +750,14 @@ function ligneTournoi(p: Partie, t: Tournoi): string {
         </label>${d !== "simple" ? `<div class="ligne-partenaire">${choixPartenaire(d)}</div>` : ""}`;
       }).join("")}
     </div>
+    ${(() => {
+      const conflits = conflitsInterclubs(p, t);
+      if (!conflits.length) return "";
+      const texte = conflits.map(c => c.quand === "meme-jour"
+        ? `⚠️ Interclubs le même jour que le ${c.disciplines.map(d => NOMS_DISCIPLINES[d]).join(" et le ")} (équipe ${c.rencontre.equipe} ${c.rencontre.domicile ? "contre" : "chez"} ${esc(c.rencontre.adversaire)}) : tu manquerais la rencontre`
+        : `Interclubs ${c.quand === "veille" ? "la veille" : "le lendemain"} (équipe ${c.rencontre.equipe}) : grosse charge sur deux jours, attention à la fatigue`).join(" · ");
+      return `<div class="lt-conflit">${texte}</div>`;
+    })()}
     <div class="lt-actions">
       ${inscrit ? `<span class="pastille ok">Inscrit</span>` : ""}
       ${!ouvertAModif ? "" : inscrit
@@ -1123,7 +1144,7 @@ function detailRencontre(poule: PouleIC, r: PouleIC["rencontres"][number]): stri
 function ongletClub(p: Partie): string {
   const noms = { joueurs: "Joueurs du club", relations: "Relations", interclubs: "Interclubs" };
   return `<div class="sous-onglets">${(["joueurs", "relations", "interclubs"] as const).map(o => `<button class="${o === sousOngletClub ? "actif" : ""}" data-action="sous-onglet-club" data-valeur="${o}">${noms[o]}</button>`).join("")}</div>
-  ${sousOngletClub === "joueurs" ? ongletJoueursClub(p) : sousOngletClub === "relations" ? ongletRelationsClub(p) : blocSelection(p) + ongletInterclubsClub(p) + blocPalmares(p)}`;
+  ${sousOngletClub === "joueurs" ? ongletJoueursClub(p) : sousOngletClub === "relations" ? ongletRelationsClub(p) : ongletInterclubsClub(p) + blocReglement(p) + blocPalmares(p)}`;
 }
 
 /** une voie de sélection : remplie ou non, avec son détail */
@@ -1131,7 +1152,29 @@ const voie = (ok: boolean, titre: string, detail: string, jauge = "") =>
   `<li class="voie ${ok ? "ok" : ""}"><span class="coche" aria-hidden="true">${ok ? "✓" : "○"}</span><div><b>${titre}</b>${jauge}<div class="discret">${detail}</div></div></li>`;
 
 /** ta place en interclubs : ton équipe, et les trois voies vers celle du dessus */
-function blocSelection(p: Partie): string {
+/** le règlement des interclubs vu du joueur : muté, rencontres en équipes supérieures, valeurs des équipes */
+function blocReglement(p: Partie): string {
+  const divisions = divisionsDuClub(p);
+  const numeros = Object.keys(divisions).map(Number).sort((a, b) => a - b);
+  const c = p.compteurIC ?? COMPTEUR_VIDE;
+  const joues = numeros.filter(n => c.rencontres[n]);
+  const bloquees = numeros.filter(n => interditEnEquipe(p, n));
+  return `<section class="carte reglement">
+    <h2>Règlement des interclubs</h2>
+    <ul class="liste-reglement">
+      <li>${joueurMute(p) ? "Tu es <b>muté</b> cette saison (arrivé d'un autre club) : au plus deux mutés par rencontre, le capitaine peut devoir choisir." : "Tu n'es plus muté."}</li>
+      <li>Rencontres jouées : ${joues.length ? joues.map(n => `équipe ${n} : <b>${c.rencontres[n]}</b> (${c.journees[n]?.length ?? 0} journée${(c.journees[n]?.length ?? 0) > 1 ? "s" : ""})`).join(" · ") : "aucune pour l'instant"}.</li>
+      <li>${bloquees.length ? `⛔ Tu ne peux plus jouer en équipe ${bloquees.join(", ")} : ${esc(interditEnEquipe(p, bloquees[0])!)}.`
+        : "Jouer dans les équipes du dessus a une limite : en départementale, 2 journées en équipes supérieures bloquent (CD38 art. 8) ; en régionale, 3 ou 4 rencontres selon la division (ICR art. 12)."}</li>
+      <li>2 matchs au plus par joueur et par rencontre, jamais deux dans la même discipline, et les n°1 devant les n°2 (hiérarchie des cotes).</li>
+    </ul>
+    <p class="discret">Valeur des équipes (3 meilleurs hommes + 3 meilleures femmes ; valeurs décroissantes imposées hors nationale, art. 5) :
+      ${numeros.map(n => `équipe ${n} <b>${valeurEquipeDuClub(p, n, p.equipe === n)}</b>`).join(" · ")}.</p>
+  </section>`;
+}
+
+/** les voies de sélection en détail : masqué (la sélection garde sa part de surprise), gardé pour plus tard */
+export function blocSelection(p: Partie): string {
   const actuelle = p.equipe == null ? "Tu n'as pas encore d'équipe d'interclubs."
     : `Tu joues en <b>équipe ${p.equipe}</b> (${esc(p.interclubs.poules.find(x => x.equipeGab === p.equipe)?.division ?? "")}).`;
   const e = etatSelection(p);

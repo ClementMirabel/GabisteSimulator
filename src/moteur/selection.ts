@@ -39,7 +39,7 @@ export const PRESENCE_SOUTIEN = 0.8;
 /** écart toléré sous le moins bien coté des titulaires de son genre, pour les voies du partenaire et de l'entraîneur */
 export const MARGE_NIVEAU = 150;
 
-export type VoieSelection = "classement" | "partenaire" | "entraineur" | "depannage";
+export type VoieSelection = "classement" | "partenaire" | "entraineur" | "depannage" | "valeur" | "brule";
 
 /** l'équipe que le joueur peut viser : celle juste au-dessus de la sienne */
 export const equipeAuDessus = (equipe: number | null): number | null =>

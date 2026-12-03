@@ -25,6 +25,8 @@ const nomsPrives = new Set<string>(dump.effectif.filter((m: any) => prives.has(m
 const JEUNES = /^(Minibad|Poussin|Benjamin|Minime|Cadet|Junior)/;
 // équipe d'interclubs : celle où le joueur a disputé le plus de rencontres
 const equipeDe = new Map<string, { equipe: number; rencontres: number; capitaine: boolean }>();
+// joueurs mutés (badge icbad) : au plus deux par rencontre
+const mutes = new Set<string>(dump.interclubs.equipes.flatMap((e: any) => e.joueurs.filter((j: any) => j.mute).map((j: any) => j.licence)));
 for (const e of dump.interclubs.equipes) {
   for (const j of e.joueurs) {
     const avant = equipeDe.get(j.licence);
@@ -50,6 +52,7 @@ const membres = dump.effectif
       cotes: (m.cotes as number[]).map(c => Math.round(c ?? 0)),
       equipe: eq?.equipe ?? null,
       ...(eq?.capitaine ? { capitaine: true } : {}),
+      ...(mutes.has(m.licence) ? { mute: true } : {}),
       // partenaire de double ou de mixte le plus fréquent au club (joueurs suivis par scriptsGAB)
       ...(partenaireDe.get(m.nom) ? { partenaire: partenaireDe.get(m.nom) } : {}),
     };

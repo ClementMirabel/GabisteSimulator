@@ -12,6 +12,8 @@ import type { Discipline } from "./niveau.ts";
 export type MembreReel =
   | { anonyme: true; genre: Genre; classements: Classement[] }
   | { anonyme?: undefined; nom: string; genre: Genre; categorie: string; jeune: boolean; classements: Classement[]; cotes: number[]; equipe: number | null; capitaine?: boolean; partenaire?: string;
+      /** muté (a changé de club) : au plus deux par rencontre d'interclubs */
+      mute?: boolean;
       /** habitudes tirées de l'historique : tournois par saison, part des tournois hors région */
       habitudes?: { tournoisParSaison: number; horsRegion: number } };
 

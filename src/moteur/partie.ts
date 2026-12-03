@@ -61,10 +61,11 @@ import {
 import { effetDuMatch, succesDebloques, versMatchDuJoueur, type MatchDuJoueur } from "./succes.ts";
 import { ATTRIBUTS, INFOS_ATTRIBUTS, type Attribut } from "./attributs.ts";
 import { blessuresDesMembres, estBlesseLe, membresBlessesLe, risqueDuJour, tirerBlessure, type Blessure, type BlessureMembre } from "./blessures.ts";
+import { COMPTEUR_VIDE, compterRencontre, equipesQueBruleraitUneRencontre, motifInterdit, niveauDivision, valeurEquipe, valeurReglementaire, type CompteurIC } from "./reglement.ts";
 import { INDICES, effetPlan, styleAdversaire, type ChoixPlan, type StyleAdversaire } from "./plans.ts";
 import { ageDeDepart, attributsDuProfil, enPartiels, parametresDuJoueur, periodesPartiels, type Profil } from "./profils.ts";
 import {
-  CODES_IC, ID_JOUEUR, bilanInterclubs, composer, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type BilanEquipeIC, type CodeMatchIC, type Interclubs,
+  CODES_IC, ID_JOUEUR, bilanInterclubs, composer, sansMutesEnTrop, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type BilanEquipeIC, type CodeMatchIC, type Interclubs,
   type PouleIC, type RencontreIC,
 } from "./interclubs.ts";
 import { TAILLES_SOIREE, composerTableau, genererInscrit, simulerTableau, type ConfigTableau, type Inscrit, type JoueurInscrit, type MatchJoue, type ResultatTournoi } from "./tournoi.ts";
@@ -268,6 +269,8 @@ export interface Partie {
   creneauxProposes?: string[];
   /** demandes de changement de créneaux adressées au directeur sportif */
   demandesCreneaux?: DemandeCreneaux[];
+  /** rencontres et journées d'interclubs jouées par équipe cette saison (joueurs brûlés) */
+  compteurIC?: CompteurIC;
   terminee: boolean;
 }
 
@@ -993,7 +996,8 @@ function jouerInterclubsDuJour(p: Partie, date: string): Partie {
 /** simule les rencontres d'interclubs d'une date (le joueur dans son équipe s'il est disponible) */
 function simulerInterclubs(p: Partie, date: string) {
   const h = creerHasard(p.hasard);
-  const present = rencontreDuJoueur(p, date) && !planDuJour(p, date).tableau && !joueurBlesseLe(p, date);
+  const equipe = equipeDuJour(p, date);
+  const present = rencontreDuJoueur(p, date) && !planDuJour(p, date).tableau && !joueurBlesseLe(p, date) && !(equipe != null && interditEnEquipe(p, equipe));
   const r = jouerRencontres(h, p.interclubs, disponiblesIC(p, date), date, present ? { equipe: equipeDuJour(p, date)!, aligne: alignementJoueur(p) } : undefined);
   return { ...r, hasard: h.etat() };
 }
@@ -1043,9 +1047,12 @@ function appliquerInterclubs(
     });
     depannage = null;
   }
+  // les rencontres jouées comptent pour le brûlage
+  const equipeJouee = equipeDuJour(p, date);
+  const compteurIC = mesMatchs.length && equipeJouee != null ? compterRencontre(p.compteurIC ?? COMPTEUR_VIDE, equipeJouee, date) : p.compteurIC;
   const parDiscipline = (d: Discipline) => mesMatchs.filter(m => (m.code.startsWith("S") ? "simple" : m.code.startsWith("DX") ? "mixte" : "double") === d).length;
   return {
-    ...p, hasard, interclubs, effectif, journal: [...p.journal, ...journal], selection, depannage,
+    ...p, hasard, interclubs, effectif, journal: [...p.journal, ...journal], selection, depannage, ...(compteurIC ? { compteurIC } : {}),
     pointsEnAttente: Object.fromEntries(DISCIPLINES.map(d => [d, p.pointsEnAttente[d] + (ptsJoueur[d] ?? 0)])) as Cotes,
     matchsSaison: Object.fromEntries(DISCIPLINES.map(d => [d, p.matchsSaison[d] + parDiscipline(d)])) as Record<Discipline, number>,
   };
@@ -1180,6 +1187,8 @@ export interface PlanDuJour {
   seances: SeanceProgrammee[];
   /** tableau auquel le joueur est inscrit ce jour-là */
   tableau?: { tournoi: Tournoi; discipline: Discipline; tirage?: Tirage };
+  /** rencontre d'interclubs de l'équipe du joueur ce jour-là */
+  interclubs?: RencontreDuJour;
   /** le jour a un programme réglé à part */
   exception: boolean;
   treve: boolean;
@@ -1194,10 +1203,12 @@ export function planDuJour(p: Partie, date: string): PlanDuJour {
     const d = ins.disciplines.find(x => dateDuTableau(t, x) === date && ins.statuts?.[x] !== "refusee");
     if (d) tableau = { tournoi: t, discipline: d, ...(ins.tirages?.[d] ? { tirage: ins.tirages[d] } : {}) };
   }
+  const interclubs = rencontreDuJour(p, date);
   return {
     date,
     seances: seancesDuJour(p, date),
     ...(tableau ? { tableau } : {}),
+    ...(interclubs ? { interclubs } : {}),
     exception: date in p.programme.exceptions,
     treve: enTreve(date),
     passe: date < p.date,
@@ -1206,6 +1217,37 @@ export function planDuJour(p: Partie, date: string): PlanDuJour {
 
 /** charge estimée d'une journée de tournoi : 3 à 4 matchs d'environ 28 minutes à intensité 8 */
 export const CHARGE_JOURNEE_TOURNOI = Math.round(3.5 * 28 * 8);
+/** charge estimée d'une rencontre d'interclubs : 2 matchs */
+export const CHARGE_RENCONTRE_IC = Math.round(2 * 28 * 8);
+
+/** une rencontre d'interclubs vue du joueur (à venir ou jouée) */
+export interface RencontreDuJour { equipe: number; division: string; adversaire: string; domicile: boolean; score?: [number, number] }
+
+/** la rencontre de l'équipe du joueur (ou de son dépannage) à une date, jouée ou non */
+export function rencontreDuJour(p: Partie, date: string): RencontreDuJour | null {
+  const equipe = equipeDuJour(p, date);
+  if (equipe == null) return null;
+  const poule = pouleDeLEquipe(p, equipe);
+  const gab = poule?.equipes.find(e => e.gab === equipe);
+  const r = gab && poule!.rencontres.find(x => x.date === date && (x.domicile === gab.id || x.exterieur === gab.id));
+  if (!poule || !gab || !r) return null;
+  const domicile = r.domicile === gab.id;
+  return {
+    equipe, division: poule.division, adversaire: nomEquipe(poule, domicile ? r.exterieur : r.domicile), domicile,
+    ...(r.score ? { score: domicile ? r.score : [r.score[1], r.score[0]] as [number, number] } : {}),
+  };
+}
+
+/** les rencontres d'interclubs le jour d'un tournoi, la veille ou le lendemain (charge, absence) */
+export function conflitsInterclubs(p: Partie, t: Tournoi): { date: string; quand: "meme-jour" | "veille" | "lendemain"; rencontre: RencontreDuJour; disciplines: Discipline[] }[] {
+  const jours = [...new Set(t.disciplines.map(d => dateDuTableau(t, d)))].sort();
+  const res: ReturnType<typeof conflitsInterclubs> = [];
+  for (const [date, quand] of [[plusJours(jours[0], -1), "veille"], ...jours.map(j => [j, "meme-jour"]), [plusJours(jours.at(-1)!, 1), "lendemain"]] as const) {
+    const rencontre = rencontreDuJour(p, date);
+    if (rencontre && !rencontre.score) res.push({ date, quand: quand as "meme-jour" | "veille" | "lendemain", rencontre, disciplines: t.disciplines.filter(d => dateDuTableau(t, d) === date) });
+  }
+  return res;
+}
 
 /**
  * projection de la forme sur les jours à venir avec le programme prévu
@@ -1217,7 +1259,8 @@ export function projeterForme(p: Partie, jours = 56): PointForme[] {
   let forme = p.etat.forme;
   for (let i = 0, d = p.date; i < jours && d <= finSaison(p.saison ?? 0); i++, d = plusJours(d, 1)) {
     const plan = planDuJour(p, d);
-    const charge = plan.tableau ? CHARGE_JOURNEE_TOURNOI : plan.seances.reduce((s, sp) => s + chargeSeance(chargeDe(sp)), 0);
+    const charge = plan.tableau ? CHARGE_JOURNEE_TOURNOI
+      : plan.interclubs && !joueurBlesseLe(p, d) ? CHARGE_RENCONTRE_IC : plan.seances.reduce((s, sp) => s + chargeSeance(chargeDe(sp)), 0);
     const l = lireForme(forme);
     points.push({
       date: d, forme: Math.round(l.forme), condition: Math.round(l.condition), fatigue: Math.round(l.fatigue), charge: Math.round(charge),
@@ -1502,7 +1545,27 @@ export function alignementJoueur(p: Partie): Aligne {
   return {
     id: ID_JOUEUR, nom: p.joueur.nom, genre: p.joueur.genre, cotes: p.cotes,
     niveau: Object.fromEntries(DISCIPLINES.map(d => [d, niveau[d].cote])) as Cotes,
+    ...(joueurMute(p) ? { mute: true } : {}),
   };
+}
+
+/** arrivé d'un autre club, le joueur est muté pendant sa première saison au GAB */
+export const joueurMute = (p: Partie): boolean => (p.saison ?? 0) === 0;
+
+/** division de chaque équipe du club */
+export const divisionsDuClub = (p: Partie): Record<number, string> =>
+  Object.fromEntries((p.interclubs?.poules ?? []).map(po => [po.equipeGab, po.division]));
+
+/** pourquoi le joueur ne peut plus jouer dans une équipe (brûlé), ou null */
+export const interditEnEquipe = (p: Partie, equipe: number): string | null =>
+  motifInterdit(p.compteurIC ?? COMPTEUR_VIDE, equipe, divisionsDuClub(p));
+
+/** valeur réglementaire d'une équipe du club, avec ou sans le joueur (3 hommes + 3 femmes, art. 5) */
+export function valeurEquipeDuClub(p: Partie, equipe: number, avecJoueur: boolean): number {
+  const nationale = equipe === 1 && niveauDivision(divisionsDuClub(p)[1] ?? "") === "national";
+  const membres = p.effectif.filter(m => m.equipe === equipe)
+    .map(m => ({ genre: m.genre, valeur: valeurReglementaire(classementsMembre(m), m.cotes, m.genre, nationale) }));
+  return valeurEquipe(avecJoueur ? [...membres, { genre: p.joueur.genre, valeur: valeurReglementaire(p.classements, p.cotes, p.joueur.genre, nationale) }] : membres);
 }
 
 const pouleDeLEquipe = (p: Partie, equipe: number) => p.interclubs?.poules.find(po => po.equipeGab === equipe);
@@ -1520,7 +1583,8 @@ export function rencontreDuJoueur(p: Partie, date: string) {
 export function matchsICDuJoueur(p: Partie, date: string): CodeMatchIC[] {
   if (!rencontreDuJoueur(p, date) || planDuJour(p, date).tableau || joueurBlesseLe(p, date)) return [];
   const equipe = equipeDuJour(p, date);
-  const compo = composer([...disponiblesIC(p, date).filter(m => m.equipe === equipe), alignementJoueur(p)]);
+  if (equipe != null && interditEnEquipe(p, equipe)) return [];
+  const compo = composer(sansMutesEnTrop([...disponiblesIC(p, date).filter(m => m.equipe === equipe), alignementJoueur(p)]));
   return CODES_IC.filter(code => compo[code].some(j => j.id === ID_JOUEUR));
 }
 
@@ -1555,13 +1619,21 @@ function examinerSelection(p: Partie, date: string): Partie {
   if (!e) return p;
   const semaines = e.auDessus.oui ? e.semaines + 1 : 0;
   let q: Partie = { ...p, selection: { ...(p.selection ?? SELECTION_INITIALE), equipeVisee: e.visee, semainesAuDessus: semaines } };
-  const voie: VoieSelection | null = (p.selection?.essaiConcluant === e.visee) ? "depannage" : semaines >= SEMAINES_TRIMESTRE ? "classement"
+  // le règlement d'abord : brûlé dans son équipe, ou une équipe qui dépasserait la valeur de celle du dessus
+  const brule = p.equipe != null ? interditEnEquipe(p, p.equipe) : null;
+  const divisions = divisionsDuClub(p);
+  const horsNationale = (n: number) => n !== 1 && niveauDivision(divisions[n] ?? "") !== "national";
+  const depasse = p.equipe != null && horsNationale(p.equipe) && horsNationale(e.visee)
+    && valeurEquipeDuClub(p, p.equipe, true) > valeurEquipeDuClub(p, e.visee, true) && valeurEquipeDuClub(p, p.equipe, false) <= valeurEquipeDuClub(p, e.visee, true);
+  const voie: VoieSelection | null = brule && !interditEnEquipe(p, e.visee) ? "brule" : depasse ? "valeur"
+    : (p.selection?.essaiConcluant === e.visee) ? "depannage" : semaines >= SEMAINES_TRIMESTRE ? "classement"
     : e.proche && e.partenaire ? "partenaire" : e.proche && e.entraineur ? "entraineur" : null;
   if (!voie) return q;
 
   const capitaine = capitaineDe(q, e.visee);
   const recus: Message[] = [];
-  const detail = voie === "classement" ? (e.auDessus.simple ? "en simple" : "en mixte") : voie === "partenaire" ? e.partenaire!.nom : "";
+  const detail = voie === "classement" ? (e.auDessus.simple ? "en simple" : "en mixte") : voie === "partenaire" ? e.partenaire!.nom
+    : voie === "brule" ? brule! : voie === "valeur" ? `l'équipe ${p.equipe}` : "";
   if (voie === "partenaire") recus.push(messageSoutienPartenaire(e.partenaire!, p.joueur.nom, e.visee, date));
   if (voie === "entraineur") recus.push(messageSoutienEntraineur(p.joueur.nom, e.visee, date));
   if (capitaine) {
@@ -1576,6 +1648,8 @@ function examinerSelection(p: Partie, date: string): Partie {
   const raison = {
     classement: `cote au-dessus des titulaires ${detail} depuis un trimestre`, partenaire: `soutien de ${detail}`,
     entraineur: "recommandation de l'entraîneur", depannage: "dépannage concluant",
+    brule: `règlement : brûlé pour l'équipe ${p.equipe} (${brule})`,
+    valeur: `règlement : avec toi, l'équipe ${p.equipe} dépasserait la valeur de l'équipe ${e.visee} (art. 5)`,
   }[voie];
   q = { ...q, equipe: e.visee, selection: SELECTION_INITIALE, journal: [...q.journal, { date, type: "objectif", texte: `Sélection : tu intègres l'équipe ${e.visee} (${e.division}), ${raison}.` }] };
   // objectifs de carrière liés aux équipes
@@ -1772,7 +1846,7 @@ export function saisonSuivante(p: Partie): Partie {
     saison, date: debut, terminee: false, hasard: h.etat(),
     joueur: p.joueur.age != null ? { ...p.joueur, age: p.joueur.age + 1 } : p.joueur,
     calendrier, interclubs, effectif, relations, entraineur,
-    blessuresMembres: blessuresDesMembres(creerHasard((p.graine + saison) ^ 0x5eed), effectif, debut, 300), depannage: null,
+    blessuresMembres: blessuresDesMembres(creerHasard((p.graine + saison) ^ 0x5eed), effectif, debut, 300), depannage: null, compteurIC: COMPTEUR_VIDE,
     etat: { ...p.etat, forme: etePasse() },
     attributsDebutSaison: { ...p.etat.attributs },
     matchsSaison: zeros(), inscriptions: [], journee: null, journeeIC: null,
@@ -1845,7 +1919,11 @@ function proposerDepannage(p: Partie, date: string): Partie {
   if (!absent) return p;
   if ((p.messages ?? []).some(m => m.action?.type === "depannage" && (m.action as { date: string }).date === jour)) return p;
   const capitaine = capitaineDe(p, visee);
-  return capitaine ? recevoir(p, [messageDepannage(capitaine, absent, p.joueur.nom, visee, poule.division, date, jour)]) : p;
+  // jouer là-haut peut brûler le joueur pour sa propre équipe : le capitaine le prévient
+  const brulees = equipesQueBruleraitUneRencontre(p.compteurIC ?? COMPTEUR_VIDE, visee, jour, divisionsDuClub(p));
+  const avertissement = p.equipe != null && brulees.includes(p.equipe)
+    ? `Attention : avec cette rencontre, tu ne pourras plus jouer en équipe ${p.equipe} cette saison (règlement), tu resterais avec nous.` : undefined;
+  return capitaine ? recevoir(p, [messageDepannage(capitaine, absent, p.joueur.nom, visee, poule.division, date, jour, avertissement)]) : p;
 }
 
 // ---------------------------------------------------------------- les joueurs N partent loin

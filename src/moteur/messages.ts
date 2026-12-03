@@ -48,7 +48,11 @@ export interface Message {
 }
 
 /** personnages du club */
-export const PRESIDENT = "Le président du GAB";
+/** un des deux co-présidents du club (bureau publié sur myffbad, club 604) */
+export const PRESIDENT_NOM = "Julien BUSO";
+export const PRESIDENT = `${PRESIDENT_NOM} · co-président du GAB`;
+const SIGNATURE_PRESIDENT = `${PRESIDENT_NOM}
+Co-président du Grenoble Alpes Badminton`;
 
 /**
  * les entraîneurs (encadrants publiés sur myffbad) : Elwenn, jeune
@@ -94,9 +98,9 @@ export function messagesBienvenue(nom: string, genre: Genre, date: string, class
 Toute l'équipe du Grenoble Alpes Badminton est ravie de t'accueillir parmi nous pour cette saison 2026-2027 !
 
 Quelques repères pour bien démarrer :
-• Le mardi soir, le créneau encadré est ouvert à tous : c'est le meilleur endroit pour rencontrer du monde.
-• Le midi, du lundi au vendredi, le jeu libre permet de taper quelques volants entre midi et deux.
-• Le mercredi (à partir de R5) et le jeudi (à partir de N3), des entraînements plus exigeants t'attendent quand tu monteras.
+• Le mardi soir, Elwenn encadre l'entraînement adultes (de D7 à N3) : c'est le meilleur endroit pour rencontrer du monde.
+• Le midi, du lundi au vendredi, le jeu libre à la halle Clemenceau permet de taper quelques volants entre midi et deux.
+• Le mercredi (à partir de R5) et le jeudi (à partir de N3), Jordan, notre directeur sportif, mène des entraînements plus exigeants : les entraîneurs te les proposeront quand tu monteras.
 • Nos six équipes d'interclubs, de la N2 à la Pré-Régionale, recrutent chaque saison : on suit les tournois de chacun.
 
 Tu arrives classé${accord(genre, "", "e")} ${classements} : il y a de quoi faire ! Les inscriptions aux tournois ouvrent trois mois avant, pense à regarder le calendrier.
@@ -104,7 +108,7 @@ Tu arrives classé${accord(genre, "", "e")} ${classements} : il y a de quoi fair
 Je t'ajoute au groupe WhatsApp du club, c'est là que tout se passe.
 
 À très vite sur les terrains,
-Le président du GAB`,
+${SIGNATURE_PRESIDENT}`,
     }, "bienvenue-mail"),
     message({
       date, canal: "whatsapp", fil: GROUPE_CLUB.fil, titreFil: GROUPE_CLUB.titre, de: "", heure: "09:15",
@@ -383,6 +387,8 @@ const RAISONS_SELECTION: Record<string, (detail: string) => string> = {
   partenaire: detail => `${detail} m'a dit beaucoup de bien de toi`,
   entraineur: () => "Jordan me dit que tu ne rates pas une séance et que tu progresses bien",
   depannage: () => "ton dépannage nous a convaincus",
+  valeur: detail => `avec ta progression, ${detail} dépasserait la valeur de notre équipe, et le règlement (art. 5) impose des valeurs décroissantes`,
+  brule: detail => `tu as joué trop de rencontres avec nous pour redescendre (${detail})`,
 };
 
 /** le capitaine annonce la sélection */
@@ -423,7 +429,7 @@ ${lignes.join("\n")}
 ${equipeJoueur ? `Tu repars avec l'équipe ${equipeJoueur}, on compte sur toi !` : "Les capitaines ont l'œil sur toi pour les équipes de cette saison."} Les créneaux reprennent dès cette semaine.
 
 Bonne saison à toutes et à tous,
-Le président du GAB`,
+${SIGNATURE_PRESIDENT}`,
   }, `nouvelle-saison|${saison}`);
 }
 
@@ -447,12 +453,16 @@ export function messageRetourBlessure(nomJoueur: string, date: string): Message 
 }
 
 /** le capitaine de l'équipe du dessus demande un dépannage */
-export function messageDepannage(capitaine: MembreClub, absent: MembreClub, nomJoueur: string, equipe: number, division: string, date: string, dateRencontre: string): Message {
+export function messageDepannage(
+  capitaine: MembreClub, absent: MembreClub, nomJoueur: string, equipe: number, division: string, date: string, dateRencontre: string, avertissement?: string,
+): Message {
   const cle = `${dateRencontre}|depannage|${equipe}`;
   const jour = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"][new Date(dateRencontre + "T00:00:00Z").getUTCDay()];
   return message({
     date, canal: "whatsapp", fil: capitaine.id, titreFil: capitaine.nom, de: capitaine.nom, heure: heureDe(cle, 18, 22),
-    texte: `Salut ${prenomDe(nomJoueur)} ! ${prenomDe(absent.nom)} ne peut pas venir et on joue ${jour} en ${division} avec l'équipe ${equipe}. Tu pourrais nous dépanner ? Ce serait l'occasion de te montrer 😉`,
+    texte: `Salut ${prenomDe(nomJoueur)} ! ${prenomDe(absent.nom)} ne peut pas venir et on joue ${jour} en ${division} avec l'équipe ${equipe}. Tu pourrais nous dépanner ? Ce serait l'occasion de te montrer 😉${avertissement ? `
+
+⚠️ ${avertissement}` : ""}`,
     choix: [{ id: "oui", libelle: "Je suis dispo 💪" }, { id: "non", libelle: "Désolé, pas possible" }],
     action: { type: "depannage", date: dateRencontre, equipe },
   }, cle);
