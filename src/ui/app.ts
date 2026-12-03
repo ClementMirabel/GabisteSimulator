@@ -1399,6 +1399,36 @@ function carteMatch(m: MatchJoue, joue: boolean, j: JourneeTournoi, genre: Genre
   </div>`;
 }
 
+/** un camp du face-à-face : noms, classements, cotes, clubs */
+interface CampFace { noms: string[]; classements: Classement[]; cotes: number[]; clubs?: string[]; detail?: string; /** rang du joueur dans le camp, pour le mettre en avant */ moi?: number }
+
+/** avant un match, façon centre de match : toi à gauche, l'adversaire à droite, la jauge des chances au milieu */
+function faceAFace(titre: string, moi: CampFace, eux: CampFace, chances: number): string {
+  const camp = (c: CampFace, cote: "moi" | "eux") => `<div class="camp-face ${cote}">
+    ${c.noms.map((n, k) => `<div class="joueur-face ${c.moi === k ? "c-est-moi" : ""}"><span class="badge-classement niveau-${niveauClassement(c.classements[k])}">${c.classements[k]}</span>
+      <span class="nom-face">${esc(nomComplet(n))}</span></div>
+      <div class="infos-face">${c.cotes[k]} pts${c.clubs?.[k] ? ` · ${esc(c.clubs[k])}` : ""}</div>`).join("")}
+    ${c.detail ? `<div class="infos-face">${c.detail}</div>` : ""}
+  </div>`;
+  return `<div class="face-a-face">
+    <div class="tete-face">${titre}</div>
+    <div class="camps-face">${camp(moi, "moi")}<div class="vs" aria-hidden="true">VS</div>${camp(eux, "eux")}</div>
+    <div class="jauge-chances" role="img" aria-label="Chances estimées : ${chances} %">
+      <span class="moi" style="width:${Math.max(8, Math.min(92, chances))}%">${chances} %</span><span class="eux">${100 - chances} %</span>
+    </div>
+    <div class="legende-chances"><span>Tes chances</span><span>Les siennes</span></div>
+  </div>`;
+}
+
+/** après un match : victoire ou défaite, les sets en grand, les points */
+function bandeauResultat(titre: string, gagne: boolean, sets: [number, number][], adversaire: string, details: string): string {
+  return `<div class="bandeau-resultat ${gagne ? "gagne" : "perdu"}">
+    <div class="tete-resultat"><b>${gagne ? "Victoire" : "Défaite"}</b><span>${titre}</span></div>
+    <div class="sets-resultat">${sets.length ? sets.map(([a, b]) => `<span class="set ${a > b ? "gagne" : ""}"><b>${a}</b><i>${b}</i></span>`).join("") : `<span class="discret">forfait</span>`}</div>
+    <div class="infos-resultat">contre ${adversaire}${details ? ` · ${details}` : ""}</div>
+  </div>`;
+}
+
 /** comment le joueur aborde son prochain match : pression, expérience, sang-froid, public */
 function lignePression(p: Partie): string {
   const x = pressionDuProchainMatch(p);
@@ -1491,11 +1521,11 @@ function ecranJournee(p: Partie, j: JourneeTournoi): string {
   const carteProchain = prochain ? (() => {
     const jeSuisA = prochain.a.joueur, adv = jeSuisA ? prochain.b : prochain.a;
     const chances = Math.round(100 * (jeSuisA ? prochain.probaA : 1 - prochain.probaA));
+    const moi = jeSuisA ? prochain.a : prochain.b;
+    const camp = (x: Participant, detail?: string): CampFace => ({ noms: x.noms, classements: x.cotes.map(c => classementDeCote(c, genre, j.discipline)), cotes: x.cotes, clubs: x.clubs, detail });
     return `<div class="prochain-match">
-      <div class="discret">Prochain match · ${esc(prochain.ronde != null ? `${prochain.tour}, tour ${prochain.ronde}` : prochain.tour)}</div>
-      <div class="adversaire">${adv.noms.map(n => esc(nomComplet(n))).join(" / ")}</div>
-      <div class="discret">${adv.noms.map((_, k) => `${classementDeCote(adv.cotes[k], genre, j.discipline)} · ${adv.cotes[k]} pts · ${esc(adv.clubs[k] ?? "")}`).join("<br>")}</div>
-      <div class="discret">Chances estimées : <b>${chances} %</b></div>
+      ${faceAFace(`Prochain match · ${esc(prochain.ronde != null ? `${prochain.tour}, tour ${prochain.ronde}` : prochain.tour)}`,
+        { ...camp(moi, `forme du jour ${Math.round(lectureForme(p).forme)}${moi.tete ? ` · tête de série n°${moi.tete}` : ""}`), moi: 0 }, camp(adv, adv.tete ? `tête de série n°${adv.tete}` : undefined), chances)}
       ${lignePression(p)}
       ${blocPlan(p, j)}
       <div class="boutons"><button class="principal" data-action="jouer">Jouer le match</button><button data-action="terminer-journee">Jouer tous mes matchs</button></div>
@@ -1508,11 +1538,12 @@ function ecranJournee(p: Partie, j: JourneeTournoi): string {
   const resultatDernier = dernier ? (() => {
     const gagne = (dernier.vainqueur === "a") === dernier.a.joueur;
     const adv = dernier.a.joueur ? dernier.b : dernier.a;
-    const score = dernier.sets.map(x => (dernier.a.joueur ? `${x.a}-${x.b}` : `${x.b}-${x.a}`)).join(" ");
     const rang = r.matchs.filter(m => m.a.joueur || m.b.joueur).indexOf(dernier);
     const plan = j.plan && j.plan.match === rang && j.plan.choix !== "passer"
       ? `<br><span class="discret">Plan « ${esc(PLANS.find(x => x.id === j.plan!.choix)!.libelle.toLowerCase())} » : ${j.plan.reussi ? "il a fonctionné 👌" : j.plan.adapte ? "bien vu, mais ça n'a pas suffi" : "ça l'a plutôt arrangé"}</span>` : "";
-    return `<div class="dernier-match ${gagne ? "gagne" : "perdu"}"><b>${gagne ? "Victoire" : "Défaite"}</b> ${score}<br>contre ${adv.noms.map(n => esc(nomTableau(n))).join(" / ")} · forme ${Math.round(dernier.formeJoueur ?? 0)} · <b>${signe(dernier.pointsJoueur ?? 0)} pts</b>${plan}</div>`;
+    const sets = dernier.sets.map(x => (dernier.a.joueur ? [x.a, x.b] : [x.b, x.a]) as [number, number]);
+    return bandeauResultat(esc(dernier.ronde != null ? `${dernier.tour}, tour ${dernier.ronde}` : dernier.tour), gagne, sets, adv.noms.map(n => esc(nomTableau(n))).join(" / "),
+      `forme ${Math.round(dernier.formeJoueur ?? 0)} · <b>${signe(dernier.pointsJoueur ?? 0)} pts</b>${plan}`);
   })() : "";
 
   return `<div class="journee">
@@ -1570,13 +1601,10 @@ function ecranJourneeIC(p: Partie, j: JourneeIC): string {
     const d = m.code.startsWith("S") ? "simple" : m.code.startsWith("DX") ? "mixte" : "double";
     const moy = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
     const chances = Math.round(100 * probaVictoire(moy(m.cotes[k]), moy(m.cotes[1 - k]), d));
-    const partenaire = m.noms[k].filter((_, n) => m.joueurs[k][n] !== "joueur");
+    const camp = (c: 0 | 1, detail?: string): CampFace => ({ noms: m.noms[c], classements: m.cotes[c].map(x => classementDeCote(x, p.joueur.genre, d)), cotes: m.cotes[c], detail });
     return `<div class="prochain-match">
-      <div class="discret">Prochain match · ${m.code} · contre ${esc(nomEquipe(poule, r.domicile === gab ? r.exterieur : r.domicile))}</div>
-      <div class="adversaire">${m.noms[1 - k].map(n => esc(nomComplet(n))).join(" / ")}</div>
-      <div class="discret">${m.noms[1 - k].map((_, n) => `${classementDeCote(m.cotes[1 - k][n], p.joueur.genre, d)} · ${m.cotes[1 - k][n]} pts`).join("<br>")}</div>
-      ${partenaire.length ? `<div class="discret">Avec ${partenaire.map(n => esc(nomComplet(n))).join(", ")}</div>` : ""}
-      <div class="discret">Chances estimées : <b>${chances} %</b></div>
+      ${faceAFace(`Prochain match · <b>${m.code}</b> · contre ${esc(nomEquipe(poule, r.domicile === gab ? r.exterieur : r.domicile))}`,
+        { ...camp(k as 0 | 1, `forme du jour ${Math.round(lectureForme(p).forme)}`), moi: m.joueurs[k].indexOf("joueur") }, camp((1 - k) as 0 | 1), chances)}
       ${lignePression(p)}
       ${blocPlanIC(p)}
       <div class="boutons">${boutonsIC}</div>
@@ -1590,9 +1618,9 @@ function ecranJourneeIC(p: Partie, j: JourneeIC): string {
     </div>`;
   const resultatDernier = dernier ? (() => {
     const k = campDuJoueur(dernier), gagne = dernier.vainqueur === k;
-    const score = dernier.sets.map(x => (k === 0 ? `${x.a}-${x.b}` : `${x.b}-${x.a}`)).join(" ");
     const pts = dernier.points?.joueur ?? pointsDuMatch(dernier, k as 0 | 1).joueur;
-    return `<div class="dernier-match ${gagne ? "gagne" : "perdu"}"><b>${dernier.code} : ${gagne ? "victoire" : "défaite"}</b> ${score}${pts != null ? ` · <b>${signe(pts)} pts</b>` : ""}<br>contre ${dernier.noms[1 - k].map(n => esc(nomTableau(n))).join(" / ")}</div>`;
+    const sets = dernier.sets.map(x => (k === 0 ? [x.a, x.b] : [x.b, x.a]) as [number, number]);
+    return bandeauResultat(dernier.code, gagne, sets, dernier.noms[1 - k].map(n => esc(nomTableau(n))).join(" / "), pts != null ? `<b>${signe(pts)} pts</b>` : "");
   })() : "";
 
   const carteRencontre = (r: RencontreIC) => {
