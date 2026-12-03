@@ -128,17 +128,34 @@ describe("double séance", () => {
 });
 
 describe("choix de progression", () => {
-  it("les axes de travail progressent plus vite, le reste un peu moins ; un point fort a un plafond plus haut", async () => {
-    const { gainsSeance, nouveauJoueur, rendement, BONUS_AXE, MALUS_HORS_AXE, ECART_TALENT, PARAMETRES_PROGRESSION } = await import("./progression");
+  it("un point fort a un plafond plus haut ; la séance donne de l'expérience, plus encadrée et en match", async () => {
+    const { nouveauJoueur, rendement, xpSeance, ECART_TALENT, PARAMETRES_PROGRESSION } = await import("./progression");
     const { attributsUniformes } = await import("./attributs");
-    const e = nouveauJoueur(attributsUniformes(55));
-    const lecture = { forme: 60, condition: 30, fatigue: 10 };
-    const sp = { id: "club-dirige", duree: 120 };
-    const sans = gainsSeance(e, sp, lecture as never);
-    const avec = gainsSeance({ ...e, axes: ["attaque", "defense"] }, sp, lecture as never);
-    expect(avec.attaque! / sans.attaque!).toBeCloseTo(BONUS_AXE, 5);
-    expect(avec.filet! / sans.filet!).toBeCloseTo(MALUS_HORS_AXE, 5);
     expect(rendement(70, PARAMETRES_PROGRESSION, ECART_TALENT)).toBeGreaterThan(rendement(70, PARAMETRES_PROGRESSION, 0));
+    const e = nouveauJoueur(attributsUniformes(55));
+    const lecture = { forme: 60, condition: 30, fatigue: 10 } as never;
+    const club = xpSeance(e, { id: "club-dirige", duree: 120 }, lecture);
+    expect(club).toBeGreaterThan(0);
+    // épuisé, on apprend moins
+    expect(xpSeance(e, { id: "club-dirige", duree: 120 }, { forme: 30, condition: 30, fatigue: 60 } as never)).toBeLessThan(club);
+    expect(xpSeance(e, { id: "match-competition", duree: 120 }, lecture)).toBeGreaterThan(xpSeance(e, { id: "jeu-libre", duree: 120 }, lecture));
+  });
+
+  it("chaque niveau donne un point ; un point vaut +1, plus cher près du plafond, impossible au plafond", async () => {
+    const { gagnerXp, nouveauJoueur, placerPoint, coutPoint, xpPourNiveau, PARAMETRES_PROGRESSION } = await import("./progression");
+    const { attributsUniformes } = await import("./attributs");
+    let e: import("./progression").EtatJoueur = { ...nouveauJoueur(attributsUniformes(55)), niveau: 1, xp: 0, points: 0 };
+    e = gagnerXp(e, xpPourNiveau(1) + xpPourNiveau(2) + 3);
+    expect(e.niveau).toBe(3);
+    expect(e.points).toBe(2);
+    expect(e.xp).toBeCloseTo(3, 5);
+    const apres = placerPoint(e, "revers");
+    expect(apres.attributs.revers).toBe(56);
+    expect(apres.points).toBe(1);
+    const proche = { ...e, attributs: { ...e.attributs, revers: PARAMETRES_PROGRESSION.potentiel - 3 } };
+    expect(coutPoint(proche, "revers")).toBe(3);
+    expect(() => placerPoint(proche, "revers")).toThrow(/points/);
+    expect(coutPoint({ ...e, attributs: { ...e.attributs, revers: PARAMETRES_PROGRESSION.potentiel } }, "revers")).toBeNull();
   });
 
   it("un match fait progresser dans la discipline jouée", async () => {
@@ -149,18 +166,20 @@ describe("choix de progression", () => {
     expect(double.reflexes!).toBeGreaterThan(simple.reflexes!);
   });
 
-  it("chaque joueur a deux points forts et un point faible ; les axes se changent une fois par mois", async () => {
-    const { choisirAxes, nouvellePartie, tirerTalents } = await import("./partie");
+  it("le style de jeu choisi fixe deux points forts et un point faible ; sans style, ils sont tirés de la graine", async () => {
+    const { nouvellePartie, tirerTalents, placerPointJoueur } = await import("./partie");
+    const { STYLES, talentsDuStyle } = await import("./styles");
     const { attributsUniformes } = await import("./attributs");
     const t = tirerTalents(5);
     expect(Object.values(t).filter(v => v! > 0)).toHaveLength(2);
     expect(Object.values(t).filter(v => v! < 0)).toHaveLength(1);
-    expect(tirerTalents(5)).toEqual(t);
-    const p = nouvellePartie({ nom: "X", genre: "homme", attributs: attributsUniformes(54) }, 5);
-    expect(p.etat.talents).toEqual(t);
-    const q = choisirAxes(p, ["attaque", "defense"], "double");
-    expect(q.etat.axes).toEqual(["attaque", "defense"]);
-    expect(q.tableauPrioritaire).toBe("double");
-    expect(() => choisirAxes(q, ["filet", "finesse"])).toThrow(/mois/);
+    expect(nouvellePartie({ nom: "X", genre: "homme", attributs: attributsUniformes(54) }, 5).etat.talents).toEqual(t);
+    const p = nouvellePartie({ nom: "X", genre: "homme", attributs: attributsUniformes(54), style: "attaquant" }, 5);
+    expect(p.etat.talents).toEqual(talentsDuStyle("attaquant"));
+    expect(p.etat.talents![STYLES.attaquant.faible]).toBeLessThan(0);
+    expect(p.joueur.style).toBe("attaquant");
+    expect(() => placerPointJoueur(p, "attaque")).toThrow();
+    expect(placerPointJoueur({ ...p, etat: { ...p.etat, points: 1 } }, "attaque").etat.attributs.attaque).toBe(55);
   });
+
 });

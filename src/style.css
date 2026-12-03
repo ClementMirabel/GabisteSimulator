@@ -588,7 +588,7 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .bilan-equipes li.plus { color: var(--ok); font-weight: 600; }
 .bilan-equipes li.moins { color: var(--ko); }
 .bandeau-fin button { justify-self: start; }
-.profils { display: grid; gap: 0.5rem; border: none; padding: 0; margin: 0.6rem 0; }
+.profils, .styles { display: grid; gap: 0.5rem; border: none; padding: 0; margin: 0.6rem 0; }
 .choix-profil { display: grid; grid-template-columns: auto 1fr; gap: 0.6rem; align-items: start; padding: 0.6rem 0.7rem; border: 1px solid var(--bordure); border-radius: 8px; cursor: pointer; text-align: left; }
 .choix-profil:has(input:checked) { border-color: var(--accent); background: var(--accent-doux); }
 
@@ -643,10 +643,6 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .talent { font-size: 0.75rem; }
 .talent.fort { color: #d4a017; }
 .talent.faible { color: #c0392b; }
-.talent.axe { color: var(--accent); }
-.attributs .ligne.axe > span:first-child { font-weight: 600; }
-.tableaux-prioritaires, .axes-choisis { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0; align-items: center; }
-.tableaux-prioritaires button.actif { background: var(--accent); color: #fff; }
 
 /* ==================================================================== cadre façon jeu de gestion */
 .cadre { display: grid; grid-template-columns: 210px 1fr; min-height: 100vh; }
@@ -772,7 +768,6 @@ button { border-radius: 3px; }
 .attribut:hover { background: var(--surface-2); }
 .attribut .tri { font-weight: 800; font-size: 0.78rem; letter-spacing: 0.04em; color: var(--texte); }
 .attribut .nom-attr { font-size: 0.8rem; color: var(--discret); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.attribut.axe .tri, .attribut.axe .nom-attr { color: var(--accent); }
 .attribut .talent { margin-left: 0.25rem; }
 .tendance { font-size: 0.6rem; text-align: center; }
 .tendance.plus { color: var(--ok); }
@@ -882,3 +877,16 @@ td button.lien-bouton { padding: 0; line-height: inherit; }
 .infos-resultat { font-size: 0.82rem; }
 .grille-journee { grid-template-columns: minmax(440px, 0.95fr) 1.4fr; }
 @media (max-width: 1100px) { .grille-journee { grid-template-columns: 1fr; } }
+
+/* niveaux et points à placer */
+.attribut.avec-points { grid-template-columns: 2.4rem 1fr 0.9rem 2.1rem 1.6rem; }
+button.placer { padding: 0; width: 1.5rem; height: 1.3rem; font-weight: 800; line-height: 1; background: var(--accent); color: #fff; border: none; }
+button.placer small { font-size: 0.6rem; }
+button.placer:disabled { background: var(--surface-2); color: var(--discret); }
+.plafond { font-size: 0.6rem; color: var(--discret); text-align: center; }
+.points-a-placer { color: var(--accent); }
+.ligne-niveau { display: grid; grid-template-columns: auto 1fr auto; gap: 0.6rem; align-items: center; margin-bottom: 0.4rem; }
+.niveau-grand { font-size: 1.3rem; font-weight: 800; }
+.barre.xp > span { background: var(--serie-1); }
+.niveau-lateral { font-size: 0.68rem; font-weight: 700; color: #9fb3d4; border: 1px solid #22314a; border-radius: 3px; padding: 0 0.3rem; }
+.carte-identite button.pastille-nombre { border: none; cursor: pointer; }

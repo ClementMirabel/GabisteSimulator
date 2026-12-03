@@ -139,4 +139,5 @@ export const SCENARIOS_PROGRESSION: Scenario[] = [
 ];
 
 export const simulerScenarioProgression = (s: Scenario, depart: Attributs = PROFIL_D7) =>
-  simulerProgression(DEBUT_SAISON, FIN_SAISON, programmeDe(s.programme), nouveauJoueur(depart));
+  // le joueur place ses points là où il travaille
+  simulerProgression(DEBUT_SAISON, FIN_SAISON, programmeDe(s.programme), nouveauJoueur(depart), undefined, true);

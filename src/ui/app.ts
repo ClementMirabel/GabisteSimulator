@@ -21,7 +21,7 @@ import {
   avancerJour, avancerJusquAuTournoi, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
   lectureForme, lireFil, modifiable, etatSelection, planDisponible, choisirPlan, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
-  conflitsInterclubs, pressionDuProchainMatch, categorieJeune, AXES_PAR_TABLEAU, DELAI_AXES, choisirAxes, incarnerMembre, membresIncarnables, classementCircuitJeunes, planDisponibleIC, choisirPlanIC, tableauxDeTournoi, rencontreAVenir,
+  conflitsInterclubs, pressionDuProchainMatch, categorieJeune, placerPointJoueur, incarnerMembre, membresIncarnables, classementCircuitJeunes, planDisponibleIC, choisirPlanIC, tableauxDeTournoi, rencontreAVenir,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
   AU_CHOIX, partenairesPossibles, projeterForme, type RencontreDuJour, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
@@ -32,7 +32,9 @@ import { CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, libell
 import { classementsMembre } from "../moteur/effectif.ts";
 import { CODES_IC, DIVISIONS, pointsDuMatch, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
 import { charger, effacer, enregistrer, exporter, importer } from "./sauvegarde.ts";
-import { PROFILS, type Profil } from "../moteur/profils.ts";
+import { PROFILS, parametresDuJoueur, type Profil } from "../moteur/profils.ts";
+import { STYLES, STYLES_JEU, type StyleJeu } from "../moteur/styles.ts";
+import { coutPoint, xpPourNiveau } from "../moteur/progression.ts";
 import { PLANS, type ChoixPlan } from "../moteur/plans.ts";
 import { boutonTelephone, notifications, panneauTelephone, type EtatTelephone } from "./telephone.ts";
 import { SEUIL_PLAN, peutDemanderPlan, tauxPresence, SUIVI_INITIAL, DELAI_PLAN } from "../moteur/entraineur.ts";
@@ -149,11 +151,19 @@ function ecranNouvellePartie(): string {
             <span><b>${def.nom}</b> <span class="discret">· ${def.ages[0]}-${def.ages[1]} ans · potentiel ${def.potentielVisible}</span><br><span class="discret">${esc(def.description)}</span></span></label>`;
         }).join("")}
       </fieldset>
+      <fieldset class="styles">
+        <legend>Style de jeu <span class="discret">· tes deux points forts et ton point faible (plafond plus haut ou plus bas)</span></legend>
+        ${STYLES_JEU.map((id, i) => {
+          const st = STYLES[id];
+          return `<label class="choix-profil"><input type="radio" name="style" value="${id}" ${i === 0 ? "checked" : ""}>
+            <span><b>${st.nom}</b> <span class="discret">· ${esc(st.description)}</span><br><span class="discret">★ ${st.forts.map(a => INFOS_ATTRIBUTS[a].nom).join(", ")} · ▼ ${INFOS_ATTRIBUTS[st.faible].nom}</span></span></label>`;
+        }).join("")}
+      </fieldset>
       <label class="incarner">Ou incarner un membre du club
         <select name="incarne"><option value="">— un nouveau joueur —</option>
           ${membresIncarnables().map(m => `<option value="${esc(m.nom)}">${esc(m.nom)} · ${m.classements.join("/")}${m.equipe ? ` · équipe ${m.equipe}` : ""}</option>`).join("")}
         </select>
-        <span class="discret">Tu reprends son classement, son équipe d'interclubs et ses créneaux ; nom, genre et profil ci-dessus sont alors ignorés.</span>
+        <span class="discret">Tu reprends son classement, son équipe d'interclubs et ses créneaux ; nom, genre, profil et style ci-dessus sont alors ignorés (son style découle de son jeu).</span>
       </label>
       <button class="principal" type="submit">Commencer la saison 2026-2027</button>
     </form>
@@ -172,7 +182,7 @@ const niveauClassement = (c: Classement) => (c === "NC" ? "NC" : c[0]);
 /** en-tête de la page joueur, façon jeu de gestion : silhouette, identité, classements et cotes, statut */
 function ficheJoueur(p: Partie): string {
   const age = p.joueur.age ? `${p.joueur.age} ans` : p.joueur.genre === "homme" ? "Senior homme" : "Senior femme";
-  const profil = p.joueur.profil ? PROFILS[p.joueur.profil].nom : p.joueur.incarne ? "Membre du club" : "Joueur du club";
+  const profil = `${p.joueur.profil ? PROFILS[p.joueur.profil].nom : p.joueur.incarne ? "Membre du club" : "Joueur du club"}${p.joueur.style ? ` · ${STYLES[p.joueur.style].nom.toLowerCase()}` : ""}`;
   const creneaux = creneauxAttribues(p).length;
   const statut = [
     joueurBlesseLe(p, p.date) ? `<span class="statut blesse" title="${esc(p.blessure!.nom)}">Blessé</span>` : `<span class="statut ok">Disponible</span>`,
@@ -382,17 +392,20 @@ const niveauAttribut = (v: number) => (v < 45 ? 1 : v < 55 ? 2 : v < 65 ? 3 : v 
 function blocAttributs(p: Partie): string {
   const familles = [...new Set(ATTRIBUTS.map(a => INFOS_ATTRIBUTS[a].famille))];
   return `<section class="carte attributs">
-    <h2>Attributs</h2>
+    <div class="titre-bloc"><h2>Attributs</h2><span class="discret">Niv. ${p.etat.niveau ?? 1}${(p.etat.points ?? 0) ? ` · <b class="points-a-placer">${p.etat.points} point${(p.etat.points ?? 0) > 1 ? "s" : ""} à placer</b>` : ""}</span></div>
     <div class="grille-attributs">${familles.map(f => `<div class="famille"><h3>${NOMS_FAMILLES_ATTRIBUTS[f]}</h3>${ATTRIBUTS.filter(a => INFOS_ATTRIBUTS[a].famille === f).map(a => {
       const v = p.etat.attributs[a], gain = v - p.attributsDebutSaison[a];
-      const talent = p.etat.talents?.[a] ?? 0, axe = p.etat.axes?.includes(a);
-      const marque = `${talent > 0 ? `<span class="talent fort" title="Point fort : ton plafond y est plus haut">★</span>` : talent < 0 ? `<span class="talent faible" title="Point faible : ton plafond y est plus bas">▼</span>` : ""}${axe ? `<span class="talent axe" title="Axe de travail : progresse plus vite">⚑</span>` : ""}`;
+      const talent = p.etat.talents?.[a] ?? 0;
+      const marque = talent > 0 ? `<span class="talent fort" title="Point fort : ton plafond y est plus haut">★</span>` : talent < 0 ? `<span class="talent faible" title="Point faible : ton plafond y est plus bas">▼</span>` : "";
+      const cout = coutPoint(p.etat, a, parametresDuJoueur(p.joueur.profil, p.joueur.age));
+      const plus = !(p.etat.points ?? 0) ? `<span></span>` : cout == null ? `<span class="plafond" title="Plafond atteint">max</span>`
+        : `<button class="placer" data-action="placer-point" data-attribut="${a}" ${cout > (p.etat.points ?? 0) || p.journee || p.journeeIC ? "disabled" : ""} title="+1 pour ${cout} point${cout > 1 ? "s" : ""}">+${cout > 1 ? `<small>${cout}</small>` : ""}</button>`;
       const tendance = gain >= 0.5 ? `<span class="tendance plus" title="+${gain.toFixed(1)} depuis le début de la saison">▲</span>` : gain <= -0.5 ? `<span class="tendance moins" title="${gain.toFixed(1)} depuis le début de la saison">▼</span>` : `<span class="tendance"></span>`;
-      return `<div class="attribut ${axe ? "axe" : ""}" title="${esc(`${INFOS_ATTRIBUTS[a].nom} : ${INFOS_ATTRIBUTS[a].description}`)}">
-        <span class="tri">${TRIGRAMMES[a]}</span><span class="nom-attr">${INFOS_ATTRIBUTS[a].nom}${marque}</span>${tendance}<span class="val nv-${niveauAttribut(v)}">${Math.round(v)}</span></div>`;
+      return `<div class="attribut ${(p.etat.points ?? 0) ? "avec-points" : ""}" title="${esc(`${INFOS_ATTRIBUTS[a].nom} : ${INFOS_ATTRIBUTS[a].description}`)}">
+        <span class="tri">${TRIGRAMMES[a]}</span><span class="nom-attr">${INFOS_ATTRIBUTS[a].nom}${marque}</span>${tendance}<span class="val nv-${niveauAttribut(v)}">${Math.round(v)}</span>${plus}</div>`;
     }).join("")}</div>`).join("")}</div>
     <p class="discret legende-attributs"><span class="val nv-1">40</span><span class="val nv-2">50</span><span class="val nv-3">60</span><span class="val nv-4">70</span><span class="val nv-5">80</span><span class="val nv-6">90</span>
-      ★ point fort · ▼ point faible · ⚑ axe de travail · ▲▼ tendance de la saison</p>
+      ★ point fort · ▼ point faible · ▲▼ tendance de la saison · + placer un point (2 ou 3 près du plafond)</p>
   </section>`;
 }
 
@@ -759,7 +772,7 @@ function ongletEntrainement(p: Partie): string {
         ${calendrierMois(p, true)}
         <p class="legende"><span class="seance club">Club</span><span class="seance midi">Midi</span><span class="seance perso">Perso</span><span class="etiquette-tournoi">Tournoi inscrit</span><span><span class="marque">●</span> jour réglé à part</span></p>
       </section>
-      <div>${panneauJour}${blocAxes(p)}</div>
+      <div>${panneauJour}${blocNiveau(p)}</div>
     </div>
   </div>`;
 }
@@ -1699,7 +1712,7 @@ function ecranPartie(p: Partie): string {
   <aside class="barre-laterale">
     <div class="marque-jeu"><span class="blason" aria-hidden="true">GAB</span><div><b>Gabiste</b><span>Simulateur</span></div></div>
     <div class="carte-identite">
-      <div class="nom">${esc(p.joueur.nom)}</div>
+      <div class="nom">${esc(p.joueur.nom)} <span class="niveau-lateral" title="Niveau d'expérience">Niv. ${p.etat.niveau ?? 1}</span>${(p.etat.points ?? 0) ? ` <button class="pastille-nombre" data-action="onglet" data-onglet="joueur" title="Points à placer">${p.etat.points}</button>` : ""}</div>
       <div class="classements">${(["simple", "double", "mixte"] as const).map(d => `<span class="badge-classement niveau-${niveauClassement(p.classements[d])}" title="${NOMS_DISCIPLINES[d]}">${p.classements[d]}</span>`).join("")}</div>
       <div class="forme-laterale" title="Forme du jour"><span>Forme</span>${barre(l.forme, 100)}<b>${Math.round(l.forme)}</b></div>
     </div>
@@ -1755,20 +1768,15 @@ function actionsTelephone(p: Partie) {
   return { verre: peutProposerVerre(p), plan: { possible, raison }, creneaux, expiree: (m: Message) => reponseExpiree(m, p.date) };
 }
 
-/** les axes de travail : un tableau prioritaire et deux attributs qui progressent plus vite (changement une fois par mois) */
-function blocAxes(p: Partie): string {
-  const axes = p.etat.axes ?? [];
-  const bloque = p.axesDepuis && plusJours(p.axesDepuis, DELAI_AXES) > p.date;
-  const choix = (i: number) => `<select name="axe-${i}" class="choix-axe" ${bloque ? "disabled" : ""}>${ATTRIBUTS.map(a =>
-    `<option value="${a}" ${axes[i] === a ? "selected" : ""}>${esc(INFOS_ATTRIBUTS[a].nom)}</option>`).join("")}</select>`;
-  return `<section class="carte axes">
-    <h2>Axes de travail</h2>
-    <p class="discret">Deux attributs travaillés en priorité progressent plus vite (×1,6), le reste un peu moins (×0,85). Les séances du club y penchent souvent. Les matchs, eux, font progresser dans le tableau joué.</p>
-    <div class="tableaux-prioritaires">${DISCIPLINES.map(d => `<button data-action="tableau-prioritaire" data-discipline="${d}" class="${p.tableauPrioritaire === d ? "actif" : ""}" ${bloque ? "disabled" : ""}
-      title="Proposer les axes du ${NOMS_DISCIPLINES[d].toLowerCase()} : ${AXES_PAR_TABLEAU[d].map(a => INFOS_ATTRIBUTS[a].nom.toLowerCase()).join(" et ")}">Priorité ${NOMS_DISCIPLINES[d].toLowerCase()}</button>`).join("")}</div>
-    <div class="axes-choisis">${choix(0)} ${choix(1)}
-      <button class="principal" data-action="choisir-axes" ${bloque ? "disabled" : ""}>Valider</button></div>
-    ${bloque ? `<p class="discret">Choisis le ${dateCourte(p.axesDepuis!)} : on s'y tient au moins un mois (prochain changement le ${dateCourte(plusJours(p.axesDepuis!, DELAI_AXES))}).</p>` : axes.length ? "" : `<p class="discret">Aucun axe pour l'instant : tout progresse au même rythme.</p>`}
+/** niveau et expérience : la charge de travail fait monter de niveau, chaque niveau donne un point à placer */
+function blocNiveau(p: Partie): string {
+  const niveau = p.etat.niveau ?? 1, xp = p.etat.xp ?? 0, points = p.etat.points ?? 0, seuil = xpPourNiveau(niveau);
+  return `<section class="carte niveau-joueur">
+    <h2>Niveau et expérience</h2>
+    <div class="ligne-niveau"><span class="niveau-grand">Niv. ${niveau}</span>${barre(xp, seuil, "xp")}<span class="discret">${Math.floor(xp)} / ${seuil} XP</span></div>
+    ${points ? `<p><b>${points} point${points > 1 ? "s" : ""} à placer</b> dans tes attributs. <button class="lien-bouton" data-action="onglet" data-onglet="joueur">Les placer</button></p>`
+      : `<p class="discret">Aucun point à placer pour l'instant.</p>`}
+    <details class="aide"><summary>Comment gagner de l'expérience ?</summary><p class="discret">Chaque séance et chaque match rapportent de l'expérience selon leur charge (durée × intensité), et davantage s'ils sont de qualité : encadrés par un coach, variés, et pas joués épuisé. Un match de compétition compte plus. Chaque niveau donne un point : +1 sur l'attribut de ton choix, deux ou trois points en approchant de ton plafond. Les séances font aussi progresser un peu, d'elles-mêmes, ce qu'elles travaillent.</p></details>
   </section>`;
 }
 
@@ -1856,9 +1864,6 @@ function avancer(p: Partie, f: (p: Partie) => Partie, avecResultats = true) {
   if (resultats.length || evenements.length || messages.length) { bilan = { resultats, evenements, messages }; rendre(); }
 }
 
-/** tableau prioritaire proposé dans la carte des axes, avant validation */
-let tableauEnCours: Discipline | null = null;
-
 function surClic(ev: Event) {
   const cibleClic = ev.target as HTMLElement;
   const el = cibleClic.closest<HTMLElement>("[data-action]");
@@ -1913,18 +1918,7 @@ function surClic(ev: Event) {
     case "jouer": phaseJournee = null; return agir(() => jouerProchainMatch(p));
     case "plan": return agir(() => choisirPlan(p, el.dataset.choix as ChoixPlan | "passer"));
     case "plan-ic": return agir(() => choisirPlanIC(p, el.dataset.choix as ChoixPlan | "passer"));
-    case "tableau-prioritaire": {
-      // propose les axes du tableau dans les deux listes, sans valider
-      const d = el.dataset.discipline as Discipline;
-      AXES_PAR_TABLEAU[d].forEach((a, i) => { const s = document.querySelector<HTMLSelectElement>(`select[name="axe-${i}"]`); if (s) s.value = a; });
-      tableauEnCours = d;
-      document.querySelectorAll(".tableaux-prioritaires button").forEach(b => b.classList.toggle("actif", (b as HTMLElement).dataset.discipline === d));
-      return;
-    }
-    case "choisir-axes": {
-      const axes = [0, 1].map(i => document.querySelector<HTMLSelectElement>(`select[name="axe-${i}"]`)?.value as Attribut);
-      return agir(() => choisirAxes(p, axes, tableauEnCours ?? p.tableauPrioritaire));
-    }
+    case "placer-point": return agir(() => placerPointJoueur(p, el.dataset.attribut as Attribut));
     case "jouer-ic": return agir(() => jouerProchainMatchIC(p));
     case "match-ic": return agir(() => jouerMatchSuivantIC(p));
     case "aller-ic": return agir(() => allerAMonMatchIC(p));
@@ -2053,10 +2047,11 @@ function surEnvoi(ev: Event) {
   const nom = String(donnees.get("nom") || "Moi").trim();
   const genre = donnees.get("genre") as Genre;
   const profil = (donnees.get("profil") as Profil | null) ?? "etudiant";
+  const style = (donnees.get("style") as StyleJeu | null) ?? undefined;
   const graine = Math.floor(Math.random() * 2 ** 31);
   const incarne = String(donnees.get("incarne") || "");
   onglet = "accueil";
-  sauver(incarne ? incarnerMembre(incarne, graine) : nouvellePartie({ nom, genre, attributs: PROFIL_DEPART, profil }, graine));
+  sauver(incarne ? incarnerMembre(incarne, graine) : nouvellePartie({ nom, genre, attributs: PROFIL_DEPART, profil, style }, graine));
 }
 
 function surTouche(ev: KeyboardEvent) {

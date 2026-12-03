@@ -20,6 +20,11 @@
  * Double séance : la 2e séance d'une journée se fait avec la forme entamée
  * par la 1re (fatigue du jour sans la nuit de récupération).
  *
+ * Niveaux : la charge de travail, pondérée par la qualité de la séance,
+ * donne de l'expérience ; chaque niveau donne un point à placer sur
+ * l'attribut de son choix. Les séances et les matchs gardent une part de
+ * progression automatique (un tiers), selon leur contenu.
+ *
  * Désentraînement : sans entretien pendant 2 semaines, les attributs
  * physiques (explosivité, endurance, récupération) redescendent lentement.
  * Toute séance d'intensité 5 ou plus entretient l'explosivité et l'endurance,
@@ -30,9 +35,17 @@ import { ETAT_FORME_REPOS, ajouterCharge, avancerJour, chargeSeance, lireForme, 
 import { chargeDe, typeSeance, type Filiere, type Pratique, type SeanceProgrammee } from "./seances.ts";
 import { POIDS_DISCIPLINES } from "./niveau.ts";
 
-/** multiplicateur des gains sur les deux axes de travail choisis, et sur le reste */
-export const BONUS_AXE = 1.6;
-export const MALUS_HORS_AXE = 0.85;
+/** part de la progression qui reste automatique (le contenu des séances et des matchs) ; le reste passe par les points */
+export const PART_AUTOMATIQUE = 1 / 3;
+/** expérience par unité de charge (UA), avant qualité */
+export const XP_PAR_UA = 0.015;
+/** une séance encadrée par un coach, un match de compétition : plus d'expérience */
+export const BONUS_XP_COACH = 1.25;
+export const BONUS_XP_MATCH = 1.5;
+/** points gagnés à chaque niveau */
+export const POINTS_PAR_NIVEAU = 1;
+/** expérience pour passer du niveau n au suivant */
+export const xpPourNiveau = (n: number) => 25 + 2 * (n - 1);
 /** écart de plafond d'un talent (point fort) ou d'un point faible */
 export const ECART_TALENT = 8;
 
@@ -103,8 +116,10 @@ export interface EtatJoueur {
   jour: number;
   /** talents : plafond plus haut (points forts) ou plus bas (point faible) selon l'attribut */
   talents?: Partial<Record<Attribut, number>>;
-  /** les deux attributs travaillés en priorité : ils progressent plus vite, le reste un peu moins */
-  axes?: Attribut[];
+  /** niveau, expérience vers le niveau suivant, et points à placer */
+  niveau?: number;
+  xp?: number;
+  points?: number;
 }
 
 export const nouveauJoueur = (attributs: Attributs, forme: EtatForme = ETAT_FORME_REPOS): EtatJoueur =>
@@ -142,15 +157,56 @@ export function gainsSeance(
   const repetitions = e.semaine.filter(s => s.id === t.id && (!t.contenuVarie || s.jour === e.jour)).length;
   const max = t.filiere ? p.maxParFiliere[t.filiere] : undefined;
   const auQuota = max != null && e.semaine.filter(s => s.filiere === t.filiere).length >= max;
-  const commun = p.taux * Math.pow(heures, p.exposantDuree) * qualiteDuJour(lecture.forme, t.filiere)
+  const commun = PART_AUTOMATIQUE * p.taux * Math.pow(heures, p.exposantDuree) * qualiteDuJour(lecture.forme, t.filiere)
     * Math.pow(p.monotonie, repetitions) * (auQuota ? p.horsQuota : 1) * (t.encadrement === "coach" ? p.bonusCoach : 1) * (sp.qualiteEncadrement ?? 1) * (sp.variation ?? 1);
   const gains: Partial<Attributs> = {};
   for (const [a, effet] of Object.entries(effets) as [Attribut, number][]) {
     const x = e.attributs[a];
-    const axe = !e.axes?.length ? 1 : e.axes.includes(a) ? BONUS_AXE : MALUS_HORS_AXE;
-    gains[a] = commun * effet * efficacitePratique(t.pratique, x) * rendement(x, p, e.talents?.[a] ?? 0) * axe;
+    gains[a] = commun * effet * efficacitePratique(t.pratique, x) * rendement(x, p, e.talents?.[a] ?? 0);
   }
   return gains;
+}
+
+/**
+ * expérience d'une séance : sa charge, pondérée par sa qualité (forme du
+ * moment, variété, quota de la filière, coach, encadrement du créneau) ; un
+ * match de compétition en rapporte plus. Un jeune en gagne plus vite (vitesse
+ * et potentiel du profil).
+ */
+export function xpSeance(e: EtatJoueur, sp: SeanceProgrammee, lecture: LectureForme, p: ParametresProgression = PARAMETRES_PROGRESSION): number {
+  const t = typeSeance(sp.id);
+  const repetitions = e.semaine.filter(s => s.id === t.id && (!t.contenuVarie || s.jour === e.jour)).length;
+  const max = t.filiere ? p.maxParFiliere[t.filiere] : undefined;
+  const auQuota = max != null && e.semaine.filter(s => s.filiere === t.filiere).length >= max;
+  // un profil à fort potentiel (un jeune) apprend plus de chaque séance
+  const potentiel = Math.pow(p.potentiel / PARAMETRES_PROGRESSION.potentiel, 2);
+  return XP_PAR_UA * chargeSeance(chargeDe(sp)) * (p.taux / PARAMETRES_PROGRESSION.taux) * potentiel * qualiteDuJour(lecture.forme, t.filiere)
+    * Math.pow(p.monotonie, repetitions) * (auQuota ? p.horsQuota : 1)
+    * (t.encadrement === "coach" ? BONUS_XP_COACH : 1) * (sp.qualiteEncadrement ?? 1) * (t.famille === "competition" ? BONUS_XP_MATCH : 1);
+}
+
+/** plafond d'un attribut : le potentiel du joueur, déplacé par ses talents */
+export const plafondDe = (e: EtatJoueur, a: Attribut, p: ParametresProgression = PARAMETRES_PROGRESSION) => p.potentiel + (e.talents?.[a] ?? 0);
+
+/** coût en points d'un +1 sur un attribut : 1, puis 2 et 3 en approchant du plafond ; null au plafond */
+export function coutPoint(e: EtatJoueur, a: Attribut, p: ParametresProgression = PARAMETRES_PROGRESSION): number | null {
+  const reste = plafondDe(e, a, p) - e.attributs[a];
+  return reste < 1 ? null : reste <= 4 ? 3 : reste <= 12 ? 2 : 1;
+}
+
+/** place des points sur un attribut (+1 par achat) */
+export function placerPoint(e: EtatJoueur, a: Attribut, p: ParametresProgression = PARAMETRES_PROGRESSION): EtatJoueur {
+  const cout = coutPoint(e, a, p);
+  if (cout == null) throw new Error("Cet attribut est à son plafond.");
+  if ((e.points ?? 0) < cout) throw new Error(`Il faut ${cout} points pour progresser sur cet attribut.`);
+  return { ...e, points: (e.points ?? 0) - cout, attributs: { ...e.attributs, [a]: Math.min(plafondDe(e, a, p), e.attributs[a] + 1) } };
+}
+
+/** ajoute de l'expérience ; chaque niveau franchi donne des points */
+export function gagnerXp(e: EtatJoueur, xp: number): EtatJoueur {
+  let niveau = e.niveau ?? 1, reste = (e.xp ?? 0) + xp, points = e.points ?? 0;
+  while (reste >= xpPourNiveau(niveau)) { reste -= xpPourNiveau(niveau); niveau++; points += POINTS_PAR_NIVEAU; }
+  return { ...e, niveau, xp: reste, points };
 }
 
 /** applique une journée : séances dans l'ordre, puis désentraînement et forme du lendemain */
@@ -160,9 +216,11 @@ export function avancerJourJoueur(
   const attributs = { ...e.attributs };
   const dernierStimulus = { ...e.dernierStimulus };
   let semaine = e.semaine.filter(s => s.jour > e.jour - 7);
-  let charge = 0;
+  let charge = 0, xp = 0;
   for (const sp of seances) {
-    const gains = gainsSeance({ ...e, attributs, semaine }, sp, lireForme(ajouterCharge(e.forme, charge)), p);
+    const lecture = lireForme(ajouterCharge(e.forme, charge));
+    const gains = gainsSeance({ ...e, attributs, semaine }, sp, lecture, p);
+    xp += xpSeance({ ...e, attributs, semaine }, sp, lecture, p);
     for (const [a, g] of Object.entries(gains) as [Attribut, number][]) {
       attributs[a] = Math.min(100, attributs[a] + g);
       if (g > 0) dernierStimulus[a] = e.jour;
@@ -178,7 +236,7 @@ export function avancerJourJoueur(
     if (depuis > p.delaiDesentrainement && attributs[a] > p.plancher)
       attributs[a] -= p.tauxDesentrainement * (attributs[a] - p.plancher);
   }
-  return { ...e, attributs, forme: avancerJour(e.forme, charge), semaine, dernierStimulus, jour: e.jour + 1 };
+  return { ...gagnerXp(e, xp), attributs, forme: avancerJour(e.forme, charge), semaine, dernierStimulus, jour: e.jour + 1 };
 }
 
 export interface JourProgression extends LectureForme {
@@ -194,16 +252,35 @@ const plusJours = (iso: string, n: number) => {
   return d.toISOString().slice(0, 10);
 };
 
+/**
+ * un joueur qui place ses points là où il travaille : sur l'attribut que ses
+ * séances ont le plus fait progresser jusque-là (s'il peut se le payer)
+ */
+export function placerSelonTravail(e: EtatJoueur, travail: Partial<Record<Attribut, number>>, p: ParametresProgression = PARAMETRES_PROGRESSION): EtatJoueur {
+  const ordre = (Object.entries(travail) as [Attribut, number][]).filter(([, g]) => g > 0).sort((a, b) => b[1] - a[1]).map(([a]) => a);
+  for (;;) {
+    const a = ordre.find(x => { const c = coutPoint(e, x, p); return c != null && c <= (e.points ?? 0); });
+    if (!a) return e;
+    e = placerPoint(e, a, p);
+  }
+}
+
 export function simulerProgression(
   debut: string, fin: string, programme: (date: string) => SeanceProgrammee[], depart: EtatJoueur,
-  p: ParametresProgression = PARAMETRES_PROGRESSION,
+  p: ParametresProgression = PARAMETRES_PROGRESSION, placerAuto = false,
 ): { jours: JourProgression[]; fin: EtatJoueur } {
   const jours: JourProgression[] = [];
+  const travail: Partial<Record<Attribut, number>> = {};
   let e = depart;
   for (let d = debut; d <= fin; d = plusJours(d, 1)) {
     const seances = programme(d);
     jours.push({ date: d, seances, attributs: e.attributs, ...lireForme(e.forme) });
+    const avant = e.attributs;
     e = avancerJourJoueur(e, seances, p);
+    if (placerAuto) {
+      for (const a of ATTRIBUTS) if (e.attributs[a] > avant[a]) travail[a] = (travail[a] ?? 0) + e.attributs[a] - avant[a];
+      e = placerSelonTravail(e, travail, p);
+    }
   }
   return { jours, fin: e };
 }
