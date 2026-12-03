@@ -39,7 +39,10 @@ import { SEUIL_PLAN, peutDemanderPlan, tauxPresence, SUIVI_INITIAL, DELAI_PLAN }
 import { AFFINITE_SOUTIEN, CONFIANCE_SOUTIEN, MARGE_NIVEAU, MATCHS_SOUTIEN, PRESENCE_SOUTIEN, SEMAINES_TRIMESTRE, TAUX_VICTOIRES_SOUTIEN } from "../moteur/selection.ts";
 import type { Canal, Message } from "../moteur/messages.ts";
 
-type Onglet = "accueil" | "entrainement" | "tournois" | "club";
+type Onglet = "accueil" | "joueur" | "entrainement" | "tournois" | "club";
+/** conversation ouverte dans la boîte de réception, et filtre de la liste */
+let filChoisi: string | null = null;
+let filtreBoite: "tout" | "non-lus" | "attente" = "tout";
 
 let partie: Partie | null = charger();
 let racine: HTMLElement;
@@ -166,16 +169,29 @@ function barre(valeur: number, max = 100, classe = "") {
 
 const niveauClassement = (c: Classement) => (c === "NC" ? "NC" : c[0]);
 
-/** en-tête de la page joueur : identité, club, classements */
+/** en-tête de la page joueur, façon jeu de gestion : silhouette, identité, classements et cotes, statut */
 function ficheJoueur(p: Partie): string {
-  const initiales = p.joueur.nom.split(/\s+/).map(x => x[0] ?? "").join("").slice(0, 2).toUpperCase();
-  return `<section class="carte fiche-joueur">
-    <div class="avatar" aria-hidden="true">${esc(initiales)}</div>
+  const age = p.joueur.age ? `${p.joueur.age} ans` : p.joueur.genre === "homme" ? "Senior homme" : "Senior femme";
+  const profil = p.joueur.profil ? PROFILS[p.joueur.profil].nom : p.joueur.incarne ? "Membre du club" : "Joueur du club";
+  const creneaux = creneauxAttribues(p).length;
+  const statut = [
+    joueurBlesseLe(p, p.date) ? `<span class="statut blesse" title="${esc(p.blessure!.nom)}">Blessé</span>` : `<span class="statut ok">Disponible</span>`,
+    p.equipe != null ? `<span class="statut">Interclubs · équipe ${p.equipe}</span>` : `<span class="statut discret">Hors équipe</span>`,
+    `<span class="statut">${creneaux} créneau${creneaux > 1 ? "x" : ""} encadré${creneaux > 1 ? "s" : ""}</span>`,
+    joueurMute(p) ? `<span class="statut">Muté</span>` : "",
+  ].join("");
+  return `<section class="fiche-joueur">
+    <div class="silhouette" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="22" r="12"/><path d="M8 62c0-14 10.7-24 24-24s24 10 24 24z"/></svg></div>
     <div class="identite-joueur">
       <div class="nom-joueur">${esc(p.joueur.nom)}</div>
-      <div class="discret">${p.joueur.profil ? `${PROFILS[p.joueur.profil].nom} · ${p.joueur.age} ans` : p.joueur.genre === "homme" ? "Senior homme" : "Senior femme"} · Grenoble Alpes Badminton (GAB38)</div>
+      <div class="sous-titre">${esc(profil)} · ${esc(age)} · <span class="club-fiche"><span class="blason mini" aria-hidden="true">GAB</span>Grenoble Alpes Badminton</span></div>
+      <div class="statuts">${statut}</div>
     </div>
-    <div class="classements-courts">${DISCIPLINES.map(d => `<span class="badge-classement niveau-${niveauClassement(p.classements[d])}" title="${NOMS_DISCIPLINES[d]}">${p.classements[d]}</span>`).join("")}</div>
+    <div class="classements-fiche">${DISCIPLINES.map(d => `<div class="classement-fiche">
+      <span class="libelle">${NOMS_DISCIPLINES[d]}</span>
+      <span class="badge-classement niveau-${niveauClassement(p.classements[d])}">${p.classements[d]}</span>
+      <span class="cote">${Math.round(p.cotes[d])} pts</span>
+    </div>`).join("")}</div>
   </section>`;
 }
 
@@ -355,17 +371,31 @@ function blocObjectif(p: Partie): string {
   </section>`;
 }
 
+/** trigrammes des attributs, pour la carte compacte */
+const TRIGRAMMES: Record<Attribut, string> = {
+  coupDroit: "CDR", revers: "REV", filet: "FIL", serviceRetour: "SER",
+  attaque: "ATT", finesse: "FIN", defense: "DEF", reflexes: "RÉF",
+  deplacement: "DÉP", explosivite: "EXP", endurance: "END", recuperation: "RÉC",
+  lectureJeu: "LEC", sangFroid: "SFR",
+};
+/** échelle de couleur des attributs (de 1, faible, à 6, excellent) */
+const niveauAttribut = (v: number) => (v < 45 ? 1 : v < 55 ? 2 : v < 65 ? 3 : v < 75 ? 4 : v < 85 ? 5 : 6);
+
+/** les attributs en carte compacte : un trigramme et une valeur entière colorée par famille */
 function blocAttributs(p: Partie): string {
   const familles = [...new Set(ATTRIBUTS.map(a => INFOS_ATTRIBUTS[a].famille))];
   return `<section class="carte attributs">
     <h2>Attributs</h2>
-    ${familles.map(f => `<div class="famille"><h3>${NOMS_FAMILLES_ATTRIBUTS[f]}</h3>${ATTRIBUTS.filter(a => INFOS_ATTRIBUTS[a].famille === f).map(a => {
+    <div class="grille-attributs">${familles.map(f => `<div class="famille"><h3>${NOMS_FAMILLES_ATTRIBUTS[f]}</h3>${ATTRIBUTS.filter(a => INFOS_ATTRIBUTS[a].famille === f).map(a => {
       const v = p.etat.attributs[a], gain = v - p.attributsDebutSaison[a];
       const talent = p.etat.talents?.[a] ?? 0, axe = p.etat.axes?.includes(a);
-      const marque = `${talent > 0 ? ` <span class="talent fort" title="Point fort : ton plafond y est plus haut">★</span>` : talent < 0 ? ` <span class="talent faible" title="Point faible : ton plafond y est plus bas">▼</span>` : ""}${axe ? ` <span class="talent axe" title="Axe de travail : progresse plus vite">⚑</span>` : ""}`;
-      return `<div class="ligne ${axe ? "axe" : ""}" title="${esc(INFOS_ATTRIBUTS[a].description)}"><span>${INFOS_ATTRIBUTS[a].nom}${marque}</span>${barre(v - 30, 60)}<span class="num">${v.toFixed(1)}</span><span class="gain ${gain >= 0.05 ? "plus" : gain <= -0.05 ? "moins" : ""}">${Math.abs(gain) >= 0.05 ? `${gain > 0 ? "+" : ""}${gain.toFixed(1)}` : ""}</span></div>`;
-    }).join("")}</div>`).join("")}
-    <p class="discret">Progression depuis le début de la saison. ★ point fort, ▼ point faible (ton plafond), ⚑ axe de travail. Ce qui compte dans chaque tableau, à toi de le découvrir.</p>
+      const marque = `${talent > 0 ? `<span class="talent fort" title="Point fort : ton plafond y est plus haut">★</span>` : talent < 0 ? `<span class="talent faible" title="Point faible : ton plafond y est plus bas">▼</span>` : ""}${axe ? `<span class="talent axe" title="Axe de travail : progresse plus vite">⚑</span>` : ""}`;
+      const tendance = gain >= 0.5 ? `<span class="tendance plus" title="+${gain.toFixed(1)} depuis le début de la saison">▲</span>` : gain <= -0.5 ? `<span class="tendance moins" title="${gain.toFixed(1)} depuis le début de la saison">▼</span>` : `<span class="tendance"></span>`;
+      return `<div class="attribut ${axe ? "axe" : ""}" title="${esc(`${INFOS_ATTRIBUTS[a].nom} : ${INFOS_ATTRIBUTS[a].description}`)}">
+        <span class="tri">${TRIGRAMMES[a]}</span><span class="nom-attr">${INFOS_ATTRIBUTS[a].nom}${marque}</span>${tendance}<span class="val nv-${niveauAttribut(v)}">${Math.round(v)}</span></div>`;
+    }).join("")}</div>`).join("")}</div>
+    <p class="discret legende-attributs"><span class="val nv-1">40</span><span class="val nv-2">50</span><span class="val nv-3">60</span><span class="val nv-4">70</span><span class="val nv-5">80</span><span class="val nv-6">90</span>
+      ★ point fort · ▼ point faible · ⚑ axe de travail · ▲▼ tendance de la saison</p>
   </section>`;
 }
 
@@ -476,11 +506,69 @@ function blocBlessure(p: Partie): string {
   </section>`;
 }
 
+/** l'accueil, façon jeu de gestion : la boîte de réception, et les rendez-vous à côté */
 function ongletAccueil(p: Partie): string {
+  const messages = p.messages ?? [];
+  // une ligne par conversation, la plus récente en haut
+  const fils = new Map<string, Message[]>();
+  for (const m of messages) fils.set(m.fil, [...(fils.get(m.fil) ?? []), m]);
+  const ordre = (m: Message) => `${m.date} ${m.heure}`;
+  const attendUneReponse = (ms: Message[]) => ms.some(m => m.choix && !m.reponse && !reponseExpiree(m, p.date));
+  let conversations = [...fils.entries()].map(([fil, ms]) => ({ fil, ms: ms.sort((a, b) => ordre(a).localeCompare(ordre(b))) }))
+    .sort((a, b) => ordre(b.ms.at(-1)!).localeCompare(ordre(a.ms.at(-1)!)));
+  if (filtreBoite === "non-lus") conversations = conversations.filter(c => c.ms.some(m => !m.lu));
+  if (filtreBoite === "attente") conversations = conversations.filter(c => attendUneReponse(c.ms));
+  const ouverte = conversations.find(c => c.fil === filChoisi) ?? conversations[0];
+  const icone = (m: Message) => (m.canal === "mail" ? "✉" : m.canal === "sms" ? "✆" : "◉");
+  const liste = conversations.map(({ fil, ms }) => {
+    const dernier = ms.at(-1)!, nonLus = ms.filter(m => !m.lu).length;
+    const titre = dernier.canal === "mail" ? dernier.de : dernier.titreFil;
+    const apercu = dernier.objet ?? `${dernier.moi ? "Toi : " : ""}${dernier.texte}`;
+    return `<button class="ligne-boite ${fil === ouverte?.fil ? "ouverte" : ""} ${nonLus ? "non-lu" : ""}" data-action="boite-fil" data-fil="${esc(fil)}">
+      <span class="canal" aria-hidden="true">${icone(dernier)}</span>
+      <span class="corps"><span class="haut"><b>${esc(titre)}</b><span class="quand">${dateCourte(dernier.date)}</span></span>
+      <span class="apercu">${esc(apercu.split("\n")[0])}</span></span>
+      ${attendUneReponse(ms) ? `<span class="a-repondre" title="Une réponse est attendue">!</span>` : nonLus ? `<span class="pastille-nombre">${nonLus}</span>` : ""}
+    </button>`;
+  }).join("");
+  const lecture = ouverte ? (() => {
+    const premier = ouverte.ms[0];
+    return `<div class="tete-lecture"><b>${esc(premier.canal === "mail" ? premier.de : premier.titreFil)}</b><span class="discret">${premier.canal === "mail" ? "Mail" : premier.canal === "sms" ? "SMS" : "WhatsApp"}</span></div>
+      <div class="fil-lecture">${ouverte.ms.map(m => {
+        const choix = m.choix && !m.reponse && !reponseExpiree(m, p.date)
+          ? `<div class="choix-lecture">${m.choix.map(c => `<button data-action="tel-repondre" data-id="${esc(m.id)}" data-choix="${esc(c.id)}">${esc(c.libelle)}</button>`).join("")}</div>` : "";
+        if (!m.de) return `<div class="systeme-lecture">${esc(m.texte)}</div>`;
+        return `<article class="message-lecture ${m.moi ? "moi" : ""}">
+          <div class="meta"><b>${esc(m.moi ? "Toi" : m.de)}</b> · ${dateCourte(m.date)} ${m.heure}</div>
+          ${m.objet ? `<h3>${esc(m.objet)}</h3>` : ""}<div class="texte">${esc(m.texte)}</div>${choix}</article>`;
+      }).join("")}</div>`;
+  })() : `<p class="discret">Aucun message pour l'instant.</p>`;
+  return `${blocBlessure(p)}
+  <div class="grille-boite">
+    <section class="carte boite">
+      <div class="titre-bloc"><h2>Boîte de réception</h2>
+        <div class="onglets-discipline">${([["tout", "Tout"], ["non-lus", "Non lus"], ["attente", "À répondre"]] as const).map(([f, nom]) =>
+          `<button class="${filtreBoite === f ? "actif" : ""}" data-action="boite-filtre" data-valeur="${f}">${nom}</button>`).join("")}</div></div>
+      <div class="boite-corps">
+        <div class="liste-boite">${liste || `<p class="discret">Rien ici.</p>`}</div>
+        <div class="lecture">${lecture}</div>
+      </div>
+    </section>
+    <div class="colonne">
+      ${blocProchainsTournois(p)}
+      ${blocForme(p)}
+      ${blocObjectif(p)}
+    </div>
+  </div>`;
+}
+
+/** la page du joueur : classements, suivi, résultats, attributs (refonte à venir) */
+function ongletJoueur(p: Partie): string {
   return `${ficheJoueur(p)}
   ${blocBlessure(p)}
   <div class="grille-joueur">
     <div class="colonne large">
+      ${blocAttributs(p)}
       ${blocClassement(p)}
       ${blocSuivi(p)}
       ${blocResultatsSaison(p)}
@@ -488,20 +576,8 @@ function ongletAccueil(p: Partie): string {
     <div class="colonne">
       ${blocForme(p)}
       ${blocObjectif(p)}
-      ${blocProchainsTournois(p)}
       ${blocRatio(p)}
       ${blocSucces(p)}
-    </div>
-  </div>
-  <div class="grille-accueil-bas">
-    <section class="carte">
-      <h2>Calendrier du mois</h2>
-      ${navigationMois(p)}
-      ${calendrierMois(p, false)}
-      <p class="discret">Le programme se règle dans l'onglet Entraînement, les tournois dans l'onglet Tournois.</p>
-    </section>
-    <div class="deux">
-      ${blocAttributs(p)}
       ${blocJournal(p)}
     </div>
   </div>`;
@@ -1548,6 +1624,8 @@ function ecranJourneeIC(p: Partie, j: JourneeIC): string {
 
 // ---------------------------------------------------------------- écran principal
 
+const nonLusTotal = (p: Partie) => (p.messages ?? []).filter(m => !m.lu).length;
+
 /** le prochain rendez-vous du joueur, pour la barre du haut : tournoi inscrit ou rencontre d'interclubs */
 function prochainRendezVous(p: Partie): string {
   const tournois = p.inscriptions.flatMap(i => { const t = tournoiDe(p, i.tournoiId); return t && t.date >= p.date && i.disciplines.some(d => i.statuts?.[d] !== "refusee") ? [{ date: t.date, nom: libelleTournoi(t) }] : []; });
@@ -1565,7 +1643,7 @@ function ecranPartie(p: Partie): string {
   const l = lectureForme(p);
   const contenu = p.journee ? ecranJournee(p, p.journee) : p.journeeIC ? ecranJourneeIC(p, p.journeeIC)
     : onglet === "entrainement" && !fin ? ongletEntrainement(p) : onglet === "tournois" && !fin ? ongletTournois(p)
-    : onglet === "club" ? ongletClub(p) : ongletAccueil(p);
+    : onglet === "club" ? ongletClub(p) : onglet === "joueur" ? ongletJoueur(p) : ongletAccueil(p);
   // repère rapide (calculé à chaque affichage) : un tournoi inscrit ou une rencontre de son équipe à venir
   const aVenir = p.inscriptions.some(i => (tournoiDe(p, i.tournoiId)?.date ?? "") >= plusJours(p.date, -1)) || rencontreAVenir(p);
   const invitation = invitationEnAttente(p);
@@ -1592,7 +1670,8 @@ function ecranPartie(p: Partie): string {
       <div class="forme-laterale" title="Forme du jour"><span>Forme</span>${barre(l.forme, 100)}<b>${Math.round(l.forme)}</b></div>
     </div>
     <nav class="navigation">
-      ${nav(onglet === "accueil", "onglet", 'data-onglet="accueil"', "Accueil", "⌂")}
+      ${nav(onglet === "accueil", "onglet", 'data-onglet="accueil"', `Accueil${nonLusTotal(p) ? ` <span class="pastille-nombre">${nonLusTotal(p)}</span>` : ""}`, "✉")}
+      ${nav(onglet === "joueur", "onglet", 'data-onglet="joueur"', "Joueur", "☺")}
       ${nav(onglet === "entrainement", "onglet", 'data-onglet="entrainement"', "Entraînement", "◷")}
       ${nav(onglet === "tournois", "onglet", 'data-onglet="tournois"', "Tournois", "◎")}
       <div class="titre-nav">Club</div>
@@ -1784,6 +1863,8 @@ function surClic(ev: Event) {
   const t = el.dataset.tournoi!;
   switch (el.dataset.action) {
     case "onglet": onglet = el.dataset.onglet as Onglet; message = null; return rendre();
+    case "boite-fil": filChoisi = el.dataset.fil!; return agir(() => lireFil(p, el.dataset.fil!));
+    case "boite-filtre": filtreBoite = el.dataset.valeur as typeof filtreBoite; return rendre();
     case "mois": mois = el.dataset.mois!; return rendre();
     case "phase": phaseJournee = el.dataset.phase!; return rendre();
     case "nav-club":

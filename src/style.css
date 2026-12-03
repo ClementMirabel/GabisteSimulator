@@ -713,3 +713,78 @@ button { border-radius: 3px; }
 
 .carte-identite .badge-classement { font-size: 0.78rem; min-width: 2.1rem; padding: 0.05rem 0.3rem; border-radius: 3px; }
 .badge-classement { border-radius: 3px; }
+
+/* ==================================================================== boîte de réception */
+.grille-boite { display: grid; grid-template-columns: 1fr minmax(280px, 340px); gap: 1rem; align-items: start; }
+.boite { padding-bottom: 0; }
+.boite-corps { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; margin: 0 -0.9rem; border-top: 1px solid var(--bordure); min-height: 520px; }
+.liste-boite { border-right: 1px solid var(--bordure); max-height: 70vh; overflow-y: auto; }
+.ligne-boite { display: grid; grid-template-columns: 1.4rem 1fr auto; gap: 0.5rem; align-items: center; width: 100%; text-align: left; border: none; border-bottom: 1px solid var(--bordure);
+  border-left: 3px solid transparent; border-radius: 0; background: none; padding: 0.55rem 0.7rem; }
+.ligne-boite:hover { background: var(--surface-2); }
+.ligne-boite.ouverte { background: var(--surface-2); border-left-color: var(--accent); }
+.ligne-boite .canal { color: var(--discret); text-align: center; }
+.ligne-boite .corps { min-width: 0; display: grid; gap: 0.1rem; }
+.ligne-boite .haut { display: flex; justify-content: space-between; gap: 0.5rem; }
+.ligne-boite .haut b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ligne-boite.non-lu .haut b { font-weight: 700; }
+.ligne-boite .quand { font-size: 0.75rem; color: var(--discret); white-space: nowrap; }
+.ligne-boite .apercu { font-size: 0.82rem; color: var(--discret); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.a-repondre { background: var(--accent); color: #fff; border-radius: 3px; font-weight: 800; font-size: 0.75rem; padding: 0 0.4rem; }
+.pastille-nombre { background: var(--accent); color: #fff; border-radius: 99px; font-size: 0.68rem; font-weight: 700; padding: 0 0.4rem; margin-left: 0.3rem; }
+.lecture { padding: 0.8rem 1rem; max-height: 70vh; overflow-y: auto; }
+.tete-lecture { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 0.5rem; border-bottom: 1px solid var(--bordure); margin-bottom: 0.6rem; font-size: 1.05rem; }
+.fil-lecture { display: grid; gap: 0.6rem; }
+.message-lecture { background: var(--surface-2); border: 1px solid var(--bordure); border-radius: var(--rayon); padding: 0.6rem 0.8rem; }
+.message-lecture.moi { margin-left: 18%; border-color: transparent; background: var(--accent-doux); }
+.message-lecture .meta { font-size: 0.75rem; color: var(--discret); margin-bottom: 0.3rem; }
+.message-lecture h3 { margin: 0 0 0.3rem; color: var(--texte); font-size: 0.95rem; }
+.message-lecture .texte { white-space: pre-line; }
+.choix-lecture { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
+.choix-lecture button { border-color: var(--accent); }
+.systeme-lecture { text-align: center; font-size: 0.78rem; color: var(--discret); }
+@media (max-width: 1100px) { .grille-boite, .boite-corps { grid-template-columns: 1fr; } .liste-boite { max-height: 40vh; border-right: none; } }
+
+/* ==================================================================== fiche joueur, façon jeu de gestion */
+.fiche-joueur { display: grid; grid-template-columns: auto 1fr auto; gap: 1.1rem; align-items: center; margin: -1rem -1.2rem 1rem; padding: 1rem 1.2rem;
+  background: linear-gradient(90deg, var(--marine), #10213b 70%); border-bottom: 3px solid var(--rouge); color: #fff; }
+.silhouette { width: 72px; height: 72px; border-radius: 4px; background: #0d1a2e; border: 1px solid #2a3f60; display: grid; place-items: end center; overflow: hidden; }
+.silhouette svg { width: 64px; height: 64px; fill: #3a5378; }
+.fiche-joueur .nom-joueur { font-size: 1.5rem; font-weight: 800; letter-spacing: 0.01em; }
+.fiche-joueur .sous-titre { color: #a9bddd; font-size: 0.85rem; margin: 0.1rem 0 0.45rem; }
+.club-fiche { display: inline-flex; align-items: center; gap: 0.3rem; }
+.blason.mini { display: inline-grid; place-items: center; width: 18px; height: 20px; background: var(--rouge); color: #fff; font-size: 0.45rem; font-weight: 800;
+  clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); }
+.statuts { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.statut { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 3px; background: rgba(255, 255, 255, 0.1); color: #dfe7f4; }
+.statut.ok { background: #1f6b43; color: #fff; }
+.statut.blesse { background: var(--rouge); color: #fff; }
+.statut.discret { color: #8fa3c4; }
+.classements-fiche { display: flex; gap: 0.5rem; }
+.classement-fiche { display: grid; justify-items: center; gap: 0.2rem; background: rgba(0, 0, 0, 0.22); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 4px; padding: 0.45rem 0.7rem; min-width: 5.2rem; }
+.classement-fiche .libelle { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.1em; color: #a9bddd; }
+.classement-fiche .badge-classement { font-size: 1.15rem; min-width: 3rem; }
+.classement-fiche .cote { font-size: 0.78rem; color: #dfe7f4; font-variant-numeric: tabular-nums; }
+
+/* attributs : trigramme + valeur entière colorée */
+.grille-attributs { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.4rem 1.2rem; }
+.grille-attributs .famille h3 { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--discret); margin: 0.2rem 0 0.3rem; border-bottom: 1px solid var(--bordure); padding-bottom: 0.2rem; }
+.attribut { display: grid; grid-template-columns: 2.4rem 1fr 0.9rem 2.1rem; align-items: center; gap: 0.3rem; padding: 0.14rem 0.2rem; border-radius: 3px; }
+.attribut:hover { background: var(--surface-2); }
+.attribut .tri { font-weight: 800; font-size: 0.78rem; letter-spacing: 0.04em; color: var(--texte); }
+.attribut .nom-attr { font-size: 0.8rem; color: var(--discret); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.attribut.axe .tri, .attribut.axe .nom-attr { color: var(--accent); }
+.attribut .talent { margin-left: 0.25rem; }
+.tendance { font-size: 0.6rem; text-align: center; }
+.tendance.plus { color: var(--ok); }
+.tendance.moins { color: var(--ko); }
+.val { display: inline-block; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; border-radius: 3px; padding: 0.05rem 0; min-width: 2.1rem; color: #0e1522; }
+.nv-1 { background: #e35d5d; }
+.nv-2 { background: #ec9446; }
+.nv-3 { background: #e3cb48; }
+.nv-4 { background: #a6d65a; }
+.nv-5 { background: #4cc77a; }
+.nv-6 { background: #3cc8c0; }
+.legende-attributs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin-top: 0.7rem; }
+.legende-attributs .val { font-size: 0.7rem; min-width: 1.7rem; }
+@media (max-width: 1000px) { .fiche-joueur { grid-template-columns: auto 1fr; } .classements-fiche { grid-column: 1 / -1; } }
