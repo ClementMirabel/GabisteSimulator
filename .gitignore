@@ -25,3 +25,6 @@ dist-ssr
 
 # sorties des scripts d equilibrage
 scripts/sortie
+
+# collecte des données (scripts et base myffbad), gardée en local
+donnees-locales/
