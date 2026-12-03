@@ -20,7 +20,7 @@
  */
 import type { Attributs } from "./attributs.ts";
 import {
-  DEBUT_SAISON, clotureInscriptions, dateDuTableau, debutSaison, enTreve, finSaison, genererCalendrier, jourSemaine, libelleSaison, libelleTournoi, ouvertureInscriptions,
+  DEBUT_SAISON, clotureInscriptions, dateDeSaison, dateDuTableau, debutSaison, samediProche, enTreve, finSaison, genererCalendrier, jourSemaine, libelleSaison, libelleTournoi, ouvertureInscriptions,
   peutSInscrire, plusJours, type Tournoi,
 } from "./calendrier.ts";
 import { rangClassement, type Classement } from "./classements.ts";
@@ -30,7 +30,7 @@ import {
 import { ajusterCotes, type Cotes } from "./cote.ts";
 import { ETAT_FORME_REPOS, avancerJour as avancerJourForme, chargeSeance, lireForme, type LectureForme } from "./forme.ts";
 import { creerHasard, entier, gaussienne, type Hasard } from "./hasard.ts";
-import { DISCIPLINES, classementDeCote, niveauJoueur, type Discipline } from "./niveau.ts";
+import { DISCIPLINES, classementDeCote, niveauJoueur, probaVictoire, type Discipline } from "./niveau.ts";
 import { avancerJourJoueur, nouveauJoueur, type EtatJoueur } from "./progression.ts";
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
 import { DONNEES_CLUB } from "./donnees.ts";
@@ -38,7 +38,7 @@ import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
   messageConnaissance, messageInvitationVerre, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
-  PRESIDENT, messageAnnulation, messageEvenement, messageStage, messagePlanningJeunes, messageRenfort, messagePropositionTournoi,
+  PRESIDENT, messageFinaleJeunes, messageAnnulation, messageEvenement, messageStage, messagePlanningJeunes, messageRenfort, messagePropositionTournoi,
   messageInvitationCreneau, reponseInvitationCreneau, texteDemandeCreneaux, reponseDemandeCreneaux,
   filEquipe, messageRefusPartenaire, messageVoyage, messageBlessure, messageComposition, messageDepannage, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
 } from "./messages.ts";
@@ -60,7 +60,7 @@ import {
   type Relations,
 } from "./relations.ts";
 import { effetDuMatch, succesDebloques, versMatchDuJoueur, type MatchDuJoueur } from "./succes.ts";
-import { ATTRIBUTS, INFOS_ATTRIBUTS, type Attribut } from "./attributs.ts";
+import { ATTRIBUTS, attributsUniformes, INFOS_ATTRIBUTS, type Attribut } from "./attributs.ts";
 import { blessuresDesMembres, estBlesseLe, membresBlessesLe, risqueDuJour, tirerBlessure, type Blessure, type BlessureMembre } from "./blessures.ts";
 import { COMPTEUR_VIDE, compterRencontre, equipesQueBruleraitUneRencontre, motifInterdit, niveauDivision, valeurEquipe, valeurReglementaire, type CompteurIC } from "./reglement.ts";
 import {
@@ -68,12 +68,13 @@ import {
 } from "./agenda.ts";
 import { EXPERIENCE_DE_DEPART, effetStress, pressionDuTour, pressionInterclubs, ressentiPression } from "./stress.ts";
 import { INDICES, effetPlan, styleAdversaire, type ChoixPlan, type StyleAdversaire } from "./plans.ts";
+import { QUALIFIES_FINALE, pointsDesConcurrents, rangAuCircuit } from "./circuitJeunes.ts";
 import { ageDeDepart, attributsDuProfil, enPartiels, parametresDuJoueur, periodesPartiels, type Profil } from "./profils.ts";
 import {
-  CODES_IC, ID_JOUEUR, bilanInterclubs, composer, composerPourGagner, pointsDuMatch, sansMutesEnTrop, tempsDeJeuDansLaPoule, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type BilanEquipeIC, type CodeMatchIC, type Interclubs,
+  CODES_IC, ID_JOUEUR, bilanInterclubs, composer, composerPourGagner, pointsDuMatch, sansMutesEnTrop, tempsDeJeuDansLaPoule, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type MatchIC, type BilanEquipeIC, type CodeMatchIC, type Interclubs,
   type PouleIC, type RencontreIC,
 } from "./interclubs.ts";
-import { TAILLES_SOIREE, composerTableau, genererInscrit, simulerTableau, type ConfigTableau, type Inscrit, type JoueurInscrit, type MatchJoue, type ResultatTournoi } from "./tournoi.ts";
+import { TAILLES_SOIREE, composerTableau, genererInscrit, simulerTableau, tirerMatch, type ConfigTableau, type Inscrit, type JoueurInscrit, type MatchJoue, type ResultatTournoi } from "./tournoi.ts";
 
 /** le programme d'un jour précis, qui remplace la semaine type ce jour-là */
 export interface JourProgramme {
@@ -206,6 +207,8 @@ export interface JourneeIC {
   ordre: { rencontre: string; code: CodeMatchIC; joueur: boolean }[];
   /** nombre de matchs déjà dévoilés */
   revele: number;
+  /** plan de match choisi dans la journée (un au plus) */
+  plan?: { rencontre: string; code: CodeMatchIC; style: StyleAdversaire; choix: ChoixPlan | "passer"; reussi: boolean; adapte: boolean };
 }
 
 export type TypeEvenement = "entrainement" | "tournoi" | "tirage" | "inscription" | "interclubs" | "succes" | "progres" | "relation" | "classement" | "objectif" | "creneau" | "saison" | "info" | "blessure";
@@ -224,7 +227,7 @@ export interface Partie {
   palmares?: (BilanEquipeIC & { saison: number })[];
   /** graine de la partie : thèmes et qualité des séances du club */
   graine: number;
-  joueur: { nom: string; genre: Genre; profil?: Profil; age?: number };
+  joueur: { nom: string; genre: Genre; profil?: Profil; age?: number; /** un membre réel du club, incarné */ incarne?: boolean; mute?: boolean };
   /** jour courant (le matin) */
   date: string;
   etat: EtatJoueur;
@@ -291,6 +294,8 @@ export interface Partie {
   circuitsJeunes?: Partial<Record<"TDJ" | "TRJ", number>>;
   /** date du dernier planning de gros tournois proposé par l'entraîneur */
   planningJeunes?: string;
+  /** finale du circuit départemental jeunes : qualification proposée (saison) */
+  finaleJeunes?: number;
   terminee: boolean;
 }
 
@@ -1243,6 +1248,7 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
   }, date);
   partie = vieDuJour(partie, date, seances);
   partie = proposerDepannage(blessuresDuJour(partie, date, charge, matin, seances.some(sp => sp.id === "match-competition")), date);
+  if (jourSemaine(date) === 1) partie = qualifierFinaleJeunes(partie, date);
   if (jourSemaine(date) === 1) partie = proposerTournoiEntreMembres(proposerPlanningJeunes(proposerVoyage(partie, date), date), date);
   if (p.joueur.profil === "etudiant" && periodesPartiels(p.saison ?? 0).some(x => x.debut === plusJours(date, 1))) {
     partie = { ...partie, journal: [...partie.journal, { date, type: "info", texte: "Partiels pendant deux semaines : pas de midi ni de séance perso, et une séance du club sur deux." }] };
@@ -1664,6 +1670,15 @@ export function repondre(p: Partie, id: string, choixId: string): Partie {
       suite.push(reponseDe(base, m.de, reponseInvitationCreneau(accepte, c, `${id}|reponse`), p.date, apres, `${id}|reponse`));
       break;
     }
+    case "finale-jeunes":
+      if (oui) {
+        const t = a.tournoi;
+        q = {
+          ...q, calendrier: q.calendrier.some(x => x.id === t.id) ? q.calendrier : [...q.calendrier, t].sort((x, y) => x.date.localeCompare(y.date)),
+          inscriptions: [...q.inscriptions.filter(x => x.tournoiId !== t.id), { tournoiId: t.id, disciplines: ["simple"], envoyee: p.date, statuts: { simple: "validee" }, traitee: { simple: p.date } }],
+        };
+      }
+      break;
     case "planning-jeunes":
       if (oui) {
         // l'entraîneur inscrit le joueur en simple, et viendra le coacher
@@ -1812,7 +1827,7 @@ export const verreLaVeille = (p: Partie, date: string): boolean =>
   (p.social?.sorties ?? []).some(x => x.type === "verre" && x.date === plusJours(date, -1) && x.participants.length > 0);
 
 /** arrivé d'un autre club, le joueur est muté pendant sa première saison au GAB */
-export const joueurMute = (p: Partie): boolean => (p.saison ?? 0) === 0;
+export const joueurMute = (p: Partie): boolean => (p.saison ?? 0) === 0 && (p.joueur.incarne ? !!p.joueur.mute : true);
 
 /** division de chaque équipe du club */
 export const divisionsDuClub = (p: Partie): Record<number, string> =>
@@ -2397,4 +2412,209 @@ function proposerTournoiEntreMembres(p: Partie, date: string): Partie {
   if (!idees.length) return p;
   const { t, d, m } = idees[Math.floor(aleaDeCle(`${p.graine}|${date}|idee`) * idees.length)];
   return recevoir(p, [messagePropositionTournoi(m, p.joueur.nom, { id: t.id, nom: libelleTournoi(t), date: t.date }, NOMS_DISCIPLINES[d], date)]);
+}
+
+// ---------------------------------------------------------------- plan de match en interclubs
+
+/** le match du joueur dans la journée d'interclubs, et son camp (0 domicile, 1 extérieur) */
+function matchICDuJoueur(j: JourneeIC, rencontre: string, code: CodeMatchIC) {
+  for (const poule of j.interclubs.poules) {
+    const r = poule.rencontres.find(x => x.id === rencontre);
+    const m = r?.matchs?.find(x => x.code === code);
+    if (r && m) return { poule, r, m, k: (m.joueurs[0].includes(ID_JOUEUR) ? 0 : 1) as 0 | 1 };
+  }
+  return null;
+}
+
+/**
+ * un plan de match avant un match d'interclubs qui compte : chances
+ * inférieures à 45 %, ou rencontre serrée (un match d'écart au plus) ; un
+ * seul plan par journée
+ */
+export function planDisponibleIC(p: Partie): { style: StyleAdversaire; indice: string; adversaires: string[] } | null {
+  const j = p.journeeIC;
+  if (!j || j.plan) return null;
+  const prochain = prochainMatchICDuJoueur(p);
+  if (!prochain) return null;
+  const x = matchICDuJoueur(j, prochain.rencontre, prochain.code);
+  if (!x || !x.m.sets.length) return null;
+  const d: Discipline = x.m.code.startsWith("S") ? "simple" : x.m.code.startsWith("DX") ? "mixte" : "double";
+  const moy = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const chances = probaVictoire(moy(x.m.cotes[x.k]), moy(x.m.cotes[1 - x.k]), d);
+  // le score de la rencontre au moment du match (matchs déjà dévoilés)
+  const devoiles = new Set(j.ordre.slice(0, j.revele).map(o => `${o.rencontre}|${o.code}`));
+  const vus = (x.r.matchs ?? []).filter(m => devoiles.has(`${x.r.id}|${m.code}`));
+  const ecart = Math.abs(vus.filter(m => m.vainqueur === x.k).length - vus.filter(m => m.vainqueur !== x.k).length);
+  if (chances >= 0.45 && !(vus.length >= 4 && ecart <= 1)) return null;
+  const style = styleAdversaire(x.m.noms[1 - x.k]);
+  return { style, indice: INDICES[style], adversaires: x.m.noms[1 - x.k] };
+}
+
+/**
+ * le joueur choisit son plan (ou passe) : son match est rejoué avec le bonus
+ * (ou le malus) du plan ; le score de la rencontre et les points de cote
+ * suivent
+ */
+export function choisirPlanIC(p: Partie, choix: ChoixPlan | "passer"): Partie {
+  const j = p.journeeIC;
+  const dispo = planDisponibleIC(p);
+  const prochain = prochainMatchICDuJoueur(p);
+  if (!j || !dispo || !prochain) throw new Error("Pas de plan de match pour ce match.");
+  const base = { rencontre: prochain.rencontre, code: prochain.code, style: dispo.style };
+  if (choix === "passer") return { ...p, journeeIC: { ...j, plan: { ...base, choix, reussi: false, adapte: false } } };
+  const x = matchICDuJoueur(j, prochain.rencontre, prochain.code)!;
+  const effet = effetPlan(dispo.style, choix, p.etat.attributs.lectureJeu, aleaDeCle(`${p.graine}|${j.date}|${prochain.code}|plan-ic`));
+  const d: Discipline = x.m.code.startsWith("S") ? "simple" : x.m.code.startsWith("DX") ? "mixte" : "double";
+  const moy = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const chance = probaVictoire(moy(x.m.cotes[x.k]) + effet.bonus, moy(x.m.cotes[1 - x.k]), d);
+  const tire = tirerMatch(creerHasard(Math.floor(aleaDeCle(`${p.graine}|${j.date}|${prochain.code}|rejeu-ic`) * 2 ** 31)), chance);
+  // le tirage est fait du point de vue du joueur : on le remet dans le sens domicile / extérieur
+  const sets = x.k === 0 ? tire.sets : tire.sets.map(s => ({ a: s.b, b: s.a }));
+  const vainqueur: 0 | 1 = tire.vainqueur === "a" ? x.k : (1 - x.k) as 0 | 1;
+  const nouveau: MatchIC = { ...x.m, sets, vainqueur };
+  const points = pointsDuMatch(nouveau, x.k);
+  nouveau.points = points;
+  // les points de cote du jour : on retire ceux de l'ancien résultat, on ajoute les nouveaux
+  const totaux = new Map(j.points.map(([id, c]) => [id, { ...c }]));
+  for (const [id, v] of Object.entries(x.m.points ?? pointsDuMatch(x.m, x.k))) { const c = totaux.get(id) ?? {}; c[d] = (c[d] ?? 0) - v; totaux.set(id, c); }
+  for (const [id, v] of Object.entries(points)) { const c = totaux.get(id) ?? {}; c[d] = (c[d] ?? 0) + v; totaux.set(id, c); }
+  const interclubs: Interclubs = {
+    poules: j.interclubs.poules.map(po => po !== x.poule ? po : {
+      ...po, rencontres: po.rencontres.map(r => {
+        if (r.id !== x.r.id) return r;
+        const matchs = r.matchs!.map(m => (m.code === nouveau.code ? nouveau : m));
+        return { ...r, matchs, score: [matchs.filter(m => m.vainqueur === 0).length, matchs.filter(m => m.vainqueur === 1).length] as [number, number] };
+      }),
+    }),
+  };
+  return { ...p, journeeIC: { ...j, interclubs, points: [...totaux.entries()], plan: { ...base, choix, reussi: effet.reussi, adapte: effet.adapte } } };
+}
+
+// ---------------------------------------------------------------- classement du circuit départemental jeunes
+
+/** le classement du joueur au circuit départemental jeunes, face aux autres jeunes de sa catégorie */
+export function classementCircuitJeunes(p: Partie): { points: number; rang: number; sur: number; etapes: number } | null {
+  if (!categorieJeune(p)) return null;
+  const etapes = p.calendrier.filter(t => t.jeunes === "TDJ" && t.date < p.date).length;
+  const points = p.circuitsJeunes?.TDJ ?? 0;
+  if (!etapes) return null;
+  return { points, etapes, ...rangAuCircuit(points, pointsDesConcurrents(p.graine, "TDJ", p.saison ?? 0, etapes)) };
+}
+
+/**
+ * après la dernière étape du circuit départemental : les six premiers sont
+ * convoqués à la finale (championnats de l'Isère jeunes, mi-juin), les
+ * autres l'apprennent
+ */
+function qualifierFinaleJeunes(p: Partie, date: string): Partie {
+  const saison = p.saison ?? 0;
+  if (p.finaleJeunes === saison || !categorieJeune(p) || !(p.circuitsJeunes?.TDJ)) return p;
+  const etapes = p.calendrier.filter(t => t.jeunes === "TDJ").sort((a, b) => a.date.localeCompare(b.date));
+  if (!etapes.length) return p;
+  // la finale : mi-juin, et au moins deux semaines après la dernière étape (avant la fin de saison)
+  const auPlusTot = samediProche(plusJours(etapes.at(-1)!.date, 14));
+  const finale = [samediProche(dateDeSaison("2027-06-12", saison)), auPlusTot].sort().at(-1)!;
+  if (etapes.some(t => t.date >= date) || date > plusJours(finale, -5) || finale > finSaison(saison)) return p;
+  const c = classementCircuitJeunes(p)!;
+  const q: Partie = { ...p, finaleJeunes: saison };
+  if (c.rang > QUALIFIES_FINALE) {
+    return { ...q, journal: [...q.journal, { date, type: "tournoi", texte: `Circuit départemental jeunes terminé : ${c.points} pts, ${c.rang}e sur ${c.sur}. Les ${QUALIFIES_FINALE} premiers vont en finale, ce sera pour l'an prochain !` }] };
+  }
+  const lieu = etapes.at(-1)!;
+  const t: Tournoi = {
+    id: `finale-jeunes-${saison}`, nom: "Championnats de l'Isère jeunes", ville: lieu.ville, distance: lieu.distance, lat: lieu.lat, lon: lieu.lon, date: finale,
+    competition: "championnat-departemental", series: lieu.series, disciplines: ["simple"], inscrits: { simple: 8 }, capacite: { simple: 8 },
+    gros: false, complet: {}, joueursClub: 2, jeunes: "autre",
+  };
+  return recevoir({ ...q, journal: [...q.journal, { date, type: "objectif", texte: `Circuit départemental jeunes : ${c.rang === 1 ? "1er" : `${c.rang}e`} sur ${c.sur} avec ${c.points} pts, qualifié pour la finale !` }] },
+    [messageFinaleJeunes(p.joueur.nom, t, c.rang, date)]);
+}
+
+// ---------------------------------------------------------------- réparation des vieux calendriers
+
+/**
+ * une sauvegarde d'une ancienne version peut avoir un calendrier qui
+ * s'arrête avant la fin de la saison (sans tournois en juin, par exemple) :
+ * on complète les semaines vides restantes avec un calendrier généré, sans
+ * toucher aux tournois existants ni aux inscriptions
+ */
+export function completerCalendrier(p: Partie): Partie {
+  const saison = p.saison ?? 0;
+  const fin = finSaison(saison);
+  const dernier = p.calendrier.map(t => t.date).sort().at(-1) ?? debutSaison(saison);
+  // un calendrier complet a des tournois jusqu'aux dernières semaines de la saison
+  if (dernier >= plusJours(fin, -21)) return p;
+  const debut = [dernier, p.date].sort().at(-1)!;
+  const ajouts = genererCalendrier(creerHasard(p.graine ^ (0x7ca1 + saison)), [], saison, DONNEES_CLUB.tournoisRecurrents)
+    .filter(t => t.date > debut && t.date <= fin)
+    .map(t => ({ ...t, id: `complement-${t.id}` }));
+  return ajouts.length ? { ...p, calendrier: [...p.calendrier, ...ajouts].sort((a, b) => a.date.localeCompare(b.date)) } : p;
+}
+
+// ---------------------------------------------------------------- incarner un membre du club
+
+/** les attributs (uniformes) qui donnent à peu près ce niveau moyen */
+function attributsPourCotes(cotes: Cotes, genre: Genre): Attributs {
+  const cible = (cotes.simple + cotes.double + cotes.mixte) / 3;
+  const moyenne = (a: Attributs) => DISCIPLINES.reduce((s, d) => s + niveauJoueur(a, genre)[d].cote, 0) / 3;
+  let bas = 5, haut = 99;
+  for (let i = 0; i < 25; i++) {
+    const milieu = (bas + haut) / 2;
+    if (moyenne(attributsUniformes(milieu)) < cible) bas = milieu; else haut = milieu;
+  }
+  return attributsUniformes(Math.round((bas + haut) / 2 * 10) / 10);
+}
+
+/** âge d'après la catégorie FFBaD (« Cadet 2 », « Senior », « Veteran 3 ») */
+function ageDeCategorie(categorie: string): number {
+  const [nom, rang] = categorie.split(" ");
+  const jeunes: Record<string, number> = { Minibad: 8, Poussin: 10, Benjamin: 12, Minime: 14, Cadet: 16, Junior: 18 };
+  if (nom in jeunes) return jeunes[nom] - (rang === "1" ? 1 : 0);
+  if (nom.startsWith("Vet")) return 35 + 5 * (Number(rang || 1) - 1);
+  return 26;
+}
+
+/** les membres du club qu'on peut incarner (profils publics) */
+export const membresIncarnables = () => DONNEES_CLUB.membres.flatMap(m => (m.anonyme ? [] : [m])).sort((a, b) => a.nom.localeCompare(b.nom));
+
+/**
+ * reprendre la saison d'un membre réel du club : son classement, ses cotes,
+ * son équipe d'interclubs, ses créneaux, son partenaire et ses coéquipiers
+ * (qui le connaissent déjà) ; il quitte l'effectif simulé puisque c'est lui
+ * qu'on joue
+ */
+export function incarnerMembre(nomMembre: string, graine: number): Partie {
+  const reel = membresIncarnables().find(m => m.nom === nomMembre);
+  if (!reel) throw new Error("Membre inconnu ou au profil privé.");
+  const cotesReelles = Object.fromEntries(DISCIPLINES.map((d, i) => [d, Math.max(400, reel.cotes[i] || 0)])) as Cotes;
+  const base = nouvellePartie({ nom: reel.nom, genre: reel.genre, attributs: attributsPourCotes(cotesReelles, reel.genre) }, graine);
+  const membre = base.effectif.find(m => m.nom === reel.nom)!;
+  const cotes = ajusterCotes(cotesReelles, reel.genre);
+  const classements = classementsDe(cotes, reel.genre);
+  const profil: Profil = reel.jeune ? "jeune" : "adulte";
+  const effectif = base.effectif.filter(m => m.id !== membre.id)
+    .map(m => (m.partenaireHabituel === membre.id ? { ...m, partenaireHabituel: undefined } : m));
+  const p0: Partie = {
+    ...base,
+    joueur: { nom: reel.nom, genre: reel.genre, profil, age: ageDeCategorie(reel.categorie), incarne: true, ...(membre.mute ? { mute: true } : {}) },
+    cotes, classements, historiqueCotes: [{ date: base.date, cotes }],
+    equipe: membre.equipe, effectif, selection: SELECTION_INITIALE,
+    blessuresMembres: (base.blessuresMembres ?? []).filter(b => b.id !== membre.id),
+    messages: [],
+    journal: [{ date: base.date, type: "saison", texte: `Tu reprends la saison de ${reel.nom}, classé${reel.genre === "femme" ? "e" : ""} ${formatClassements(classements)}${membre.equipe ? `, en équipe ${membre.equipe}` : ""}.` }],
+    // son partenaire habituel et ses coéquipiers le connaissent déjà
+    relations: Object.fromEntries([
+      ...effectif.filter(m => membre.equipe != null && m.equipe === membre.equipe).map(m => [m.id, { affinite: 45, seances: 10, matchs: 4 }] as const),
+      ...(membre.partenaireHabituel ? [[membre.partenaireHabituel, { affinite: 70, seances: 20, matchs: 15 }] as const] : []),
+    ]),
+  };
+  // ses créneaux habituels (trois séances encadrées au plus)
+  const ouverts = creneauxOuverts(p0).map(c => c.id);
+  const encadres = (membre.creneaux ?? []).filter(id => ouverts.includes(id)).slice(0, MAX_CRENEAUX_ENCADRES);
+  const attribues = encadres.length ? encadres : creneauxAttribues(base).filter(id => ouverts.includes(id));
+  const midis = (membre.creneaux ?? []).filter(id => id.startsWith("midi-"));
+  return {
+    ...p0, creneauxAttribues: attribues, creneauxProposes: ouverts,
+    programme: { ...p0.programme, creneaux: [...attribues, ...midis] },
+  };
 }

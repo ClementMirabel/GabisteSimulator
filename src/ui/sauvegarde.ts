@@ -1,6 +1,6 @@
 /** Sauvegarde de la partie dans le navigateur (localStorage). */
 import { ANCIENS_CRENEAUX } from "../moteur/club.ts";
-import type { Partie } from "../moteur/partie.ts";
+import { completerCalendrier, type Partie } from "../moteur/partie.ts";
 
 /** les créneaux renommés depuis : la sauvegarde reprend leurs nouveaux identifiants */
 function migrerCreneaux(p: Partie): void {
@@ -20,7 +20,7 @@ export function charger(): Partie | null {
     if (p.version !== 8) return null;
     p.historiqueCotes ??= [{ date: p.date, cotes: p.cotes }];
     migrerCreneaux(p);
-    return p;
+    return completerCalendrier(p);
   } catch {
     return null;
   }
@@ -46,5 +46,5 @@ export async function importer(fichier: File): Promise<Partie> {
   const p = JSON.parse(await fichier.text()) as Partie;
   if (p.version !== 8 || !p.etat || !p.calendrier) throw new Error("fichier de sauvegarde invalide");
   migrerCreneaux(p);
-  return p;
+  return completerCalendrier(p);
 }

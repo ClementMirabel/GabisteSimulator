@@ -48,3 +48,26 @@ describe("plan de match", () => {
     expect(r.journee!.resultat).toEqual(j.resultat);
   });
 });
+
+describe("plan de match en interclubs", () => {
+  it("avant un match difficile : indice et tactiques ; le match est rejoué, le score de la rencontre et les points suivent", async () => {
+    const { allerAMonMatchIC, avancerJour, avancerJourAuto, choisirPlanIC, nouvellePartie, planDisponibleIC, prochainMatchICDuJoueur } = await import("./partie");
+    const { attributsUniformes } = await import("./attributs");
+    let p: import("./partie").Partie = { ...nouvellePartie({ nom: "Camille Roux", genre: "homme", attributs: attributsUniformes(60), profil: "adulte" }, 8), equipe: 6 };
+    for (let i = 0; i < 200 && !p.journeeIC; i++) p = p.journee ? avancerJourAuto(p) : avancerJour(p.journee ? p : { ...p, equipe: 6 });
+    expect(p.journeeIC).toBeTruthy();
+    p = allerAMonMatchIC(p);
+    const prochain = prochainMatchICDuJoueur(p)!;
+    // un adversaire nettement plus fort : le plan devient possible
+    const j = p.journeeIC!;
+    p = { ...p, journeeIC: { ...j, interclubs: { poules: j.interclubs.poules.map(po => ({ ...po, rencontres: po.rencontres.map(r => r.id !== prochain.rencontre ? r : {
+      ...r, matchs: r.matchs!.map(m => m.code !== prochain.code ? m : { ...m, cotes: m.joueurs[0].includes("joueur") ? [m.cotes[0], m.cotes[1].map(c => c + 1200)] as [number[], number[]] : [m.cotes[0].map(c => c + 1200), m.cotes[1]] as [number[], number[]] }),
+    }) })) } } };
+    expect(planDisponibleIC(p)).not.toBeNull();
+    const q = choisirPlanIC(p, "allonger");
+    expect(q.journeeIC!.plan).toMatchObject({ code: prochain.code, choix: "allonger" });
+    const r = q.journeeIC!.interclubs.poules.flatMap(po => po.rencontres).find(x => x.id === prochain.rencontre)!;
+    expect(r.score![0] + r.score![1]).toBe(r.matchs!.length);
+    expect(planDisponibleIC(q)).toBeNull();
+  });
+});

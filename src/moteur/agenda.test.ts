@@ -128,3 +128,26 @@ describe("week-end déplacement club", () => {
     if (d) expect(inscrire(p, t.id, [d]).inscriptions.some(x => x.tournoiId === t.id)).toBe(true);
   });
 });
+
+describe("finale du circuit départemental jeunes", () => {
+  it("classé au circuit face aux autres jeunes ; dans les 6 premiers après la dernière étape : convoqué à la finale de juin", async () => {
+    const { classementCircuitJeunes, repondre } = await import("./partie");
+    const { pointsDesConcurrents, rangAuCircuit } = await import("./circuitJeunes");
+    expect(rangAuCircuit(100, [120, 90, 80]).rang).toBe(2);
+    expect(pointsDesConcurrents(1, "TDJ", 0, 3)).toEqual(pointsDesConcurrents(1, "TDJ", 0, 3));
+    let p: Partie = partie("jeune");
+    p = { ...p, joueur: { ...p.joueur, age: 15 } };
+    const derniere = p.calendrier.filter(t => t.jeunes === "TDJ").map(t => t.date).sort().at(-1)!;
+    while (p.date <= plusJours(derniere, 9) && !p.messages!.some(m => m.action?.type === "finale-jeunes")) {
+      p = { ...avancerJourAuto(p), circuitsJeunes: { TDJ: 200 } };
+    }
+    expect(classementCircuitJeunes(p)!.rang).toBeLessThanOrEqual(6);
+    const convocation = p.messages!.find(m => m.action?.type === "finale-jeunes")!;
+    expect(convocation).toBeDefined();
+    p = repondre(p, convocation.id, "oui");
+    const t = (convocation.action as { tournoi: { id: string; date: string } }).tournoi;
+    expect(p.calendrier.some(x => x.id === t.id)).toBe(true);
+    expect(p.inscriptions.find(x => x.tournoiId === t.id)!.statuts.simple).toBe("validee");
+    expect(t.date >= derniere).toBe(true);
+  });
+});

@@ -9,6 +9,7 @@ import type { MembreClub } from "./effectif.ts";
 import type { PlanEntrainement } from "./entraineur.ts";
 import type { GroupeClub } from "./social.ts";
 import type { Annulation, EvenementClub, Stage } from "./agenda.ts";
+import type { Tournoi } from "./calendrier.ts";
 
 export type Canal = "mail" | "sms" | "whatsapp";
 
@@ -24,7 +25,8 @@ export type ActionMessage =
   | { type: "creneau"; creneau: string }
   | { type: "evenement"; id: string; date: string }
   | { type: "stage"; id: string; date: string }
-  | { type: "planning-jeunes"; tournois: string[] };
+  | { type: "planning-jeunes"; tournois: string[] }
+  | { type: "finale-jeunes"; tournoi: Tournoi };
 
 export interface ChoixMessage { id: string; libelle: string }
 
@@ -636,5 +638,25 @@ export function messagePropositionTournoi(m: MembreClub, nomJoueur: string, tour
     ]),
     choix: [{ id: "oui", libelle: `Carrément, inscris-nous en ${discipline} ! 🙌` }, { id: "non", libelle: "Pas dispo ce week-end" }],
     action: { type: "voyage", tournoiId: tournoi.id, discipline },
+  }, cle);
+}
+
+/** qualifié pour la finale du circuit départemental jeunes : la convocation du comité */
+export function messageFinaleJeunes(nomJoueur: string, t: Tournoi, rang: number, date: string): Message {
+  const cle = `${date}|finale-jeunes`;
+  return message({
+    date, canal: "mail", fil: "comite38", titreFil: "Comité de l'Isère · Jeunes", de: "Comité de l'Isère · Jeunes", heure: heureDe(cle, 9, 18),
+    objet: "Qualification pour la finale du circuit départemental jeunes",
+    texte: `Bonjour ${prenomDe(nomJoueur)},
+
+Félicitations : tu termines ${rang === 1 ? "1er" : `${rang}e`} du circuit départemental jeunes de ta catégorie, et tu es qualifié${"·e"} pour la finale, lors des ${t.nom.toLowerCase()} le ${Number(t.date.slice(8, 10))}/${t.date.slice(5, 7)} à ${t.ville}.
+
+Huit joueurs par tableau, deux poules de quatre, puis demi-finales et finale. Le titre de champion de l'Isère est en jeu !
+
+Merci de confirmer ta participation.
+
+La commission jeunes du comité de l'Isère`,
+    choix: [{ id: "oui", libelle: "Je confirme ma participation 🏆" }, { id: "non", libelle: "Je ne pourrai pas venir" }],
+    action: { type: "finale-jeunes", tournoi: t },
   }, cle);
 }

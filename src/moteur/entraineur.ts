@@ -9,7 +9,7 @@
 import { ATTRIBUTS, type Attribut, type Attributs } from "./attributs.ts";
 import { plusJours, jourSemaine } from "./calendrier.ts";
 import { THEMES_SEANCE } from "./club.ts";
-import { CATALOGUE, type SeanceProgrammee } from "./seances.ts";
+import { CATALOGUE, EXERCICES_PERSO, type SeanceProgrammee } from "./seances.ts";
 
 export interface SuiviEntraineur {
   /** 0 à 100 */
@@ -131,9 +131,10 @@ const jourEnClair = (iso: string) => `${JOURS[jourSemaine(iso)]} ${Number(iso.sl
 
 /** la séance perso du catalogue qui travaille le mieux un attribut, sans être trop lourde */
 function seancePour(a: Attribut): SeanceProgrammee | null {
-  const s = CATALOGUE.filter(x => x.encadrement === "seul" && x.intensite <= 7 && (x.effets[a] ?? 0) > 0)
-    .sort((x, y) => (y.effets[a] ?? 0) - (x.effets[a] ?? 0))[0];
-  return s ? { id: s.id, duree: s.duree } : null;
+  // parmi les exercices courts qu'on peut faire seul
+  const s = EXERCICES_PERSO.map(e => ({ e, s: CATALOGUE.find(x => x.id === e.id)! })).filter(({ s }) => (s.effets[a] ?? 0) > 0)
+    .sort((x, y) => (y.s.effets[a] ?? 0) - (x.s.effets[a] ?? 0))[0];
+  return s ? { id: s.e.id, duree: s.e.duree } : null;
 }
 
 /**

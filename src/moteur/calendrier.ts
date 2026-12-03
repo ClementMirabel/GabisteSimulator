@@ -251,7 +251,7 @@ export function genererCalendrier(h: Hasard, reels: readonly TournoiReel[] = [],
 }
 
 /** le samedi le plus proche d'une date */
-const samediProche = (iso: string) => { const j = jourSemaine(iso); return plusJours(iso, j === 6 ? 0 : j === 0 ? -1 : 6 - j <= 3 ? 6 - j : -(j + 1)); };
+export const samediProche = (iso: string) => { const j = jourSemaine(iso); return plusJours(iso, j === 6 ? 0 : j === 0 ? -1 : 6 - j <= 3 ? 6 - j : -(j + 1)); };
 
 /** les tournois qui reviennent chaque saison, à leur semaine habituelle, si leur ville est connue */
 function placerRecurrents(h: Hasard, recurrents: readonly TournoiRecurrent[], saison: number, n: number): Tournoi[] {

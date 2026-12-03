@@ -181,3 +181,22 @@ export function chargeDe(sp: SeanceProgrammee): Seance {
   const t = typeSeance(sp.id);
   return { type: t.famille === "competition" ? "match" : "entrainement", duree: sp.duree ?? t.duree, intensite: t.intensite };
 }
+
+/**
+ * les exercices proposés en dehors des entraînements : peu nombreux, courts,
+ * faisables seul ; plus il y en a dans la semaine, plus le joueur s'use
+ */
+export const EXERCICES_PERSO: readonly { id: string; duree: number; groupe: "physique" | "recuperation" }[] = [
+  { id: "footing", duree: 30, groupe: "physique" },
+  { id: "renforcement-preventif", duree: 20, groupe: "physique" },
+  { id: "muscu-haut-gainage", duree: 30, groupe: "physique" },
+  { id: "echelle-appuis", duree: 20, groupe: "physique" },
+  { id: "mobilite-hanche", duree: 20, groupe: "recuperation" },
+  { id: "mobilite-yoga", duree: 30, groupe: "recuperation" },
+  { id: "recup-active", duree: 20, groupe: "recuperation" },
+  { id: "prepa-mentale", duree: 15, groupe: "recuperation" },
+  { id: "video-ses-matchs", duree: 30, groupe: "recuperation" },
+];
+
+/** au-delà, le joueur est prévenu qu'il risque de s'épuiser */
+export const MAX_SEANCES_PERSO_SEMAINE = 3;

@@ -50,3 +50,31 @@ describe("saisons suivantes", () => {
     expect(p.resultats.some(r => r.date >= debutSaison(1))).toBe(true);
   });
 });
+
+describe("vieilles sauvegardes", () => {
+  it("un calendrier qui s'arrête avant la fin de la saison est complété, sans toucher à l'existant", async () => {
+    const { completerCalendrier } = await import("./partie");
+    const p = partie();
+    const tronque = { ...p, calendrier: p.calendrier.filter(t => t.date < "2027-04-01") };
+    const q = completerCalendrier(tronque);
+    expect(q.calendrier.some(t => t.date.startsWith("2027-06"))).toBe(true);
+    expect(q.calendrier.filter(t => t.date < "2027-04-01")).toEqual(tronque.calendrier);
+    expect(completerCalendrier(p)).toBe(p);
+  });
+});
+
+describe("incarner un membre du club", () => {
+  it("on reprend son classement, son équipe, ses créneaux ; il quitte l'effectif ; ses coéquipiers le connaissent", async () => {
+    const { avancerJourAuto, incarnerMembre, membresIncarnables } = await import("./partie");
+    const membre = membresIncarnables().find(m => m.equipe === 6)!;
+    let p = incarnerMembre(membre.nom, 3);
+    expect(p.joueur).toMatchObject({ nom: membre.nom, genre: membre.genre, incarne: true });
+    expect(p.equipe).toBe(6);
+    expect(p.effectif.some(m => m.nom === membre.nom)).toBe(false);
+    expect(Object.keys(p.relations).length).toBeGreaterThan(3);
+    expect(Math.abs(p.cotes.double - Math.max(400, membre.cotes[1])) < 60).toBe(true);
+    expect(p.messages).toEqual([]);
+    for (let i = 0; i < 60; i++) p = avancerJourAuto(p);
+    expect(p.date > "2026-10-25").toBe(true);
+  });
+});

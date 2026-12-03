@@ -21,11 +21,11 @@ import {
   avancerJour, avancerJusquAuTournoi, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
   lectureForme, lireFil, modifiable, etatSelection, planDisponible, choisirPlan, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
-  conflitsInterclubs, pressionDuProchainMatch, categorieJeune, tableauxDeTournoi, rencontreAVenir,
+  conflitsInterclubs, pressionDuProchainMatch, categorieJeune, incarnerMembre, membresIncarnables, classementCircuitJeunes, planDisponibleIC, choisirPlanIC, tableauxDeTournoi, rencontreAVenir,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
   AU_CHOIX, partenairesPossibles, projeterForme, type RencontreDuJour, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
-import { CATALOGUE, chargeDe, typeSeance, type FamilleSeance, type SeanceProgrammee } from "../moteur/seances.ts";
+import { EXERCICES_PERSO, MAX_SEANCES_PERSO_SEMAINE, chargeDe, typeSeance, type SeanceProgrammee } from "../moteur/seances.ts";
 import type { MatchJoue, Participant } from "../moteur/tournoi.ts";
 import { SUCCES } from "../moteur/succes.ts";
 import { CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, libelleCreneau, synergie } from "../moteur/relations.ts";
@@ -80,10 +80,6 @@ const jourDe = (iso: string) => new Date(iso + "T00:00:00Z");
 const dateLongue = (iso: string) => { const d = jourDe(iso); return `${JOURS[d.getUTCDay()]} ${d.getUTCDate()} ${MOIS_COURTS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
 const dateCourte = (iso: string) => { const d = jourDe(iso); return `${JOURS_COURTS[d.getUTCDay()]} ${d.getUTCDate()} ${MOIS_COURTS[d.getUTCMonth()]}`; };
 const NOMS_DISCIPLINES: Record<Discipline, string> = { simple: "Simple", double: "Double", mixte: "Mixte" };
-const NOMS_FAMILLES_SEANCES: Record<FamilleSeance, string> = {
-  "cardio": "Cardio", "vitesse-force": "Vitesse, force, mobilité", "multivolants": "Multivolants", "routines": "Routines",
-  "jeu": "Jeu", "formats": "Formats", "hors-terrain": "Hors terrain", "competition": "Compétition",
-};
 const NOMS_FAMILLES_ATTRIBUTS: Record<FamilleAttribut, string> = { technique: "Technique", frappes: "Frappes", physique: "Physique", mental: "Mental" };
 const JOURS_SEMAINE_TYPE = [1, 2, 3, 4, 5, 6, 0];
 const signe = (n: number) => `${n >= 0 ? "+" : ""}${n}`;
@@ -150,6 +146,12 @@ function ecranNouvellePartie(): string {
             <span><b>${def.nom}</b> <span class="discret">· ${def.ages[0]}-${def.ages[1]} ans · potentiel ${def.potentielVisible}</span><br><span class="discret">${esc(def.description)}</span></span></label>`;
         }).join("")}
       </fieldset>
+      <label class="incarner">Ou incarner un membre du club
+        <select name="incarne"><option value="">— un nouveau joueur —</option>
+          ${membresIncarnables().map(m => `<option value="${esc(m.nom)}">${esc(m.nom)} · ${m.classements.join("/")}${m.equipe ? ` · équipe ${m.equipe}` : ""}</option>`).join("")}
+        </select>
+        <span class="discret">Tu reprends son classement, son équipe d'interclubs et ses créneaux ; nom, genre et profil ci-dessus sont alors ignorés.</span>
+      </label>
       <button class="principal" type="submit">Commencer la saison 2026-2027</button>
     </form>
     <label class="lien">Reprendre une partie depuis un fichier <input type="file" id="import" accept=".json,application/json" hidden></label>
@@ -442,7 +444,9 @@ function blocProchainsTournois(p: Partie): string {
     .filter(x => x.t.date >= plusJours(p.date, -1))
     .sort((a, b) => a.t.date.localeCompare(b.t.date))
     .slice(0, 5);
-  const circuits = categorieJeune(p) && p.circuitsJeunes ? Object.entries(p.circuitsJeunes).map(([c, pts]) => `${c === "TDJ" ? "départemental" : "régional"} <b>${pts} pts</b>`).join(" · ") : "";
+  const rangTDJ = classementCircuitJeunes(p);
+  const circuits = categorieJeune(p) && p.circuitsJeunes ? Object.entries(p.circuitsJeunes)
+    .map(([c, pts]) => `${c === "TDJ" ? "départemental" : "régional"} <b>${pts} pts</b>${c === "TDJ" && rangTDJ ? ` (${rangTDJ.rang === 1 ? "1er" : `${rangTDJ.rang}e`} sur ${rangTDJ.sur}, les 6 premiers en finale)` : ""}`).join(" · ") : "";
   return `<section class="carte prochains">
     <h2>Mes prochains tournois</h2>
     ${categorieJeune(p) ? `<p class="discret">Catégorie ${categorieJeune(p)}${circuits ? ` · circuits jeunes : ${circuits}` : ""}</p>` : ""}
@@ -503,11 +507,11 @@ function ongletAccueil(p: Partie): string {
 
 // ---------------------------------------------------------------- onglet Entraînement
 
+/** les exercices à faire en dehors des entraînements : une courte liste, faisables seul */
 function optionsSeances(): string {
-  const familles = [...new Set(CATALOGUE.map(s => s.famille))].filter(f => f !== "competition" && f !== "formats");
-  return familles.map(f => `<optgroup label="${NOMS_FAMILLES_SEANCES[f]}">${CATALOGUE
-    .filter(s => s.famille === f && !s.cibleLibre && s.id !== "jeu-libre")
-    .map(s => `<option value="${s.id}">${esc(s.nom)} · ${s.duree} min</option>`).join("")}</optgroup>`).join("");
+  const groupes: [string, string][] = [["physique", "Physique"], ["recuperation", "Récupération et mental"]];
+  return groupes.map(([g, nom]) => `<optgroup label="${nom}">${EXERCICES_PERSO.filter(e => e.groupe === g)
+    .map(e => `<option value="${e.id}">${esc(typeSeance(e.id).nom)} · ${e.duree} min</option>`).join("")}</optgroup>`).join("");
 }
 
 /** créneaux d'un jour de la semaine visibles par le joueur (accessibles, ou entraînements verrouillés) */
@@ -527,7 +531,13 @@ function editeurJour(p: Partie, js: number, creneauxCoches: string[], perso: Sea
       <span>${c.seance === "jeu-libre" ? "Jeu libre" : c.jeunes ? "Jeunes" : "Club"} ${c.debut.replace(":", "h")}${c.entraineur ? ` · ${esc(c.entraineur.split(" ")[0])}` : ""}${ok ? "" : aDemander ? " · à demander à Jordan" : ` · ${esc(c.conditions)}`}</span>
     </label>`).join("")}
     ${perso.map((sp, i) => `<div class="perso">${esc(typeSeance(sp.id).nom)} <button class="retirer" data-action="retirer-perso" data-cible="${cible}" data-i="${i}" aria-label="Retirer">×</button></div>`).join("")}
-    <select data-action="ajouter-perso" data-cible="${cible}"><option value="">+ séance perso</option>${optionsSeances()}</select>`;
+    ${(() => {
+      // pas plus de quelques exercices par semaine en dehors des entraînements, sinon le joueur s'use
+      const total = cible.startsWith("type-") ? Object.values(p.programme.perso).reduce((n, l) => n + (l?.length ?? 0), 0) : perso.length;
+      return total >= MAX_SEANCES_PERSO_SEMAINE
+        ? `<span class="discret" title="Au-delà, le joueur risque de s'épuiser : retire une séance perso pour en ajouter une autre.">${MAX_SEANCES_PERSO_SEMAINE} séances perso, c'est déjà bien</span>`
+        : `<select data-action="ajouter-perso" data-cible="${cible}"><option value="">+ séance perso</option>${optionsSeances()}</select>`;
+    })()}`;
 }
 
 // ---------------------------------------------------------------- forme et charge (onglet Entraînement)
@@ -1122,7 +1132,7 @@ function ongletInterclubsClub(p: Partie): string {
               <td class="num">${b ? `${b.v} V / ${b.j - b.v} D` : "–"}</td></tr>`;
           })() : ""}
         </table>
-        ${p.equipe === equipeIC ? `<p>Tu fais partie de cette équipe : la composition suit les cotes, tu joues si tu es parmi les mieux classés.</p>` : ""}
+        ${p.equipe === equipeIC ? `<p>Tu fais partie de cette équipe : le capitaine compose pour gagner chaque rencontre, et fait tourner ceux qui ont peu joué.</p>` : ""}
       </section>
     </div>
     <section class="carte">
@@ -1329,6 +1339,22 @@ function blocPlan(p: Partie, j: JourneeTournoi): string {
   return "";
 }
 
+/** le plan de match avant un match d'interclubs qui compte (chances faibles, rencontre serrée) */
+function blocPlanIC(p: Partie): string {
+  const dispo = planDisponibleIC(p);
+  if (dispo) return `<div class="plan-match">
+    <div><b>Plan de match</b> <span class="discret">· un seul par journée</span></div>
+    <div class="discret">« ${esc(dispo.indice)} »</div>
+    <div class="choix-plan">${PLANS.map(x => `<button data-action="plan-ic" data-choix="${x.id}" title="${esc(x.detail)}">${esc(x.libelle)}</button>`).join("")}
+      <button class="lien-bouton" data-action="plan-ic" data-choix="passer">Passer</button></div>
+  </div>`;
+  const plan = p.journeeIC?.plan;
+  const prochain = prochainMatchICDuJoueur(p);
+  if (plan && plan.choix !== "passer" && prochain && plan.code === prochain.code && plan.rencontre === prochain.rencontre)
+    return `<div class="plan-match choisi">Plan : <b>${esc(PLANS.find(x => x.id === plan.choix)!.libelle)}</b></div>`;
+  return "";
+}
+
 function ecranJournee(p: Partie, j: JourneeTournoi): string {
   const t = tournoiDe(p, j.tournoiId)!;
   const r = j.resultat;
@@ -1468,6 +1494,7 @@ function ecranJourneeIC(p: Partie, j: JourneeIC): string {
       ${partenaire.length ? `<div class="discret">Avec ${partenaire.map(n => esc(nomComplet(n))).join(", ")}</div>` : ""}
       <div class="discret">Chances estimées : <b>${chances} %</b></div>
       ${lignePression(p)}
+      ${blocPlanIC(p)}
       <div class="boutons">${boutonsIC}</div>
     </div>`;
   })() : `<div class="prochain-match fini">
@@ -1727,6 +1754,7 @@ function surClic(ev: Event) {
     case "jusquau": phaseJournee = null; return avancer(p, avancerJusquAuTournoi);
     case "jouer": phaseJournee = null; return agir(() => jouerProchainMatch(p));
     case "plan": return agir(() => choisirPlan(p, el.dataset.choix as ChoixPlan | "passer"));
+    case "plan-ic": return agir(() => choisirPlanIC(p, el.dataset.choix as ChoixPlan | "passer"));
     case "jouer-ic": return agir(() => jouerProchainMatchIC(p));
     case "match-ic": return agir(() => jouerMatchSuivantIC(p));
     case "aller-ic": return agir(() => allerAMonMatchIC(p));
@@ -1809,7 +1837,8 @@ function surChangement(ev: Event) {
     case "ajouter-perso": {
       if (!el.value) return;
       const id = el.value;
-      return agir(() => modifierProgramme(p, el.dataset.cible!, (c, perso) => [c, [...perso, { id }]]));
+      const duree = EXERCICES_PERSO.find(e => e.id === id)?.duree;
+      return agir(() => modifierProgramme(p, el.dataset.cible!, (c, perso) => [c, [...perso, { id, ...(duree ? { duree } : {}) }]]));
     }
     case "cocher": {
       const t = el.dataset.tournoi!, d = el.dataset.discipline as Discipline;
@@ -1855,8 +1884,9 @@ function surEnvoi(ev: Event) {
   const genre = donnees.get("genre") as Genre;
   const profil = (donnees.get("profil") as Profil | null) ?? "etudiant";
   const graine = Math.floor(Math.random() * 2 ** 31);
+  const incarne = String(donnees.get("incarne") || "");
   onglet = "accueil";
-  sauver(nouvellePartie({ nom, genre, attributs: PROFIL_DEPART, profil }, graine));
+  sauver(incarne ? incarnerMembre(incarne, graine) : nouvellePartie({ nom, genre, attributs: PROFIL_DEPART, profil }, graine));
 }
 
 function surTouche(ev: KeyboardEvent) {
