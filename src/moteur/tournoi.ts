@@ -8,6 +8,7 @@
  * calculs de points prennent la cote d'avant le tournoi (mise à jour
  * hebdomadaire, 03.06 § 3.1).
  */
+import { effetStress, pressionDuTour, type Mental } from "./stress.ts";
 import { CLASSEMENTS, type Classement } from "./classements.ts";
 import { aleaDeCle, type Genre } from "./club.ts";
 import type { AdversaireConnu } from "./donnees.ts";
@@ -85,6 +86,8 @@ export interface JoueurInscrit {
   synergie?: number;
   /** bonus (ou malus) de niveau pour certains de ses matchs, par rang (0 = son premier match) : plan de match */
   bonusMatchs?: Record<number, number>;
+  /** sang-froid, expérience et domicile : la pression des matchs qui comptent (voir stress.ts) */
+  mental?: Mental;
 }
 
 export interface SetJoue { a: number; b: number }
@@ -105,6 +108,8 @@ export interface MatchJoue {
   probaA: number;
   /** pour les matchs du joueur : sa forme au moment du match et les points de cote du match */
   formeJoueur?: number;
+  /** effet du stress sur le niveau du joueur pendant ce match, en points de cote */
+  stress?: number;
   pointsJoueur?: number;
 }
 
@@ -404,13 +409,15 @@ function passerAuJour(ctx: Contexte, jour: number) {
 function jouer(ctx: Contexte, tour: string, a: Participant, b: Participant): MatchJoue {
   const { cfg, joueur } = ctx;
   let formeJoueur: number | undefined;
+  let stress: number | undefined;
   const niveauDe = (p: Participant) => {
     if (!p.joueur) return p.niveau + p.formeDuJour;
     const fatigue = ctx.chargeDuJour * facteurRecuperation(joueur.attributs.recuperation);
     formeJoueur = lireForme(ajouterCharge(ctx.etatDuJour, fatigue)).forme;
     const moi = niveauJoueur(joueur.attributs, joueur.genre, formeJoueur)[cfg.discipline].cote;
     const bonus = joueur.bonusMatchs?.[ctx.matchs.filter(m => m.a.joueur || m.b.joueur).length] ?? 0;
-    return (joueur.partenaire ? (moi + joueur.partenaire.niveau) / 2 + (joueur.synergie ?? 0) : moi) + bonus;
+    stress = joueur.mental ? effetStress(joueur.mental, pressionDuTour(tour)) : undefined;
+    return (joueur.partenaire ? (moi + joueur.partenaire.niveau) / 2 + (joueur.synergie ?? 0) : moi) + bonus + (stress ?? 0);
   };
   const probaA = probaVictoire(niveauDe(a), niveauDe(b), cfg.discipline);
   const { vainqueur, sets } = tirerMatch(ctx.h, probaA);
@@ -426,6 +433,7 @@ function jouer(ctx: Contexte, tour: string, a: Participant, b: Participant): Mat
       ? pointsMatchSimple(moi.cotes[0], adv.cotes[0], victoire, e)
       : pointsMatchDouble([moi.cotes[0], moi.cotes[1]], [adv.cotes[0], adv.cotes[1]], victoire, e)[0];
     match.formeJoueur = formeJoueur;
+    if (stress) match.stress = stress;
     ctx.chargeDuJour += duree * INTENSITE_MATCH;
   }
   ctx.matchs.push(match);

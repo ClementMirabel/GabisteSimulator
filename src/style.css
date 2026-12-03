@@ -612,3 +612,10 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .etiquette-ic.perdu { background: #8a8f98; }
 .etiquette-ic.conflit { background: repeating-linear-gradient(45deg, #2f6fb3, #2f6fb3 6px, #c0392b 6px, #c0392b 12px); }
 .lt-conflit { grid-column: 1 / -1; font-size: 0.8rem; color: #b5531a; background: rgba(232, 144, 47, 0.12); border-radius: 4px; padding: 0.3rem 0.5rem; }
+
+/* pression avant un match, tournois du GAB */
+.pression { font-size: 0.85rem; margin-top: 0.2rem; }
+.pression.porte { color: #2e8b57; }
+.pression.tendu { color: #b5531a; }
+.pression.nerveux { color: #c0392b; font-weight: 600; }
+.pastille.gab { background: #2f6fb3; color: #fff; }

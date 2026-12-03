@@ -41,6 +41,8 @@ export interface Tournoi {
   complet: Partial<Record<Discipline, string>>;
   /** tournoi de soirée : en semaine pendant les vacances, une discipline, poules de 4 ou 5 */
   soiree?: boolean;
+  /** organisé par le GAB : le joueur y est à domicile */
+  gab?: boolean;
 }
 
 /** les inscriptions ouvrent 3 mois avant le tournoi et ferment 10 jours avant */
@@ -235,7 +237,9 @@ export function genererCalendrier(h: Hasard, reels: readonly TournoiReel[] = [],
   }
   // les tournois récurrents (historique) à leur semaine habituelle, édition à jour ; les gros tournois nationaux
   const recurrentsPlaces = placerRecurrents(h, recurrents.filter(r => !reels.some(x => x.nom.includes(r.nom))), saison, tournois.length);
-  return [...tournois, ...recurrentsPlaces, ...genererNationaux(h, saison), ...genererSoirees(h, saison)].sort((a, b) => a.date.localeCompare(b.date));
+  return [...tournois, ...recurrentsPlaces, ...genererNationaux(h, saison), ...genererSoirees(h, saison)]
+    .map(t => (!t.gab && organiseParLeGab(t.nom) ? { ...t, gab: true } : t))
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /** le samedi le plus proche d'une date */
@@ -303,7 +307,12 @@ const SOIREES: readonly { ville: string; modele: string }[] = [
   { ville: "Meylan", modele: "Meylan To Night" }, { ville: "Sassenage", modele: "Sassenage Afterwork" },
   { ville: "Échirolles", modele: "Nocturne d’Échirolles" }, { ville: "Saint-Égrève", modele: "Soirée Bad de Saint-Égrève" },
   { ville: "Eybens", modele: "Eybens by Night" }, { ville: "Fontaine", modele: "Afterwork de Fontaine" },
+  // les soirées du GAB, à la halle Clemenceau
+  { ville: "Grenoble", modele: "PromoGAB" },
 ];
+
+/** tournoi organisé par le GAB (le joueur y est à domicile) : d'après son nom, en attendant l'organisateur réel */
+export const organiseParLeGab = (nom: string) => /\bGAB\b|PromoGAB|Grenoble Alpes Badminton/.test(nom);
 
 /**
  * tournois de soirée : trois ou quatre par période de vacances, du mardi au
@@ -318,7 +327,8 @@ function genererSoirees(h: Hasard, saison: number): Tournoi[] {
     const nb = entier(h, 3, 4);
     for (let i = 0; i < nb && soirs.length; i++) {
       const date = soirs.splice(entier(h, 0, soirs.length - 1), 1)[0];
-      const org = choisir(h, SOIREES);
+      // le GAB organise une PromoGAB à chaque période de vacances
+      const org = i === 0 ? SOIREES.find(x => x.ville === "Grenoble")! : choisir(h, SOIREES.filter(x => x.ville !== "Grenoble"));
       const lieu = VILLES.find(x => x.nom === org.ville)!;
       const discipline = choisir<Discipline>(h, ["double", "double", "mixte", "mixte", "simple"]);
       const inscrits = entier(h, 12, 20);
@@ -329,7 +339,8 @@ function genererSoirees(h: Hasard, saison: number): Tournoi[] {
         id: `soiree-${date}-${i}`, nom: org.modele, ville: org.ville, distance: Math.round(distanceKm(GRENOBLE, lieu)),
         lat: lieu.lat, lon: lieu.lon, date, competition: "tournoi", series, disciplines: [discipline],
         inscrits: { [discipline]: inscrits }, capacite: { [discipline]: inscrits + entier(h, 0, 6) }, gros: false, complet: {},
-        joueursClub: entier(h, 2, 8), soiree: true,
+        joueursClub: org.ville === "Grenoble" ? entier(h, 8, 14) : entier(h, 2, 8), soiree: true,
+        ...(organiseParLeGab(org.modele) ? { gab: true } : {}),
       });
     }
   }

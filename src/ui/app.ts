@@ -21,7 +21,7 @@ import {
   avancerJour, avancerJusquAuTournoi, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
   lectureForme, lireFil, modifiable, etatSelection, planDisponible, choisirPlan, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, rencontreAVenir, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
-  conflitsInterclubs,
+  conflitsInterclubs, pressionDuProchainMatch,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
   AU_CHOIX, partenairesPossibles, projeterForme, type RencontreDuJour, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
@@ -729,7 +729,7 @@ function ligneTournoi(p: Partie, t: Tournoi): string {
     : p.date <= cloture ? (() => { const n = joursEntre(p.date, cloture); return `⏱ ${n} jour${n > 1 ? "s" : ""} restant${n > 1 ? "s" : ""}`; })() : "inscriptions closes";
   return `<div class="ligne-tournoi ${inscrit ? "inscrit" : ""} ${accessible ? "" : "ferme"}" id="tournoi-${t.id}">
     <div class="lt-nom">
-      <b>${esc(t.nom)}</b>${t.gros ? ` <span class="pastille gros" title="Les tableaux affichent complet avant la clôture">Gros tournoi</span>` : ""}
+      <b>${esc(t.nom)}</b>${t.gros ? ` <span class="pastille gros" title="Les tableaux affichent complet avant la clôture">Gros tournoi</span>` : ""}${t.gab ? ` <span class="pastille gab" title="Organisé par le GAB : tu joues à domicile, devant le public du club">🏠 GAB</span>` : ""}
       <div><b>${esc(t.ville)}</b> <span class="discret">${t.distance} km</span></div>
     </div>
     <div class="lt-date"><b>${datesTournoi(t)}</b><div class="discret">${delai}</div></div>
@@ -1291,6 +1291,14 @@ function carteMatch(m: MatchJoue, joue: boolean, j: JourneeTournoi, genre: Genre
   </div>`;
 }
 
+/** comment le joueur aborde son prochain match : pression, expérience, sang-froid, public */
+function lignePression(p: Partie): string {
+  const x = pressionDuProchainMatch(p);
+  if (!x) return "";
+  return `<div class="pression ${x.niveau}" title="${esc(`Effet sur ton niveau : ${x.effet >= 0 ? "+" : ""}${x.effet} points de cote. L'expérience des compétitions et le sang-froid aident à gérer la pression ; à domicile, le public pousse.`)}">
+    ${x.niveau === "porte" ? "🏠" : x.niveau === "serein" ? "😌" : x.niveau === "tendu" ? "😬" : "😰"} Tu es ${esc(x.texte)} <span class="discret">(${esc(x.raison)})</span></div>`;
+}
+
 /** le plan de match, avant un match qui compte : un indice sur l'adversaire, trois tactiques, ou passer */
 function blocPlan(p: Partie, j: JourneeTournoi): string {
   const dispo = planDisponible(p);
@@ -1364,6 +1372,7 @@ function ecranJournee(p: Partie, j: JourneeTournoi): string {
       <div class="adversaire">${adv.noms.map(n => esc(nomComplet(n))).join(" / ")}</div>
       <div class="discret">${adv.noms.map((_, k) => `${classementDeCote(adv.cotes[k], genre, j.discipline)} · ${adv.cotes[k]} pts · ${esc(adv.clubs[k] ?? "")}`).join("<br>")}</div>
       <div class="discret">Chances estimées : <b>${chances} %</b></div>
+      ${lignePression(p)}
       ${blocPlan(p, j)}
       <div class="boutons"><button class="principal" data-action="jouer">Jouer le match</button><button data-action="terminer-journee">Jouer tous mes matchs</button></div>
     </div>`;
@@ -1443,6 +1452,7 @@ function ecranJourneeIC(p: Partie, j: JourneeIC): string {
       <div class="discret">${m.noms[1 - k].map((_, n) => `${classementDeCote(m.cotes[1 - k][n], p.joueur.genre, d)} · ${m.cotes[1 - k][n]} pts`).join("<br>")}</div>
       ${partenaire.length ? `<div class="discret">Avec ${partenaire.map(n => esc(nomComplet(n))).join(", ")}</div>` : ""}
       <div class="discret">Chances estimées : <b>${chances} %</b></div>
+      ${lignePression(p)}
       <div class="boutons">${boutonsIC}</div>
     </div>`;
   })() : `<div class="prochain-match fini">

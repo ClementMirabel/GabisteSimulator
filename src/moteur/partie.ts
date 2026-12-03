@@ -62,6 +62,7 @@ import { effetDuMatch, succesDebloques, versMatchDuJoueur, type MatchDuJoueur } 
 import { ATTRIBUTS, INFOS_ATTRIBUTS, type Attribut } from "./attributs.ts";
 import { blessuresDesMembres, estBlesseLe, membresBlessesLe, risqueDuJour, tirerBlessure, type Blessure, type BlessureMembre } from "./blessures.ts";
 import { COMPTEUR_VIDE, compterRencontre, equipesQueBruleraitUneRencontre, motifInterdit, niveauDivision, valeurEquipe, valeurReglementaire, type CompteurIC } from "./reglement.ts";
+import { EXPERIENCE_DE_DEPART, effetStress, pressionDuTour, pressionInterclubs, ressentiPression } from "./stress.ts";
 import { INDICES, effetPlan, styleAdversaire, type ChoixPlan, type StyleAdversaire } from "./plans.ts";
 import { ageDeDepart, attributsDuProfil, enPartiels, parametresDuJoueur, periodesPartiels, type Profil } from "./profils.ts";
 import {
@@ -271,6 +272,8 @@ export interface Partie {
   demandesCreneaux?: DemandeCreneaux[];
   /** rencontres et journées d'interclubs jouées par équipe cette saison (joueurs brûlés) */
   compteurIC?: CompteurIC;
+  /** matchs d'interclubs joués depuis l'arrivée au club (expérience) */
+  matchsIC?: number;
   terminee: boolean;
 }
 
@@ -821,6 +824,7 @@ function preparerJournee(p: Partie, date: string): Partie {
     nom: p.joueur.nom, attributs: p.etat.attributs, genre: p.joueur.genre,
     forme: p.etat.forme, cote: p.cotes[d],
     ...(tirage.partenaire ? { partenaire: tirage.partenaire, synergie: tirage.partenaire.synergie ?? 0 } : {}),
+    mental: { sangFroid: p.etat.attributs.sangFroid, experience: experienceDuJoueur(p).tournoi, ...(t.gab ? { domicile: true } : {}) },
   };
   const cfg: ConfigTableau = {
     nom: tirage.nom, discipline: d, genre: p.joueur.genre, series: t.series,
@@ -998,7 +1002,7 @@ function simulerInterclubs(p: Partie, date: string) {
   const h = creerHasard(p.hasard);
   const equipe = equipeDuJour(p, date);
   const present = rencontreDuJoueur(p, date) && !planDuJour(p, date).tableau && !joueurBlesseLe(p, date) && !(equipe != null && interditEnEquipe(p, equipe));
-  const r = jouerRencontres(h, p.interclubs, disponiblesIC(p, date), date, present ? { equipe: equipeDuJour(p, date)!, aligne: alignementJoueur(p) } : undefined);
+  const r = jouerRencontres(h, p.interclubs, disponiblesIC(p, date), date, present ? { equipe: equipeDuJour(p, date)!, aligne: alignementJoueur(p, date) } : undefined);
   return { ...r, hasard: h.etat() };
 }
 
@@ -1053,6 +1057,7 @@ function appliquerInterclubs(
   const parDiscipline = (d: Discipline) => mesMatchs.filter(m => (m.code.startsWith("S") ? "simple" : m.code.startsWith("DX") ? "mixte" : "double") === d).length;
   return {
     ...p, hasard, interclubs, effectif, journal: [...p.journal, ...journal], selection, depannage, ...(compteurIC ? { compteurIC } : {}),
+    matchsIC: (p.matchsIC ?? 0) + mesMatchs.length,
     pointsEnAttente: Object.fromEntries(DISCIPLINES.map(d => [d, p.pointsEnAttente[d] + (ptsJoueur[d] ?? 0)])) as Cotes,
     matchsSaison: Object.fromEntries(DISCIPLINES.map(d => [d, p.matchsSaison[d] + parDiscipline(d)])) as Record<Discipline, number>,
   };
@@ -1540,13 +1545,44 @@ export function appliquerPlan(p: Partie, plan: PlanEntrainement): Partie {
 // ---------------------------------------------------------------- sélection en interclubs
 
 /** le joueur tel qu'il apparaît dans une composition d'interclubs : cotes officielles, niveau du jour */
-export function alignementJoueur(p: Partie): Aligne {
+export function alignementJoueur(p: Partie, date?: string): Aligne {
   const niveau = niveauJoueur(p.etat.attributs, p.joueur.genre, lireForme(p.etat.forme).forme);
+  // le jour de la rencontre : la pression, selon la division, l'expérience des interclubs et le sang-froid
+  const r = date ? rencontreDuJour(p, date) : null;
+  const stress = r ? effetStress({ sangFroid: p.etat.attributs.sangFroid, experience: experienceDuJoueur(p).interclubs, domicile: r.domicile },
+    pressionInterclubs(r.division), "interclubs") : 0;
+  for (const d of DISCIPLINES) niveau[d] = { ...niveau[d], cote: niveau[d].cote + stress };
   return {
     id: ID_JOUEUR, nom: p.joueur.nom, genre: p.joueur.genre, cotes: p.cotes,
     niveau: Object.fromEntries(DISCIPLINES.map(d => [d, niveau[d].cote])) as Cotes,
     ...(joueurMute(p) ? { mute: true } : {}),
   };
+}
+
+/** expérience des compétitions : ce qu'il avait à l'arrivée, plus les matchs joués depuis */
+export function experienceDuJoueur(p: Partie): { tournoi: number; interclubs: number } {
+  const depart = EXPERIENCE_DE_DEPART[p.joueur.profil ?? "aucun"] ?? EXPERIENCE_DE_DEPART.aucun;
+  return { tournoi: depart.tournoi + (p.historiqueMatchs?.length ?? 0), interclubs: depart.interclubs + (p.matchsIC ?? 0) };
+}
+
+/** effet du stress sur le prochain match du joueur (tournoi ou interclubs), pour l'interface */
+export function pressionDuProchainMatch(p: Partie): { effet: number; texte: string; niveau: string; raison: string } | null {
+  const sangFroid = p.etat.attributs.sangFroid;
+  const exp = experienceDuJoueur(p);
+  if (p.journee) {
+    const m = prochainMatchDuJoueur(p);
+    const t = tournoiDe(p, p.journee.tournoiId);
+    if (!m || !t) return null;
+    const effet = effetStress({ sangFroid, experience: exp.tournoi, domicile: !!t.gab }, pressionDuTour(m.tour));
+    return { effet, ...ressentiPression(effet), raison: `${m.tour}${t.gab ? ", à domicile" : ""}` };
+  }
+  if (p.journeeIC) {
+    const r = rencontreDuJour(p, p.date);
+    if (!r) return null;
+    const effet = effetStress({ sangFroid, experience: exp.interclubs, domicile: r.domicile }, pressionInterclubs(r.division), "interclubs");
+    return { effet, ...ressentiPression(effet), raison: `interclubs ${r.division}${r.domicile ? ", à domicile" : ""}` };
+  }
+  return null;
 }
 
 /** arrivé d'un autre club, le joueur est muté pendant sa première saison au GAB */
