@@ -204,8 +204,10 @@ if (historique) {
       if (saisonDe(e.date) < derniereSaison - 1) continue;
       for (const m of e.matchs) {
         const noms: string[] = (m.adversaires ?? []).filter((n: string) => !nomsDuClub.has(n) && !nomsPrives.has(n));
-        if (!noms.length || noms.length !== (m.adversaires ?? []).length || !m.cote) continue;
+        if (!noms.length || noms.length !== (m.adversaires ?? []).length || !m.cote || noms.some(x => !x)) continue;
         const d = String(e.tableau).toLowerCase();
+        // une paire de double ou de mixte incomplète (nom illisible) ne sert à rien
+        if (noms.length !== (d === "simple" ? 1 : 2)) continue;
         const cle = `${d}|${noms.join("|")}`;
         const r = vus.get(cle) ?? { o: { noms, d, genreClub }, cotes: [], clubs: m.clubs ?? [], rencontres: 0 };
         r.cotes.push(m.cote); r.rencontres++;

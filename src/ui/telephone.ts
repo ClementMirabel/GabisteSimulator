@@ -70,9 +70,9 @@ function ecranAccueil(messages: readonly Message[], date: string): string {
 
 function listeConversations(messages: readonly Message[], canal: Canal, date: string): string {
   const fils = new Map<string, Message[]>();
-  // l'entraîneur est toujours joignable par SMS, même avant son premier message
-  if (canal === "sms" && !messages.some(m => m.fil === "entraineur")) {
-    fils.set("entraineur", [{ id: "entraineur-vide", date, heure: "", canal: "sms", fil: "entraineur", titreFil: "Nicolas · entraîneur", de: "", texte: "Écrire à l'entraîneur", lu: true }]);
+  // le directeur sportif est toujours joignable sur WhatsApp, même avant son premier message
+  if (canal === "whatsapp" && !messages.some(m => m.fil === "coach-jordan")) {
+    fils.set("coach-jordan", [{ id: "coach-jordan-vide", date, heure: "", canal: "whatsapp", fil: "coach-jordan", titreFil: "Jordan · directeur sportif", de: "", texte: "Écrire à Jordan", lu: true }]);
   }
   for (const m of messages.filter(x => x.canal === canal)) fils.set(m.fil, [...(fils.get(m.fil) ?? []), m]);
   const lignes = [...fils.values()].map(ms => ms.sort((a, b) => ordre(a).localeCompare(ordre(b)))).sort((a, b) => ordre(b.at(-1)!).localeCompare(ordre(a.at(-1)!)));
@@ -93,7 +93,7 @@ function zoneSaisie(canal: Canal, fil: string, actions: ActionsTelephone): strin
   if (fil === "groupe-club" && actions.verre) {
     return `<div class="tel-saisie"><button class="tel-action" data-action="tel-verre">🍻 Proposer un verre après la séance de ce soir</button></div>`;
   }
-  if (fil === "entraineur") {
+  if (fil === "coach-jordan") {
     return `<div class="tel-saisie"><button class="tel-action" data-action="tel-plan" ${actions.plan.possible ? "" : "disabled"}>📋 Demander un plan d'entraînement</button>
       ${actions.plan.possible ? "" : `<span class="tel-indice">${esc(actions.plan.raison)}</span>`}</div>`;
   }

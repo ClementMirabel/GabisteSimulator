@@ -7,7 +7,7 @@
  * gagne en efficacité (synergie), alors qu'un partenaire trouvé « au choix »
  * pénalise la paire.
  */
-import { aleaDeCle, creneauxAccessibles, CRENEAUX_GAB } from "./club.ts";
+import { aleaDeCle, creneauxAccessibles, CRENEAUX_GAB, MAX_CRENEAUX_ENCADRES } from "./club.ts";
 import { classementsMembre, valeurIC, type MembreClub } from "./effectif.ts";
 import type { Classement } from "./classements.ts";
 import { rangClassement } from "./classements.ts";
@@ -52,8 +52,11 @@ export function affecterCreneaux(effectif: MembreClub[], graine: number): Membre
       if (c.seance === "jeu-libre") return !m.jeune && tirage < 0.12;
       // les débutants (P12) viennent un peu moins souvent
       return tirage < (rangClassement(profil.meilleurClassement) <= rangClassement("P11") ? 0.55 : 0.75);
-    }).map(c => c.id);
-    return { ...m, creneaux };
+    });
+    // comme le joueur, trois séances encadrées au plus : les plus exigeantes d'abord
+    const rang = (c: (typeof creneaux)[number]) => (c.niveau ? rangClassement(c.niveau.min) : 99);
+    const encadres = creneaux.filter(c => c.seance === "club-dirige").sort((a, b) => rang(b) - rang(a)).slice(0, MAX_CRENEAUX_ENCADRES);
+    return { ...m, creneaux: creneaux.filter(c => c.seance === "jeu-libre" || encadres.includes(c)).map(c => c.id) };
   });
 }
 

@@ -44,7 +44,7 @@ describe("téléphone", () => {
   });
 
   it("l'entraîneur salue un titre, une finale, un exploit ou un gros gain de points ; rien après un tournoi ordinaire", () => {
-    expect(messageEntraineur("Camille Roux", bilan({ stade: "vainqueur" }), "2026-10-04")?.canal).toBe("sms");
+    expect(messageEntraineur("Camille Roux", bilan({ stade: "vainqueur" }), "2026-10-04")?.canal).toBe("whatsapp");
     expect(messageEntraineur("Camille Roux", bilan({ stade: "finale" }), "2026-10-04")).not.toBeNull();
     expect(messageEntraineur("Camille Roux", bilan({ plusBelleVictoire: { adversaires: "Léa Martin", chances: 22 } }), "2026-10-04")?.texte).toContain("Léa Martin");
     expect(messageEntraineur("Camille Roux", bilan({ points: 35, stade: "quart" }), "2026-10-04")).not.toBeNull();

@@ -24,7 +24,9 @@ import {
   peutSInscrire, plusJours, type Tournoi,
 } from "./calendrier.ts";
 import { rangClassement, type Classement } from "./classements.ts";
-import { CRENEAUX_GAB, OBJECTIFS_CLUB, aleaDeCle, creneauxAccessibles, seanceDuCreneauLe, type Genre, type ProfilAcces } from "./club.ts";
+import {
+  CRENEAUX_GAB, MAX_CRENEAUX_ENCADRES, OBJECTIFS_CLUB, aleaDeCle, creneauxAccessibles, seanceDuCreneauLe, type Creneau, type Genre, type ProfilAcces,
+} from "./club.ts";
 import { ajusterCotes, type Cotes } from "./cote.ts";
 import { ETAT_FORME_REPOS, avancerJour as avancerJourForme, chargeSeance, lireForme, type LectureForme } from "./forme.ts";
 import { creerHasard, entier, gaussienne, type Hasard } from "./hasard.ts";
@@ -36,6 +38,7 @@ import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
   messageConnaissance, messageInvitationVerre, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
+  messageInvitationCreneau, reponseInvitationCreneau, texteDemandeCreneaux, reponseDemandeCreneaux,
   filEquipe, messageRefusPartenaire, messageVoyage, messageBlessure, messageComposition, messageDepannage, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
 } from "./messages.ts";
 import {
@@ -43,7 +46,7 @@ import {
   type SuiviSelection, type VoieSelection,
 } from "./selection.ts";
 import {
-  CHANCE_THEME_SOUHAITE, SUIVI_INITIAL, donnerRetour, effetConfiance, eroder, gainRetour, noterSeance, peutDemanderPlan, proposerPlan, tauxPresence, themePourProgresser,
+  CHANCE_THEME_SOUHAITE, FENETRE_DEMANDES, SUIVI_INITIAL, chancesChangement, raisonRefus, donnerRetour, effetConfiance, eroder, gainRetour, noterSeance, peutDemanderPlan, proposerPlan, tauxPresence, themePourProgresser,
   type PlanEntrainement, type SuiviEntraineur,
 } from "./entraineur.ts";
 import {
@@ -259,7 +262,23 @@ export interface Partie {
   blessuresMembres?: BlessureMembre[];
   /** dépannage accepté dans l'équipe du dessus, pour une date */
   depannage?: { date: string; equipe: number } | null;
+  /** séances encadrées attribuées par les entraîneurs (au plus MAX_CRENEAUX_ENCADRES) */
+  creneauxAttribues?: string[];
+  /** créneaux déjà proposés par un entraîneur (une invitation par créneau) */
+  creneauxProposes?: string[];
+  /** demandes de changement de créneaux adressées au directeur sportif */
+  demandesCreneaux?: DemandeCreneaux[];
   terminee: boolean;
+}
+
+/** une demande de changement de créneaux : réponse le lendemain, effet le lundi suivant */
+export interface DemandeCreneaux {
+  date: string;
+  creneaux: string[];
+  reponse?: "acceptee" | "refusee";
+  /** lundi où le changement prend effet (demande acceptée) */
+  effet?: string;
+  appliquee?: boolean;
 }
 
 /** état physique d'un matin et charge (UA) de la journée */
@@ -288,13 +307,145 @@ const capitale = (s: string) => s[0].toUpperCase() + s.slice(1);
 const classementsDe = (cotes: Cotes, genre: Genre): Record<Discipline, Classement> =>
   Object.fromEntries(DISCIPLINES.map(d => [d, classementDeCote(cotes[d], genre, d)])) as Record<Discipline, Classement>;
 
-export const meilleurClassement = (p: Partie): Classement =>
-  DISCIPLINES.map(d => p.classements[d]).reduce((a, b) => (rangClassement(b) > rangClassement(a) ? b : a));
+const meilleurDe = (c: Record<Discipline, Classement>): Classement =>
+  DISCIPLINES.map(d => c[d]).reduce((a, b) => (rangClassement(b) > rangClassement(a) ? b : a));
+export const meilleurClassement = (p: Partie): Classement => meilleurDe(p.classements);
 
 export const profilAcces = (p: Partie): ProfilAcces =>
   ({ meilleurClassement: meilleurClassement(p), genre: p.joueur.genre, equipe: p.equipe, jeune: p.joueur.profil === "jeune" && (p.joueur.age ?? 0) < 19 });
 
 export const lectureForme = (p: Partie): LectureForme => lireForme(p.etat.forme);
+
+// ---------------------------------------------------------------- créneaux attribués
+
+/** séances encadrées attribuées au joueur (anciennes sauvegardes : celles de sa semaine type) */
+export const creneauxAttribues = (p: Partie): string[] =>
+  p.creneauxAttribues ?? p.programme.creneaux.filter(id => CRENEAUX_GAB.find(c => c.id === id)?.seance === "club-dirige").slice(0, MAX_CRENEAUX_ENCADRES);
+
+/** séances encadrées ouvertes au niveau du joueur, attribuées ou non */
+export const creneauxOuverts = (p: Partie): Creneau[] => creneauxAccessibles(profilAcces(p)).filter(c => c.seance === "club-dirige");
+
+/** créneaux que le joueur peut suivre : ses séances encadrées attribuées, et le jeu libre */
+export const creneauxDisponibles = (p: Partie): Creneau[] => {
+  const attribues = creneauxAttribues(p);
+  return creneauxAccessibles(profilAcces(p)).filter(c => c.seance === "jeu-libre" || attribues.includes(c.id));
+};
+
+/** l'invitation d'un entraîneur à laquelle le joueur doit répondre avant de continuer */
+export const invitationEnAttente = (p: Partie): Message | undefined =>
+  (p.messages ?? []).find(m => m.action?.type === "creneau" && !m.reponse);
+
+/** une demande de changement de créneaux pas encore réglée (sans réponse, ou acceptée et pas encore appliquée) */
+export const demandeEnCours = (p: Partie): DemandeCreneaux | undefined =>
+  (p.demandesCreneaux ?? []).find(d => !d.reponse || (d.reponse === "acceptee" && !d.appliquee));
+
+const creneauDe = (id: string) => CRENEAUX_GAB.find(c => c.id === id)!;
+
+/** attribue un créneau (à la place d'un autre) : la semaine type suit dès la semaine à venir */
+function attribuerCreneau(p: Partie, id: string, remplace?: string): Partie {
+  const attribues = [...creneauxAttribues(p).filter(x => x !== remplace && x !== id), id];
+  if (attribues.length > MAX_CRENEAUX_ENCADRES) throw new Error(`Pas plus de ${MAX_CRENEAUX_ENCADRES} créneaux encadrés.`);
+  const c = creneauDe(id);
+  return {
+    ...p, creneauxAttribues: attribues,
+    programme: { ...p.programme, creneaux: [...p.programme.creneaux.filter(x => x !== remplace && x !== id), id] },
+    journal: [...p.journal, {
+      date: p.date, type: "info",
+      texte: `Nouveau créneau : ${c.nom} (${c.debut}-${c.fin}, avec ${c.entraineur!.split(" ")[0]})${remplace ? `, à la place de : ${creneauDe(remplace).nom}` : ""}.`,
+    }],
+  };
+}
+
+/**
+ * chaque soir : un créneau attribué devenu inaccessible est retiré, un
+ * créneau qui s'ouvre au niveau du joueur lui est proposé par son
+ * entraîneur, la demande de changement de la veille reçoit sa réponse, et
+ * un changement accepté prend effet le lundi
+ */
+function gererCreneaux(p: Partie, date: string): Partie {
+  let q = p;
+  const ouverts = creneauxOuverts(q);
+  const attribues = creneauxAttribues(q);
+  const perdus = attribues.filter(id => !ouverts.some(c => c.id === id));
+  if (perdus.length) {
+    q = {
+      ...q, creneauxAttribues: attribues.filter(id => !perdus.includes(id)),
+      programme: { ...q.programme, creneaux: q.programme.creneaux.filter(id => !perdus.includes(id)) },
+      journal: [...q.journal, ...perdus.map(id => ({ date, type: "info" as const, texte: `${creneauDe(id).nom} : ce créneau n'est plus de ton niveau, il sort de ta semaine.` }))],
+    };
+  }
+  // la réponse du directeur sportif, le lendemain de la demande
+  const demande = (q.demandesCreneaux ?? []).find(d => !d.reponse && d.date < date);
+  if (demande) {
+    const suivi = q.entraineur ?? SUIVI_INITIAL;
+    const recentes = (q.demandesCreneaux ?? []).filter(d => d !== demande && plusJours(d.date, FENETRE_DEMANDES) >= date).length;
+    const presence = tauxPresence(suivi);
+    const accepte = aleaDeCle(`${q.graine}|${demande.date}|demande-creneaux`) < chancesChangement(suivi.confiance, presence, recentes);
+    const lundi = plusJours(date, (8 - jourSemaine(date)) % 7 || 7);
+    const maj = { ...demande, reponse: accepte ? "acceptee" as const : "refusee" as const, ...(accepte ? { effet: lundi } : {}) };
+    q = {
+      ...q, demandesCreneaux: (q.demandesCreneaux ?? []).map(d => (d === demande ? maj : d)),
+      // insister agace un peu
+      ...(!accepte && recentes ? { entraineur: { ...suivi, confiance: Math.max(0, suivi.confiance - 3) } } : {}),
+    };
+    q = recevoir(q, [reponseDemandeCreneaux(accepte, raisonRefus(suivi.confiance, presence, recentes), demande.creneaux.map(creneauDe), date)]);
+  }
+  // le changement accepté prend effet le lundi
+  const aAppliquer = (q.demandesCreneaux ?? []).find(d => d.reponse === "acceptee" && !d.appliquee && d.effet && d.effet <= plusJours(date, 1));
+  if (aAppliquer) {
+    const garde = aAppliquer.creneaux.filter(id => creneauxOuverts(q).some(c => c.id === id));
+    const avant = creneauxAttribues(q);
+    q = {
+      ...q, creneauxAttribues: garde,
+      programme: { ...q.programme, creneaux: [...q.programme.creneaux.filter(id => creneauDe(id)?.seance !== "club-dirige"), ...garde] },
+      demandesCreneaux: (q.demandesCreneaux ?? []).map(d => (d === aAppliquer ? { ...d, appliquee: true } : d)),
+      journal: [...q.journal, { date, type: "info", texte: `Tes créneaux changent à partir de demain : ${garde.map(id => creneauDe(id).nom).join(", ")} (avant : ${avant.map(id => creneauDe(id).nom).join(", ") || "aucun"}).` }],
+    };
+  }
+  // un créneau qui s'ouvre : son entraîneur le propose (une invitation à la fois)
+  // ancienne sauvegarde : les créneaux déjà ouverts ne font pas l'objet d'invitations
+  if (!q.creneauxProposes) q = { ...q, creneauxProposes: creneauxOuverts(q).map(c => c.id) };
+  if (!invitationEnAttente(q)) {
+    const proposes = q.creneauxProposes ?? [];
+    const dejaAttribues = creneauxAttribues(q);
+    const rang = (c: Creneau) => (c.niveau ? rangClassement(c.niveau.min) : 99);
+    const nouveau = creneauxOuverts(q).filter(c => !proposes.includes(c.id) && !dejaAttribues.includes(c.id)).sort((a, b) => rang(b) - rang(a))[0];
+    if (nouveau) {
+      q = recevoir({ ...q, creneauxProposes: [...proposes, nouveau.id] },
+        [messageInvitationCreneau(q.joueur.nom, nouveau, date, dejaAttribues.map(creneauDe), MAX_CRENEAUX_ENCADRES)]);
+    }
+  }
+  return q;
+}
+
+/**
+ * le joueur demande au directeur sportif de changer ses séances encadrées
+ * (parmi celles ouvertes à son niveau, trois au plus) ; réponse le lendemain
+ */
+export function demanderChangementCreneaux(p: Partie, ids: string[]): Partie {
+  const voulus = [...new Set(ids)];
+  if (!voulus.length || voulus.length > MAX_CRENEAUX_ENCADRES) throw new Error(`Choisis de 1 à ${MAX_CRENEAUX_ENCADRES} créneaux.`);
+  const ouverts = creneauxOuverts(p).map(c => c.id);
+  const fermes = voulus.filter(id => !ouverts.includes(id));
+  if (fermes.length) throw new Error(`Pas encore à ton niveau : ${fermes.map(id => creneauDe(id)?.nom ?? id).join(", ")}.`);
+  const actuels = creneauxAttribues(p);
+  if (voulus.length === actuels.length && voulus.every(id => actuels.includes(id))) throw new Error("Ce sont déjà tes créneaux.");
+  if (demandeEnCours(p)) throw new Error("Une demande est déjà en cours.");
+  const ordonnes = CRENEAUX_GAB.filter(c => voulus.includes(c.id));
+  const message = messageDuJoueur(FIL_ENTRAINEUR, p.joueur.nom, texteDemandeCreneaux(ordonnes), p.date, heureApres("12:30", `${p.date}|demande-creneaux`, 0, 300), "demande-creneaux");
+  return { ...p, messages: [...(p.messages ?? []), message], demandesCreneaux: [...(p.demandesCreneaux ?? []), { date: p.date, creneaux: ordonnes.map(c => c.id) }] };
+}
+
+/** pour les simulations : accepter l'invitation (à la place du créneau le moins exigeant si besoin) */
+function repondreInvitationAuto(p: Partie): Partie {
+  const m = invitationEnAttente(p);
+  if (!m?.choix) return p;
+  const rempl = m.choix.filter(c => c.id.startsWith("remplacer:"));
+  const rang = (id: string) => { const c = creneauDe(id); return c.niveau ? rangClassement(c.niveau.min) : 99; };
+  const choix = m.choix.some(c => c.id === "oui") ? "oui"
+    : rempl.sort((a, b) => rang(a.id.slice(10)) - rang(b.id.slice(10)))[0]?.id ?? "non";
+  return repondre(p, m.id, choix);
+}
 
 const formatClassements = (c: Record<Discipline, Classement>) => `${c.simple}/${c.double}/${c.mixte}`;
 
@@ -312,6 +463,10 @@ export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
   for (let j = 0; j < 42; j++) forme = avancerJourForme(forme, j % 7 === 2 ? 450 : 0);
   const classements = classementsDe(cotes, options.genre);
   const connaissances = connaissancesDeDepart(effectif, cotes, options.genre);
+  const acces: ProfilAcces = { meilleurClassement: meilleurDe(classements), genre: options.genre, equipe: null, jeune: options.profil === "jeune" };
+  const ouverts = creneauxAccessibles(acces).filter(c => c.seance === "club-dirige").map(c => c.id);
+  // à l'arrivée : le mardi adultes, et pour un jeune l'entraînement jeunes du mercredi
+  const attribues = ["mardi", ...(acces.jeune ? ["jeunes-mercredi"] : [])].filter(id => ouverts.includes(id));
   return {
     version: 8,
     graine,
@@ -325,7 +480,8 @@ export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
     historiqueCotes: [{ date: DEBUT_SAISON, cotes }],
     equipe: null,
     attributsDebutSaison: { ...options.attributs },
-    programme: { creneaux: ["mardi"], perso: {}, exceptions: {} },
+    programme: { creneaux: attribues, perso: {}, exceptions: {} },
+    creneauxAttribues: attribues, creneauxProposes: ouverts, demandesCreneaux: [],
     calendrier, inscriptions: [], resultats: [], objectifsAtteints: [],
     journal: [{ date: DEBUT_SAISON, type: "saison", texte: `${options.nom} rejoint le GAB, classé ${formatClassements(classements)}.` }],
     hasard: h.etat(),
@@ -899,7 +1055,7 @@ function appliquerInterclubs(
 export function creneauxSuivisLe(p: Partie, date: string) {
   if (enTreve(date)) return [];
   const { creneaux } = programmeDuJour(p, date);
-  return creneauxAccessibles(profilAcces(p)).filter(c => c.jour === jourSemaine(date) && creneaux.includes(c.id));
+  return creneauxDisponibles(p).filter(c => c.jour === jourSemaine(date) && creneaux.includes(c.id));
 }
 
 /** séances du jour : le joueur joue avec quelques membres présents, l'affinité monte */
@@ -945,7 +1101,7 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
     partie = { ...partie, journal: [...partie.journal, { date, type: "info", texte: "Partiels pendant deux semaines : pas de midi ni de séance perso, et une séance du club sur deux." }] };
   }
   if (jourSemaine(date) === 3) partie = examinerSelection(miseAJourClassement(partie, date), date);
-  partie = annoncerComposition(partie, date);
+  partie = gererCreneaux(annoncerComposition(partie, date), date);
   const lendemain = plusJours(date, 1);
   if (lendemain > finSaison(partie.saison ?? 0)) {
     partie = miseAJourClassement(partie, date);
@@ -966,7 +1122,8 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
  * terminerJournee.
  */
 export function avancerJour(p: Partie): Partie {
-  if (p.terminee || p.journee || p.journeeIC) return p;
+  // une invitation d'un entraîneur attend une réponse : on ne continue pas sans
+  if (p.terminee || p.journee || p.journeeIC || invitationEnAttente(p)) return p;
   const avecTirages = effectuerTirages(traiterInscriptions(p));
   const blesse = joueurBlesseLe(avecTirages, p.date);
   const forfait = blesse ? planDuJour(avecTirages, p.date).tableau : undefined;
@@ -989,7 +1146,7 @@ export function terminerJournee(p: Partie): Partie {
 /** avance jour après jour jusqu'au matin du prochain tournoi (ou la fin de saison) */
 export function avancerJusquAuTournoi(p: Partie): Partie {
   let partie = p;
-  for (let i = 0; i < 400 && !partie.terminee && !partie.journee && !partie.journeeIC; i++) partie = avancerJour(partie);
+  for (let i = 0; i < 400 && !partie.terminee && !partie.journee && !partie.journeeIC && !invitationEnAttente(partie); i++) partie = avancerJour(partie);
   return partie;
 }
 
@@ -1001,7 +1158,7 @@ export function avancerSemaine(p: Partie): Partie {
   let partie = p;
   do {
     if (partie.terminee) return partie;
-    partie = partie.journee ? terminerJournee(partie) : partie.journeeIC ? terminerJourneeIC(partie) : avancerJour(partie);
+    partie = avancerJourAuto(partie);
   } while (partie.journee || partie.journeeIC || jourSemaine(partie.date) !== 1);
   return partie;
 }
@@ -1107,16 +1264,16 @@ function vieDuJour(p: Partie, date: string, seances: SeanceProgrammee[]): Partie
   // présence aux séances encadrées : une séance de la semaine type manquée compte comme une absence
   const suivis = enTournoi ? [] : creneauxSuivisLe(p, date);
   if (!enTreve(date) && !enTournoi && !joueurBlesseLe(p, date)) {
-    const encadres = creneauxAccessibles(profilAcces(p)).filter(c => c.jour === jourSemaine(date) && c.entraineur);
+    const encadres = creneauxDisponibles(p).filter(c => c.jour === jourSemaine(date) && c.entraineur);
     for (const c of encadres) {
       const present = suivis.some(x => x.id === c.id);
       if (!present && (!p.programme.creneaux.includes(c.id) || enPartiels(p.joueur.profil, date, p.saison ?? 0))) continue;
       suivi = noterSeance(suivi, present);
-      if (!present && suivi.absencesDeSuite === 2) recus.push(messageAbsences(p.joueur.nom, date));
+      if (!present && suivi.absencesDeSuite === 2) recus.push(messageAbsences(p.joueur.nom, date, c.entraineur!));
       const enAttente = (p.messages ?? []).some(m => m.action?.type === "retour-seance" && !m.reponse && !reponseExpiree(m, date));
       if (present && !enAttente && aleaDeCle(`${p.graine}|${date}|${c.id}|retour`) < 0.3) {
         const seance = seancesDuJour(p, date).find(sp => sp.theme);
-        if (seance?.theme) recus.push(demandeRetour(p.joueur.nom, seance.theme.nom, themePourProgresser(p.etat.attributs), date, seance.variation ?? 1));
+        if (seance?.theme) recus.push(demandeRetour(p.joueur.nom, seance.theme.nom, themePourProgresser(p.etat.attributs), date, seance.variation ?? 1, c.entraineur!));
       }
     }
   }
@@ -1213,7 +1370,7 @@ export function repondre(p: Partie, id: string, choixId: string): Partie {
   switch (a?.type) {
     case "retour-seance":
       q = { ...q, entraineur: donnerRetour(q.entraineur ?? SUIVI_INITIAL, p.date, choixId === "theme" ? a.themeSouhaite : undefined, gainRetour(choixId, a.qualite ?? 1)) };
-      suite.push(reponseDe(base, ENTRAINEUR, TEXTES_RETOUR[choixId](a.themeSouhaite), p.date, apres, `${id}|reponse`));
+      suite.push(reponseDe(base, m.de, TEXTES_RETOUR[choixId](a.themeSouhaite), p.date, apres, `${id}|reponse`));
       break;
     case "plan":
       if (choixId === "appliquer") q = appliquerPlan(q, a.plan);
@@ -1266,6 +1423,13 @@ export function repondre(p: Partie, id: string, choixId: string): Partie {
         }
       } else suite.push(reponseDe(base, m.titreFil, "Pas de souci, je te raconterai !", p.date, apres, `${id}|reponse`));
       break;
+    case "creneau": {
+      const c = creneauDe(a.creneau);
+      const accepte = choixId === "oui" || choixId.startsWith("remplacer:");
+      if (accepte) q = attribuerCreneau(q, a.creneau, choixId.startsWith("remplacer:") ? choixId.slice(10) : undefined);
+      suite.push(reponseDe(base, m.de, reponseInvitationCreneau(accepte, c, `${id}|reponse`), p.date, apres, `${id}|reponse`));
+      break;
+    }
     case "invitation-verre":
       if (oui) {
         const social = q.social ?? VIE_INITIALE;
@@ -1305,13 +1469,13 @@ export function demanderPlan(p: Partie): Partie {
   });
   const plan = proposerPlan({
     date: p.date, attributs: p.etat.attributs, tournois,
-    creneauxEncadres: creneauxAccessibles(profilAcces(p)).filter(c => c.entraineur).map(c => c.id),
+    creneauxEncadres: creneauxDisponibles(p).filter(c => c.entraineur).map(c => c.id),
     creneauxActuels: p.programme.creneaux,
     nomsAttributs: Object.fromEntries(ATTRIBUTS.map(a => [a, INFOS_ATTRIBUTS[a].nom])) as Record<Attribut, string>,
   });
   const heure = heureApres("12:10", `${p.date}|plan`, 0, 40);
   const demande = messageDuJoueur(FIL_ENTRAINEUR, p.joueur.nom,
-    "Salut Nicolas ! Tu pourrais me préparer un plan d'entraînement pour les prochaines semaines ? J'aimerais progresser et préparer mes tournois.",
+    "Salut Jordan ! Tu pourrais me préparer un plan d'entraînement pour les prochaines semaines ? J'aimerais progresser et préparer mes tournois.",
     p.date, heure, "plan");
   return {
     ...p,
@@ -1510,13 +1674,13 @@ export function terminerJourneeIC(p: Partie): Partie {
 
 /** un jour de plus, en jouant d'un bloc la journée de tournoi ou d'interclubs en cours (simulations, tests) */
 export const avancerJourAuto = (p: Partie): Partie =>
-  p.journee ? terminerJournee(p) : p.journeeIC ? terminerJourneeIC(p) : avancerJour(p);
+  p.journee ? terminerJournee(p) : p.journeeIC ? terminerJourneeIC(p) : avancerJour(repondreInvitationAuto(p));
 
 /** événements qui méritent qu'on s'arrête : sélection, objectif, classement, créneau, fin de saison, tirage */
 const TYPES_MAJEURS: readonly TypeEvenement[] = ["objectif", "classement", "creneau", "saison", "tirage", "blessure"];
 export const estMajeur = (e: Evenement) => TYPES_MAJEURS.includes(e.type);
 /** messages auxquels il faut répondre avant une date */
-const ACTIONS_MAJEURES = ["sortie", "invitation-verre", "rejoindre", "depannage", "voyage"];
+const ACTIONS_MAJEURES = ["sortie", "invitation-verre", "rejoindre", "depannage", "voyage", "creneau"];
 
 /** ce qui s'est passé de majeur entre deux états de la partie */
 export function evenementsMajeurs(avant: Partie, apres: Partie): { journal: Evenement[]; messages: Message[] } {
@@ -1534,7 +1698,7 @@ export function evenementsMajeurs(avant: Partie, apres: Partie): { journal: Even
 export function avancerJusquAuLundi(p: Partie): Partie {
   let partie = p;
   do {
-    if (partie.terminee || partie.journee || partie.journeeIC) return partie;
+    if (partie.terminee || partie.journee || partie.journeeIC || invitationEnAttente(partie)) return partie;
     const avant = partie;
     partie = avancerJour(partie);
     const majeurs = evenementsMajeurs(avant, partie);

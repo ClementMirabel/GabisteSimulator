@@ -24,12 +24,23 @@ describe("créneaux du club", () => {
     expect(ids({ meilleurClassement: "R4", genre: "femme", equipe: null })).toEqual(["mardi", "mercredi-femmes"]);
   });
 
-  it("à partir de N3 : le jeudi remplace le mardi ; en équipe 1 ou 2 : + le lundi", () => {
-    expect(ids({ meilleurClassement: "N3", genre: "homme", equipe: 3 })).toEqual(["mercredi-hommes", "jeudi"]);
-    expect(ids({ meilleurClassement: "N3", genre: "homme", equipe: 2 })).toEqual(["mercredi-hommes", "jeudi", "lundi"]);
+  it("à partir de N3 : + le jeudi (le mardi s'arrête à N3) ; en équipe 1 ou 2 : + le lundi", () => {
+    expect(ids({ meilleurClassement: "N3", genre: "homme", equipe: 3 })).toEqual(["mardi", "mercredi-hommes", "jeudi"]);
+    expect(ids({ meilleurClassement: "N2", genre: "homme", equipe: 2 })).toEqual(["mercredi-hommes", "jeudi", "lundi"]);
   });
 
-  it("durées et qualité d'encadrement : mardi 2 h débutant, mercredi 1 h 30 diplômé d'État", () => {
+  it("sous D7, pas d'entraînement adultes encadré : le jeu libre des midis", () => {
+    expect(ids({ meilleurClassement: "D8", genre: "femme", equipe: null })).toEqual([]);
+  });
+
+  it("les jeunes : leurs créneaux selon leur niveau, en plus des créneaux adultes ; pas le midi", () => {
+    const jeune = (c: ProfilAcces["meilleurClassement"]) => creneauxAccessibles({ meilleurClassement: c, genre: "homme", equipe: null, jeune: true }).map(x => x.id);
+    expect(jeune("D7")).toEqual(["mardi", "jeunes-lundi", "jeunes-mercredi", "jeunes-jeudi"]);
+    expect(jeune("R5")).toEqual(["mardi", "mercredi-hommes", "jeunes-lundi", "jeunes-mardi", "jeunes-mercredi-elite", "jeunes-mercredi", "jeunes-jeudi"]);
+    expect(ids({ meilleurClassement: "R5", genre: "homme", equipe: null })).not.toContain("jeunes-lundi");
+  });
+
+  it("durées et qualité d'encadrement : mardi 2 h en grand groupe, mercredi 1 h 30 en groupe resserré", () => {
     const parId = (id: string) => seanceDuCreneau(CRENEAUX_GAB.find(c => c.id === id)!);
     expect(parId("mardi")).toMatchObject({ id: "club-dirige", duree: 120 });
     expect(parId("mercredi-hommes")).toMatchObject({ id: "club-dirige", duree: 90 });

@@ -31,7 +31,7 @@ describe("entraîneur", () => {
     p = definirJour(definirJour(p, mardi, { creneaux: [], perso: [] }), plusJours(mardi, 7), { creneaux: [], perso: [] });
     p = jusquA(p, plusJours(mardi, 8));
     expect(p.entraineur!.absences).toBe(2);
-    expect(p.messages!.some(m => m.fil === "entraineur" && /deux/.test(m.texte))).toBe(true);
+    expect(p.messages!.some(m => m.fil === "coach-elwenn" && /deux/.test(m.texte))).toBe(true);
   });
 
   it("retour sur une séance : la confiance monte, un thème demandé revient plus souvent", () => {
@@ -43,7 +43,7 @@ describe("entraîneur", () => {
     const choix = demande.choix!.some(c => c.id === "theme") ? "theme" : "top";
     p = repondre(p, demande.id, choix);
     expect(p.entraineur!.confiance).toBeGreaterThan(avant);
-    expect(p.messages!.some(m => m.moi && m.fil === "entraineur")).toBe(true);
+    expect(p.messages!.some(m => m.moi && m.fil === demande.fil)).toBe(true);
     if (choix === "theme") expect(p.entraineur!.souhait?.theme).toBe((demande.action as { themeSouhaite: string }).themeSouhaite);
     expect(() => repondre(p, demande.id, "top")).toThrow();
   });

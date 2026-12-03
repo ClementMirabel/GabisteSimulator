@@ -4,7 +4,7 @@
  * tournois. Les textes sont choisis parmi quelques variantes, de façon
  * déterministe (même partie, mêmes messages).
  */
-import { aleaDeCle, type Genre } from "./club.ts";
+import { aleaDeCle, libelleCourtCreneau, libelleLongCreneau, type Creneau, type Entraineur, type Genre } from "./club.ts";
 import type { MembreClub } from "./effectif.ts";
 import type { PlanEntrainement } from "./entraineur.ts";
 import type { GroupeClub } from "./social.ts";
@@ -19,7 +19,8 @@ export type ActionMessage =
   | { type: "sortie"; groupe: string; date: string }
   | { type: "invitation-verre"; date: string; hote: string; participants: string[] }
   | { type: "depannage"; date: string; equipe: number }
-  | { type: "voyage"; tournoiId: string; discipline: string };
+  | { type: "voyage"; tournoiId: string; discipline: string }
+  | { type: "creneau"; creneau: string };
 
 export interface ChoixMessage { id: string; libelle: string }
 
@@ -46,9 +47,21 @@ export interface Message {
   action?: ActionMessage;
 }
 
-/** personnages du club (fictifs) */
+/** personnages du club */
 export const PRESIDENT = "Le président du GAB";
-export const ENTRAINEUR = "Nicolas · entraîneur";
+
+/**
+ * les entraîneurs (encadrants publiés sur myffbad) : Elwenn, jeune
+ * entraîneur, gère ses créneaux ; Jordan, le directeur sportif, gère le
+ * reste et décide des changements de créneaux. On leur écrit sur WhatsApp.
+ */
+export const COACHS: Record<Entraineur, { fil: string; titre: string; prenom: string }> = {
+  "Jordan THIRIET": { fil: "coach-jordan", titre: "Jordan · directeur sportif", prenom: "Jordan" },
+  "Elwenn HOUHA": { fil: "coach-elwenn", titre: "Elwenn · coach", prenom: "Elwenn" },
+};
+export const DIRECTEUR_SPORTIF: Entraineur = "Jordan THIRIET";
+export const filCoach = (e: Entraineur) => ({ fil: COACHS[e].fil, titreFil: COACHS[e].titre, canal: "whatsapp" as const });
+export const ENTRAINEUR = COACHS[DIRECTEUR_SPORTIF].titre;
 export const GROUPE_CLUB = { fil: "groupe-club", titre: "GAB38 · Le club 🏸" };
 
 const choisirTexte = <T>(cle: string, variantes: readonly T[]): T => variantes[Math.floor(aleaDeCle(cle) * variantes.length)];
@@ -175,7 +188,7 @@ export function messageEntraineur(nomJoueur: string, b: BilanTournoi, date: stri
     `Belle perf contre ${b.plusBelleVictoire.adversaires} ce week-end ! C'est ce genre de match qui fait progresser.`,
   ]);
   else if (b.points >= 30) texte = `Bon week-end ${prenom} : +${b.points} points en ${b.tableau}, c'est solide. Continue !`;
-  return texte ? message({ date, canal: "sms", fil: "entraineur", titreFil: ENTRAINEUR, de: ENTRAINEUR, texte, heure: heureDe(cle, 18, 22) }, cle) : null;
+  return texte ? message({ date, ...FIL_ENTRAINEUR, de: ENTRAINEUR, texte, heure: heureDe(cle, 18, 22) }, cle) : null;
 }
 
 /** un titre en tournoi est salué sur le groupe du club */
@@ -221,17 +234,18 @@ export function reponseDe(base: Pick<Message, "fil" | "titreFil" | "canal">, de:
 
 // ---------------------------------------------------------------- entraîneur
 
-export const FIL_ENTRAINEUR = { fil: "entraineur", titreFil: ENTRAINEUR, canal: "sms" as const };
+/** la conversation avec le directeur sportif (plan, félicitations, blessures, changements de créneaux) */
+export const FIL_ENTRAINEUR = filCoach(DIRECTEUR_SPORTIF);
 
-/** après une séance encadrée, l'entraîneur demande un retour */
-export function demandeRetour(nomJoueur: string, theme: string, themeSouhaite: string, date: string, qualite = 1): Message {
+/** après une séance encadrée, l'entraîneur de la séance demande un retour */
+export function demandeRetour(nomJoueur: string, theme: string, themeSouhaite: string, date: string, qualite = 1, coach: Entraineur = DIRECTEUR_SPORTIF): Message {
   const cle = `${date}|retour`;
   // l'entraîneur laisse deviner comment la séance s'est passée : un retour sincère compte davantage
   const ressenti = qualite >= 1.1 ? choisirTexte(`${cle}|bonne`, ["Je trouve qu'on a bien bossé ce soir.", "Bonne énergie ce soir, ça faisait plaisir."])
     : qualite <= 0.9 ? choisirTexte(`${cle}|ratee`, ["Pas simple ce soir avec le monde qu'il y avait, les exercices ont un peu traîné.", "J'ai eu l'impression que ça ne prenait pas trop ce soir."])
     : "";
   return message({
-    date, ...FIL_ENTRAINEUR, de: ENTRAINEUR, heure: heureDe(cle, 21, 23),
+    date, ...filCoach(coach), de: COACHS[coach].titre, heure: heureDe(cle, 21, 23),
     texte: `${choisirTexte(cle, [
       `Salut ${prenomDe(nomJoueur)}, la séance « ${theme} » de ce soir, ça t'a plu ?`,
       `Petit retour sur la séance « ${theme} » ? J'essaie d'adapter le contenu au groupe.`,
@@ -267,11 +281,11 @@ export const TEXTES_RETOUR: Record<string, (souhait: string) => string> = {
   theme: souhait => `Bonne idée, on fera du « ${souhait.toLowerCase()} » dans les prochaines semaines.`,
 };
 
-/** l'entraîneur remarque deux absences de suite */
-export function messageAbsences(nomJoueur: string, date: string): Message {
+/** l'entraîneur du créneau remarque deux absences de suite */
+export function messageAbsences(nomJoueur: string, date: string, coach: Entraineur = DIRECTEUR_SPORTIF): Message {
   const cle = `${date}|absences`;
   return message({
-    date, ...FIL_ENTRAINEUR, de: ENTRAINEUR, heure: heureDe(cle, 21, 23),
+    date, ...filCoach(coach), de: COACHS[coach].titre, heure: heureDe(cle, 21, 23),
     texte: choisirTexte(cle, [
       `On ne t'a pas vu aux deux dernières séances ${prenomDe(nomJoueur)}, tout va bien ?`,
       `Hello, ça fait deux séances que tu n'es pas venu·e. La régularité, c'est la clé pour progresser 😉`,
@@ -367,7 +381,7 @@ export function messageSoutienEntraineur(nomJoueur: string, equipe: number, date
 const RAISONS_SELECTION: Record<string, (detail: string) => string> = {
   classement: detail => `ta cote ${detail} est au-dessus de celle de nos titulaires depuis un bon moment (on regarde aussi la saison passée)`,
   partenaire: detail => `${detail} m'a dit beaucoup de bien de toi`,
-  entraineur: () => "Nicolas me dit que tu ne rates pas une séance et que tu progresses bien",
+  entraineur: () => "Jordan me dit que tu ne rates pas une séance et que tu progresses bien",
   depannage: () => "ton dépannage nous a convaincus",
 };
 
@@ -469,4 +483,59 @@ export function messageVoyage(m: MembreClub, nomJoueur: string, tournoi: { id: s
     choix: [{ id: "oui", libelle: `Je m'inscris (${discipline}) 🚗` }, { id: "non", libelle: "Trop loin pour moi" }],
     action: { type: "voyage", tournoiId: tournoi.id, discipline },
   }, cle);
+}
+
+// ---------------------------------------------------------------- créneaux attribués
+
+/**
+ * un créneau s'ouvre au niveau du joueur : son entraîneur l'invite à venir
+ * l'essayer. Réponse obligatoire ; s'il a déjà ses trois créneaux, accepter
+ * veut dire en laisser un.
+ */
+export function messageInvitationCreneau(nomJoueur: string, c: Creneau, date: string, attribues: readonly Creneau[], max: number): Message {
+  const coach = c.entraineur!;
+  const cle = `${date}|creneau|${c.id}`;
+  const prenom = prenomDe(nomJoueur);
+  const accroche = c.id === "lundi"
+    ? `Salut ${prenom} ! Maintenant que tu es dans les deux premières équipes, ta place est aussi le lundi soir (19h30-21h30), à l'entraînement des équipes 1 et 2. Tu viens ?`
+    : choisirTexte(cle, [
+      `Salut ${prenom}, j'ai vu que tu progresses bien 👀 Ça te dirait de venir essayer l'${libelleLongCreneau(c)} ?`,
+      `Hello ${prenom} ! Avec ton nouveau niveau, l'${libelleLongCreneau(c)} serait parfait pour toi. Tu veux venir essayer ?`,
+    ]);
+  const plein = attribues.length >= max;
+  return message({
+    date, ...filCoach(coach), de: COACHS[coach].titre, heure: heureDe(cle, 18, 22),
+    texte: `${accroche}${plein ? ` Tu as déjà ${max} créneaux encadrés, il faudrait en laisser un.` : " Ce serait dès la semaine prochaine."}`,
+    choix: [
+      ...(plein
+        ? attribues.map(x => ({ id: `remplacer:${x.id}`, libelle: `Oui, à la place du ${libelleCourtCreneau(x).replace(/^le /, "")}` }))
+        : [{ id: "oui", libelle: "Oui avec plaisir, je serai là ! 💪" }]),
+      { id: "non", libelle: "Non merci, pas pour l'instant" },
+    ],
+    action: { type: "creneau", creneau: c.id },
+  }, cle);
+}
+
+export const reponseInvitationCreneau = (accepte: boolean, c: Creneau, cle: string) => accepte
+  ? choisirTexte(cle, [`Top, à ${libelleCourtCreneau(c).replace(/^le /, "")} alors ! 🙌`, `Super, je t'ajoute au groupe. À ${libelleCourtCreneau(c).replace(/^le /, "")} !`])
+  : choisirTexte(cle, ["Pas de souci, la porte reste ouverte. Dis-moi si tu changes d'avis.", "Ok, aucun problème. Si un jour ça te tente, fais-moi signe."]);
+
+const enumerer = (xs: readonly string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} et ${xs.at(-1)}`);
+
+/** le joueur demande au directeur sportif de changer ses créneaux */
+export const texteDemandeCreneaux = (creneaux: readonly Creneau[]) =>
+  `Salut ${COACHS[DIRECTEUR_SPORTIF].prenom}, est-ce qu'à partir de la semaine prochaine je pourrais changer mes créneaux pour ${enumerer(creneaux.map(libelleCourtCreneau))} ?`;
+
+/** la réponse du directeur sportif à une demande de changement */
+export function reponseDemandeCreneaux(accepte: boolean, raison: "frequence" | "assiduite" | "confiance", creneaux: readonly Creneau[], date: string): Message {
+  const cle = `${date}|creneaux|reponse`;
+  const texte = accepte
+    ? choisirTexte(cle, [
+      `Ok pour moi 👍 À partir de lundi : ${enumerer(creneaux.map(libelleCourtCreneau))}. Je préviens les autres.`,
+      `Ça marche, on fait comme ça dès lundi. Bon entraînement !`,
+    ])
+    : raison === "frequence" ? "On a déjà changé tes créneaux il y a peu. On garde l'organisation actuelle un moment, on en reparle dans quelques semaines."
+    : raison === "assiduite" ? "Montre-moi d'abord que tu es régulier·e sur tes créneaux actuels, et on en reparle."
+    : "Je préfère attendre un peu : je ne te connais pas encore assez pour bouger les groupes. Continue comme ça !";
+  return message({ date, ...FIL_ENTRAINEUR, de: ENTRAINEUR, heure: heureDe(cle, 12, 21), texte }, cle);
 }

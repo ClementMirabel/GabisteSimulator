@@ -18,16 +18,18 @@ const lier = (p: Partie, id: string, affinite = 80): Partie => ({ ...p, relation
 
 describe("créneaux des membres", () => {
   const p = partie();
-  it("le mercredi demande R5, le jeudi N3, le lundi les équipes 1 et 2 ; les jeunes ne viennent pas le midi", () => {
+  it("le mardi D7 à N3, le mercredi R5, le jeudi N3, le lundi les équipes 1 et 2 ; les jeunes ne viennent pas le midi", () => {
     for (const m of p.effectif) {
       const c = m.creneaux ?? [];
       if (c.some(x => x.startsWith("mercredi"))) expect(meilleur(m)).toBeGreaterThanOrEqual(rangClassement("R5"));
       if (c.includes("mercredi-hommes")) expect(m.genre).toBe("homme");
+      if (c.includes("mardi")) expect(meilleur(m)).toBeGreaterThanOrEqual(rangClassement("D7"));
+      if (c.includes("mardi")) expect(meilleur(m)).toBeLessThanOrEqual(rangClassement("N3"));
       if (c.includes("jeudi")) expect(meilleur(m)).toBeGreaterThanOrEqual(rangClassement("N3"));
       if (c.includes("lundi")) expect([1, 2]).toContain(m.equipe);
       if (m.jeune) expect(c.some(x => x.startsWith("midi"))).toBe(false);
     }
-    expect(p.effectif.filter(m => m.creneaux?.includes("mardi")).length).toBeGreaterThan(100);
+    expect(p.effectif.filter(m => m.creneaux?.includes("mardi")).length).toBeGreaterThan(40);
   });
 });
 

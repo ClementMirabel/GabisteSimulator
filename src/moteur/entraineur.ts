@@ -83,6 +83,26 @@ export function donnerRetour(s: SuiviEntraineur, date: string, themeSouhaite?: s
   };
 }
 
+/**
+ * chances que le directeur sportif accepte une demande de changement de
+ * créneaux : la confiance et l'assiduité aident, les demandes à répétition
+ * agacent (chacune des deux derniers mois retire un quart des chances)
+ */
+export function chancesChangement(confiance: number, presence: number | null, demandesRecentes: number): number {
+  const x = 0.25 + (borner(confiance) / 100) * 0.6 + ((presence ?? 0.8) - 0.8) * 1.2 - 0.25 * demandesRecentes;
+  return Math.max(0.05, Math.min(0.95, x));
+}
+
+/** ce qui pèse le plus dans un refus */
+export function raisonRefus(_confiance: number, presence: number | null, demandesRecentes: number): "frequence" | "assiduite" | "confiance" {
+  if (demandesRecentes > 0) return "frequence";
+  if (presence != null && presence < 0.75) return "assiduite";
+  return "confiance";
+}
+
+/** fenêtre (jours) sur laquelle on compte les demandes de changement récentes */
+export const FENETRE_DEMANDES = 60;
+
 export const peutDemanderPlan = (s: SuiviEntraineur, date: string) =>
   s.confiance >= SEUIL_PLAN && (!s.dernierPlan || plusJours(s.dernierPlan, DELAI_PLAN) <= date);
 

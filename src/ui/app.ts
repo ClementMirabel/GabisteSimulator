@@ -13,12 +13,13 @@ import {
   type Tournoi,
 } from "../moteur/calendrier.ts";
 import { CLASSEMENTS, type Classement } from "../moteur/classements.ts";
-import { CRENEAUX_GAB, OBJECTIFS_CLUB, type Genre } from "../moteur/club.ts";
+import { CRENEAUX_GAB, MAX_CRENEAUX_ENCADRES, OBJECTIFS_CLUB, type Genre } from "../moteur/club.ts";
 import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
 import { DISCIPLINES, SEUILS_COTE, classementDeCote, probaVictoire, type Discipline } from "../moteur/niveau.ts";
 import {
   avancerJour, avancerJusquAuTournoi, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
   lectureForme, lireFil, modifiable, etatSelection, planDisponible, choisirPlan, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, rencontreAVenir, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
+  creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
   AU_CHOIX, partenairesPossibles, projeterForme, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
 import { CATALOGUE, chargeDe, typeSeance, type FamilleSeance, type SeanceProgrammee } from "../moteur/seances.ts";
@@ -493,16 +494,19 @@ function optionsSeances(): string {
 
 /** créneaux d'un jour de la semaine visibles par le joueur (accessibles, ou entraînements verrouillés) */
 function creneauxDuJour(p: Partie, js: number) {
-  const accessibles = new Set(CRENEAUX_GAB.filter(c => c.accessible(profilAcces(p))).map(c => c.id));
-  return CRENEAUX_GAB.filter(c => c.jour === js && (!c.genre || c.genre === p.joueur.genre) && (accessibles.has(c.id) || c.seance === "club-dirige"))
+  const disponibles = new Set(creneauxDisponibles(p).map(c => c.id));
+  const ouverts = new Set(creneauxOuverts(p).map(c => c.id));
+  const jeune = !!profilAcces(p).jeune;
+  return CRENEAUX_GAB.filter(c => c.jour === js && (!c.genre || c.genre === p.joueur.genre) && (!c.jeunes || jeune) && (disponibles.has(c.id) || c.seance === "club-dirige"))
     .sort((a, b) => a.debut.localeCompare(b.debut))
-    .map(c => ({ c, ok: accessibles.has(c.id) }));
+    // un créneau ouvert à son niveau mais pas attribué : à demander au directeur sportif
+    .map(c => ({ c, ok: disponibles.has(c.id), aDemander: !disponibles.has(c.id) && ouverts.has(c.id) }));
 }
 
 function editeurJour(p: Partie, js: number, creneauxCoches: string[], perso: SeanceProgrammee[], cible: string): string {
-  return `${creneauxDuJour(p, js).map(({ c, ok }) => `<label class="creneau ${ok ? "" : "verrou"}" title="${esc(c.conditions)}">
+  return `${creneauxDuJour(p, js).map(({ c, ok, aDemander }) => `<label class="creneau ${ok ? "" : "verrou"}" title="${esc([c.nom, c.entraineur, c.salle, c.conditions].filter(Boolean).join(" · "))}">
       <input type="checkbox" data-action="creneau" data-cible="${cible}" data-id="${c.id}" ${creneauxCoches.includes(c.id) && ok ? "checked" : ""} ${ok ? "" : "disabled"}>
-      <span>${c.seance === "jeu-libre" ? "Jeu libre" : "Club"} ${c.debut.replace(":", "h")}${ok ? "" : ` · ${esc(c.conditions)}`}</span>
+      <span>${c.seance === "jeu-libre" ? "Jeu libre" : c.jeunes ? "Jeunes" : "Club"} ${c.debut.replace(":", "h")}${c.entraineur ? ` · ${esc(c.entraineur.split(" ")[0])}` : ""}${ok ? "" : aDemander ? " · à demander à Jordan" : ` · ${esc(c.conditions)}`}</span>
     </label>`).join("")}
     ${perso.map((sp, i) => `<div class="perso">${esc(typeSeance(sp.id).nom)} <button class="retirer" data-action="retirer-perso" data-cible="${cible}" data-i="${i}" aria-label="Retirer">×</button></div>`).join("")}
     <select data-action="ajouter-perso" data-cible="${cible}"><option value="">+ séance perso</option>${optionsSeances()}</select>`;
@@ -1454,7 +1458,10 @@ function ecranPartie(p: Partie): string {
     : onglet === "entrainement" && !fin ? ongletEntrainement(p) : onglet === "tournois" && !fin ? ongletTournois(p)
     : onglet === "club" ? ongletClub(p) : ongletAccueil(p);
   const aVenir = p.inscriptions.some(i => (tournoiDe(p, i.tournoiId)?.date ?? "") >= plusJours(p.date, -1)) || rencontreAVenir(p);
-  const boutons = fin ? "" : p.journee ? `<span class="pastille gros">Jour de tournoi</span>` : p.journeeIC ? `<span class="pastille gros">Jour d'interclubs</span>` : `<div class="avancer">
+  const invitation = invitationEnAttente(p);
+  const boutons = fin ? "" : p.journee ? `<span class="pastille gros">Jour de tournoi</span>` : p.journeeIC ? `<span class="pastille gros">Jour d'interclubs</span>`
+    : invitation ? `<div class="avancer"><button class="principal" data-action="tel-ouvrir" data-canal="${invitation.canal}" data-fil="${esc(invitation.fil)}"
+        title="Une réponse est attendue avant de continuer">📩 Répondre à ${esc(invitation.titreFil.split(" · ")[0])}</button></div>` : `<div class="avancer">
       <button data-action="jour" title="Passer au lendemain">Jour suivant</button>
       <button data-action="jusquau" ${aVenir ? "" : "disabled"} title="${aVenir ? "Avancer jusqu'au matin de ton prochain tournoi ou de ta prochaine rencontre d'interclubs" : "Aucun tournoi ni rencontre à venir"}">Jusqu'au prochain match</button>
       <button class="principal" data-action="suivante" title="Avancer jusqu'à lundi prochain (arrêt le matin d'un jour de match)">Semaine suivante →</button>
@@ -1496,14 +1503,35 @@ function blocEntraineur(p: Partie): string {
   const taux = tauxPresence(s);
   const actions = actionsTelephone(p);
   return `<section class="carte entraineur">
-    <h2>Nicolas, ton entraîneur</h2>
+    <h2>Tes entraîneurs</h2>
+    <p class="discret">Elwenn, jeune entraîneur, gère ses créneaux ; Jordan, le directeur sportif, gère le reste et décide des changements de créneaux. La confiance ci-dessous est celle de Jordan.</p>
     <div class="ligne-entraineur"><span>Confiance</span>${barre(s.confiance, 100, s.confiance >= SEUIL_PLAN ? "ok" : "")}<b>${Math.round(s.confiance)}</b></div>
     <p class="discret">Présence aux séances encadrées : <b>${taux == null ? "pas encore de séance" : `${Math.round(taux * 100)} %`}</b>${taux == null ? "" : ` (${s.presences} sur ${s.presences + s.absences})`}
       · ${s.retours} retour${s.retours > 1 ? "s" : ""} donné${s.retours > 1 ? "s" : ""}${s.souhait && s.souhait.jusquau >= p.date ? ` · thème demandé : <b>${esc(s.souhait.theme.toLowerCase())}</b> jusqu'au ${dateCourte(s.souhait.jusquau).replace(/\.$/, "")}` : ""}.</p>
     <p class="discret">Plus il te fait confiance, plus tu tires de ses séances (de −10 % à +10 %). À partir de ${SEUIL_PLAN}, il te prépare un plan autour de tes tournois.
       La confiance s'érode chaque semaine : viens régulièrement, et réponds-lui franchement (après une séance ratée, un retour constructif vaut mieux qu'un « top »).</p>
     <button data-action="tel-plan" ${actions.plan.possible ? "" : "disabled"} title="${esc(actions.plan.possible ? "Lui demander un plan pour les quatre prochaines semaines" : actions.plan.raison)}">📋 Demander un plan d'entraînement</button>
+    ${blocCreneaux(p)}
   </section>`;
+}
+
+/** les séances encadrées attribuées, et la demande de changement au directeur sportif */
+function blocCreneaux(p: Partie): string {
+  const attribues = creneauxAttribues(p);
+  const ouverts = creneauxOuverts(p);
+  const enCours = demandeEnCours(p);
+  const nom = (id: string) => CRENEAUX_GAB.find(c => c.id === id)!;
+  const fini = p.terminee || !!p.journee || !!p.journeeIC;
+  return `<h3>Tes créneaux encadrés (${attribues.length}/${MAX_CRENEAUX_ENCADRES})</h3>
+    <ul class="creneaux-attribues">${attribues.map(id => { const c = nom(id); return `<li>${esc(c.nom)} · ${c.debut.replace(":", "h")}-${c.fin.replace(":", "h")} · ${esc(c.entraineur!.split(" ")[0])}</li>`; }).join("") || "<li>Aucun pour l'instant</li>"}</ul>
+    ${enCours ? `<p class="discret">${enCours.reponse === "acceptee" ? `✓ Changement accepté, effectif le ${dateCourte(enCours.effet!).replace(/\.$/, "")}.` : "Demande envoyée à Jordan, réponse attendue demain."}</p>`
+      : ouverts.length > attribues.length || ouverts.some(c => !attribues.includes(c.id)) ? `
+    <details class="demande-creneaux"><summary>Demander à Jordan de changer mes créneaux</summary>
+      <p class="discret">Coche jusqu'à ${MAX_CRENEAUX_ENCADRES} créneaux parmi ceux ouverts à ton niveau. Il décide selon sa confiance, ton assiduité, et le nombre de demandes que tu lui as déjà faites.</p>
+      ${ouverts.map(c => `<label class="creneau"><input type="checkbox" name="demande-creneau" value="${c.id}" ${attribues.includes(c.id) ? "checked" : ""}>
+        <span>${esc(c.nom)} · ${c.debut.replace(":", "h")} · ${esc(c.entraineur!.split(" ")[0])}</span></label>`).join("")}
+      <button data-action="demande-creneaux" ${fini ? "disabled" : ""}>Envoyer la demande à Jordan</button>
+    </details>` : ""}`;
 }
 
 /** fin de saison : classement, tableaux joués, montées et descentes des équipes, puis la saison suivante */
@@ -1652,8 +1680,13 @@ function surClic(ev: Event) {
     case "tel-repondre": return agir(() => repondre(p, el.dataset.id!, el.dataset.choix!));
     case "tel-verre": return agir(() => proposerVerre(p));
     case "tel-plan":
-      Object.assign(telephone, { ouvert: true, app: "sms", fil: "entraineur" }); nouveauxMessages = [];
-      return agir(() => lireFil(demanderPlan(p), "entraineur"));
+      Object.assign(telephone, { ouvert: true, app: "whatsapp", fil: "coach-jordan" }); nouveauxMessages = [];
+      return agir(() => lireFil(demanderPlan(p), "coach-jordan"));
+    case "demande-creneaux": {
+      const ids = [...document.querySelectorAll<HTMLInputElement>('input[name="demande-creneau"]:checked')].map(x => x.value);
+      Object.assign(telephone, { ouvert: true, app: "whatsapp", fil: "coach-jordan" }); nouveauxMessages = [];
+      return agir(() => lireFil(demanderChangementCreneaux(p, ids), "coach-jordan"));
+    }
     case "f-ville": filtres.ville = el.dataset.ville && filtres.ville !== el.dataset.ville ? el.dataset.ville : null; return rendre();
     case "f-defaut":
       Object.assign(filtres, { disciplines: new Set(DISCIPLINES), niveaux: null, ouvert: true, bientot: true, places: false, inscrits: false, rayon: 150, mois: "", ville: null, recherche: "" });

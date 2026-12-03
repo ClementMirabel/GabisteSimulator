@@ -22,9 +22,9 @@ describe("profils de départ", () => {
 
   it("le jeune n'a pas le midi (il est en cours) mais a son entraînement jeunes", () => {
     const ids = (p: Partie) => creneauxAccessibles(profilAcces(p)).map(c => c.id);
-    expect(ids(partie("jeune"))).toContain("jeunes");
+    expect(ids(partie("jeune"))).toContain("jeunes-mercredi");
     expect(ids(partie("jeune")).some(c => c.startsWith("midi"))).toBe(false);
-    expect(ids(partie("adulte"))).not.toContain("jeunes");
+    expect(ids(partie("adulte"))).not.toContain("jeunes-mercredi");
     expect(ids(partie("adulte"))).toContain("midi-1");
   });
 
@@ -39,7 +39,7 @@ describe("profils de départ", () => {
 
   it("à programme égal, un jeune progresse plus vite qu'un adulte ; l'âge avance d'un an par saison", () => {
     const saison = (p: Partie) => { while (!p.terminee) p = avancerSemaine(p); return p; };
-    const jeune = saison({ ...partie("jeune"), programme: { creneaux: ["mardi", "jeunes"], perso: {}, exceptions: {} } });
+    const jeune = saison({ ...partie("jeune"), programme: { creneaux: ["mardi", "jeunes-mercredi"], perso: {}, exceptions: {} } });
     const adulte = saison({ ...partie("adulte"), programme: { creneaux: ["mardi", "midi-1"], perso: {}, exceptions: {} } });
     expect(moyenne(jeune) - moyenne(partie("jeune"))).toBeGreaterThan(moyenne(adulte) - moyenne(partie("adulte")));
     expect(saisonSuivante(jeune).joueur.age).toBe(jeune.joueur.age! + 1);
