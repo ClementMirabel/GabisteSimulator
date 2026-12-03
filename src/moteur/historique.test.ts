@@ -53,7 +53,8 @@ describe("données historiques", () => {
     let invitation;
     for (let i = 0; i < 120 && !invitation; i++) {
       p = avancerJourAuto(p);
-      invitation = p.messages!.find(m => m.action?.type === "voyage" && !m.reponse);
+      // les gros tournois lointains (les membres proposent aussi des tournois proches)
+      invitation = p.messages!.find(m => m.action?.type === "voyage" && !m.reponse && p.calendrier.find(t => t.id === (m.action as { tournoiId: string }).tournoiId)!.distance > 200);
     }
     expect(invitation).toBeDefined();
     const action = invitation!.action as { tournoiId: string };

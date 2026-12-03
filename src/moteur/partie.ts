@@ -38,7 +38,7 @@ import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
   messageConnaissance, messageInvitationVerre, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
-  PRESIDENT, messageAnnulation, messageEvenement, messageStage, messagePlanningJeunes, messageRenfort,
+  PRESIDENT, messageAnnulation, messageEvenement, messageStage, messagePlanningJeunes, messageRenfort, messagePropositionTournoi,
   messageInvitationCreneau, reponseInvitationCreneau, texteDemandeCreneaux, reponseDemandeCreneaux,
   filEquipe, messageRefusPartenaire, messageVoyage, messageBlessure, messageComposition, messageDepannage, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
 } from "./messages.ts";
@@ -1223,7 +1223,7 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
   }, date);
   partie = vieDuJour(partie, date, seances);
   partie = proposerDepannage(blessuresDuJour(partie, date, charge, matin, seances.some(sp => sp.id === "match-competition")), date);
-  if (jourSemaine(date) === 1) partie = proposerPlanningJeunes(proposerVoyage(partie, date), date);
+  if (jourSemaine(date) === 1) partie = proposerTournoiEntreMembres(proposerPlanningJeunes(proposerVoyage(partie, date), date), date);
   if (p.joueur.profil === "etudiant" && periodesPartiels(p.saison ?? 0).some(x => x.debut === plusJours(date, 1))) {
     partie = { ...partie, journal: [...partie.journal, { date, type: "info", texte: "Partiels pendant deux semaines : pas de midi ni de séance perso, et une séance du club sur deux." }] };
   }
@@ -1604,7 +1604,7 @@ export function repondre(p: Partie, id: string, choixId: string): Partie {
           const avecLui = membre && d !== "simple" && t && partenairesPossibles(q, t, d).some(x => x.id === membre.id);
           q = inscrire(q, a.tournoiId, [d], avecLui ? { [d]: membre!.id } : {});
           if (membre) q = rapprocher(q, [{ id: membre.id, gain: 3 }], p.date);
-          suite.push(reponseDe(base, m.titreFil, "Top ! Je passe te prendre, départ tôt le samedi matin 🚗", p.date, apres, `${id}|reponse`));
+          suite.push(reponseDe(base, m.titreFil, t && t.distance > 150 ? "Top ! Je passe te prendre, départ tôt le samedi matin 🚗" : "Top, c'est fait ! On va tout casser 💪", p.date, apres, `${id}|reponse`));
         } catch (e) {
           suite.push(reponseDe(base, m.titreFil, `Ah mince : ${(e as Error).message}. Une prochaine fois !`, p.date, apres, `${id}|reponse`));
         }
@@ -2310,3 +2310,34 @@ export function evenementsDe(p: Partie) {
 /** le joueur joue le tournoi commun du week-end club, auquel il a dit venir */
 export const auDeplacementClub = (p: Partie, t: Tournoi): boolean =>
   (p.agenda?.evenements ?? []).includes("deplacement") && tournoiDuDeplacement(p)?.id === t.id;
+
+// ---------------------------------------------------------------- les membres proposent des tournois
+
+/** chance, chaque lundi, qu'un membre propose un tournoi proche au joueur */
+export const CHANCE_PROPOSITION_TOURNOI = 0.3;
+
+/**
+ * un membre qui apprécie le joueur (partenaire possible) lui propose de
+ * faire équipe sur un tournoi proche, dans deux à huit semaines ; pas si le
+ * joueur a déjà un tournoi dans les trois semaines, ni une proposition en
+ * attente
+ */
+function proposerTournoiEntreMembres(p: Partie, date: string): Partie {
+  if (aleaDeCle(`${p.graine}|${date}|proposition`) >= CHANCE_PROPOSITION_TOURNOI) return p;
+  const enAttente = (p.messages ?? []).some(m => m.action?.type === "voyage" && !m.reponse && !reponseExpiree(m, date));
+  const bientot = p.inscriptions.some(i => { const t = tournoiDe(p, i.tournoiId); return !!t && t.date >= date && t.date <= plusJours(date, 21); });
+  if (enAttente || bientot) return p;
+  const deja = new Set([...p.inscriptions.map(i => i.tournoiId), ...(p.messages ?? []).flatMap(x => (x.action?.type === "voyage" ? [x.action.tournoiId] : []))]);
+  const proches = p.calendrier.filter(t => !deja.has(t.id) && t.distance <= 80 && t.date >= plusJours(date, 12) && t.date <= plusJours(date, 56)
+    && (!t.jeunes || categorieJeune(p) != null));
+  const idees: { t: Tournoi; d: Discipline; m: MembreClub }[] = [];
+  for (const t of proches) {
+    for (const d of ["double", "mixte"] as const) {
+      if (!t.disciplines.includes(d) || etatInscription(p, t, d) !== "ouverte" || planDuJour(p, dateDuTableau(t, d)).tableau) continue;
+      for (const m of partenairesPossibles(p, t, d)) if (!partenaireDejaPris(p, t, d, m)) idees.push({ t, d, m });
+    }
+  }
+  if (!idees.length) return p;
+  const { t, d, m } = idees[Math.floor(aleaDeCle(`${p.graine}|${date}|idee`) * idees.length)];
+  return recevoir(p, [messagePropositionTournoi(m, p.joueur.nom, { id: t.id, nom: libelleTournoi(t), date: t.date }, NOMS_DISCIPLINES[d], date)]);
+}

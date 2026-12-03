@@ -159,3 +159,25 @@ describe("vie sociale et compétition", () => {
     expect(verreLaVeille({ ...p, social: { groupes: [], sorties: [{ ...p.social.sorties[0], participants: [] }] } }, "2026-10-03")).toBe(false);
   });
 });
+
+describe("les membres proposent des tournois", () => {
+  it("un partenaire possible propose un tournoi proche en double ou en mixte ; accepter inscrit le joueur avec lui", async () => {
+    const { avancerJourAuto, repondre, AU_CHOIX } = await import("./partie");
+    let p = partie(2);
+    // quelques membres qui l'apprécient déjà
+    const amis = p.effectif.filter(m => !m.jeune && m.equipe == null).slice(0, 12);
+    p = { ...p, relations: Object.fromEntries(amis.map(m => [m.id, { affinite: 70, seances: 10, matchs: 0 }])) };
+    let proposition;
+    for (let i = 0; i < 150 && !proposition; i++) {
+      p = avancerJourAuto(p);
+      proposition = p.messages!.find(m => m.action?.type === "voyage" && !m.reponse && /ensemble|quelqu'un/.test(m.texte));
+    }
+    expect(proposition).toBeDefined();
+    const action = proposition!.action as { tournoiId: string; discipline: "double" | "mixte" };
+    p = repondre(p, proposition!.id, "oui");
+    const ins = p.inscriptions.find(x => x.tournoiId === action.tournoiId)!;
+    expect(ins.disciplines).toContain(action.discipline);
+    expect(ins.partenaires?.[action.discipline]).toBe(proposition!.fil);
+    expect(ins.partenaires?.[action.discipline]).not.toBe(AU_CHOIX);
+  });
+});

@@ -622,3 +622,19 @@ export function messageRenfort(capitaine: MembreClub, nomJoueur: string, equipe:
     action: { type: "depannage", date: dateRencontre, equipe, renfort: true },
   }, cle);
 }
+
+/** un membre qui apprécie le joueur lui propose de faire équipe sur un tournoi proche */
+export function messagePropositionTournoi(m: MembreClub, nomJoueur: string, tournoi: { id: string; nom: string; date: string }, discipline: string, date: string): Message {
+  const cle = `${date}|${tournoi.id}|proposition|${m.id}`;
+  const jour = `${Number(tournoi.date.slice(8, 10))}/${tournoi.date.slice(5, 7)}`;
+  return message({
+    date, canal: "whatsapp", fil: m.id, titreFil: m.nom, de: m.nom, heure: heureDe(cle, 12, 22),
+    texte: choisirTexte(cle, [
+      `Hello ${prenomDe(nomJoueur)} ! Je m'inscris au ${tournoi.nom} le ${jour}. On fait le ${discipline} ensemble ? 🏸`,
+      `Ça te dit le ${tournoi.nom} le ${jour} ? Je cherche quelqu'un pour le ${discipline}, j'ai pensé à toi 😉`,
+      `Dispo le ${jour} ? Il y a le ${tournoi.nom}, ce serait cool de jouer le ${discipline} ensemble !`,
+    ]),
+    choix: [{ id: "oui", libelle: `Carrément, inscris-nous en ${discipline} ! 🙌` }, { id: "non", libelle: "Pas dispo ce week-end" }],
+    action: { type: "voyage", tournoiId: tournoi.id, discipline },
+  }, cle);
+}
