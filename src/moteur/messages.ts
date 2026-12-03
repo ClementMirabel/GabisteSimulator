@@ -8,6 +8,7 @@ import { aleaDeCle, libelleCourtCreneau, libelleLongCreneau, type Creneau, type 
 import type { MembreClub } from "./effectif.ts";
 import type { PlanEntrainement } from "./entraineur.ts";
 import type { GroupeClub } from "./social.ts";
+import type { Annulation, EvenementClub, Stage } from "./agenda.ts";
 
 export type Canal = "mail" | "sms" | "whatsapp";
 
@@ -20,7 +21,10 @@ export type ActionMessage =
   | { type: "invitation-verre"; date: string; hote: string; participants: string[] }
   | { type: "depannage"; date: string; equipe: number }
   | { type: "voyage"; tournoiId: string; discipline: string }
-  | { type: "creneau"; creneau: string };
+  | { type: "creneau"; creneau: string }
+  | { type: "evenement"; id: string; date: string }
+  | { type: "stage"; id: string; date: string }
+  | { type: "planning-jeunes"; tournois: string[] };
 
 export interface ChoixMessage { id: string; libelle: string }
 
@@ -548,4 +552,62 @@ export function reponseDemandeCreneaux(accepte: boolean, raison: "frequence" | "
     : raison === "assiduite" ? "Montre-moi d'abord que tu es régulier·e sur tes créneaux actuels, et on en reparle."
     : "Je préfère attendre un peu : je ne te connais pas encore assez pour bouger les groupes. Continue comme ça !";
   return message({ date, ...FIL_ENTRAINEUR, de: ENTRAINEUR, heure: heureDe(cle, 12, 21), texte }, cle);
+}
+
+// ---------------------------------------------------------------- agenda du club
+
+const JOURS_AGENDA = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const MOIS_AGENDA = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const jourLong = (iso: string) => `${JOURS_AGENDA[new Date(iso + "T00:00:00Z").getUTCDay()]} ${Number(iso.slice(8, 10))} ${MOIS_AGENDA[Number(iso.slice(5, 7)) - 1]}`;
+
+/** le club annonce un créneau annulé sur son groupe */
+export function messageAnnulation(a: Annulation): Message {
+  const cle = `${a.date}|annulation`;
+  return message({
+    date: a.annonce, canal: "whatsapp", fil: GROUPE_CLUB.fil, titreFil: GROUPE_CLUB.titre, de: PRESIDENT, heure: heureDe(cle, 9, 19),
+    texte: `⚠️ Créneaux annulés ${jourLong(a.date)} ${a.plage === "soir" ? "en soirée" : "toute la journée"} à ${a.salle.replace("Centre Sportif ", "")} : ${a.raison}. Désolés pour la gêne, on se retrouve aux créneaux suivants !`,
+  }, cle);
+}
+
+/** le club invite ses adhérents à un événement */
+export function messageEvenement(e: EvenementClub, date: string): Message {
+  const cle = `${e.date}|${e.id}|invitation`;
+  return message({
+    date, canal: "whatsapp", fil: GROUPE_CLUB.fil, titreFil: GROUPE_CLUB.titre, de: PRESIDENT, heure: heureDe(cle, 10, 20),
+    texte: `📣 ${e.nom} ${e.fin ? `le week-end du ${jourLong(e.date)}` : `${jourLong(e.date)}`} : ${e.description}. ${e.occupeClemenceau ? "Les créneaux du soir à Clemenceau sont libérés pour l'occasion. " : ""}Inscrivez-vous, ce sera l'occasion de croiser les joueurs des autres créneaux ! 🙌`,
+    choix: [{ id: "oui", libelle: e.femmes ? "Je viens avec une copine 💃" : "Je m'inscris 🙋" }, { id: "non", libelle: "Pas cette fois" }],
+    action: { type: "evenement", id: e.id, date: e.date },
+  }, cle);
+}
+
+/** le club propose un stage pendant les vacances */
+export function messageStage(st: Stage, nomJoueur: string, date: string): Message {
+  const cle = `${st.debut}|${st.id}|mail`;
+  return message({
+    date, canal: "mail", fil: "stages", titreFil: "GAB · Stages", de: "GAB · Stages", heure: heureDe(cle, 9, 18),
+    objet: st.nom,
+    texte: `Bonjour ${prenomDe(nomJoueur)},
+
+Le club organise un ${st.nom.toLowerCase()} du ${jourLong(st.debut)} au ${jourLong(st.fin)}, de 9 h à 16 h, encadré par ${st.entraineur.split(" ")[0]}.
+${st.niveau === "performance" ? "Ouvert aux jeunes et aux adultes classés D8 et plus : technique, physique, matchs à thème, avec un groupe resserré." : "Ouvert aux jeunes et aux adultes jusqu'à D8 : les bases techniques, beaucoup de volume, dans la bonne humeur."}
+
+Quatre journées complètes : de quoi progresser vite, et rencontrer d'autres joueurs du club.
+
+Sportivement,
+Le pôle stages du GAB`,
+    choix: [{ id: "oui", libelle: "Je m'inscris aux 4 jours ✅" }, { id: "non", libelle: "Pas cette fois" }],
+    action: { type: "stage", id: st.id, date: st.debut },
+  }, cle);
+}
+
+/** Jordan organise le planning des gros tournois d'un jeune bien classé, et l'y accompagne */
+export function messagePlanningJeunes(nomJoueur: string, tournois: readonly { id: string; nom: string; date: string }[], date: string): Message {
+  const cle = `${date}|planning-jeunes`;
+  const liste = tournois.map(t => `• ${t.nom}, le ${Number(t.date.slice(8, 10))}/${t.date.slice(5, 7)}`).join("\n");
+  return message({
+    date, ...FIL_ENTRAINEUR, de: ENTRAINEUR, heure: heureDe(cle, 18, 21),
+    texte: `Salut ${prenomDe(nomJoueur)} ! Avec ton niveau, je te propose ce programme de gros tournois pour les semaines à venir :\n${liste}\nJe m'occupe des inscriptions et je viens te coacher sur place 💪`,
+    choix: [{ id: "oui", libelle: "Carrément, merci Jordan ! 🔥" }, { id: "non", libelle: "Pas cette fois, je préfère souffler" }],
+    action: { type: "planning-jeunes", tournois: tournois.map(t => t.id) },
+  }, cle);
 }

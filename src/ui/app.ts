@@ -21,7 +21,7 @@ import {
   avancerJour, avancerJusquAuTournoi, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
   lectureForme, lireFil, modifiable, etatSelection, planDisponible, choisirPlan, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, rencontreAVenir, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
-  conflitsInterclubs, pressionDuProchainMatch,
+  conflitsInterclubs, pressionDuProchainMatch, categorieJeune,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
   AU_CHOIX, partenairesPossibles, projeterForme, type RencontreDuJour, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
 } from "../moteur/partie.ts";
@@ -418,6 +418,9 @@ function calendrierMois(p: Partie, cliquable: boolean): string {
       plan.interclubs?.score ? etiquetteIC(plan.interclubs, false) : ""].join("") : [
       plan.tableau ? `<div class="etiquette-tournoi" title="${esc(libelleTournoi(plan.tableau.tournoi))}">${esc(plan.tableau.tournoi.ville)}<span>${plan.tableau.tirage ? `${esc(plan.tableau.tirage.nom)} · TS ${plan.tableau.tirage.teteDeSerie}/${plan.tableau.tirage.inscrits}` : NOMS_DISCIPLINES[plan.tableau.discipline]}</span></div>` : "",
       plan.interclubs ? etiquetteIC(plan.interclubs, !!plan.tableau) : "",
+      plan.evenement ? `<div class="etiquette-club ${plan.evenement.inscrit ? "inscrit" : ""}" title="${plan.evenement.inscrit ? "Tu es inscrit" : "Événement du club"}">🎉 ${esc(plan.evenement.nom)}</div>` : "",
+      plan.stage ? `<div class="etiquette-club inscrit">🏸 Stage</div>` : "",
+      plan.annules ? `<div class="discret annule" title="${esc(plan.annules.join(", "))}">⚠️ Créneau annulé</div>` : "",
       plan.treve ? `<div class="discret">Trêve</div>` : "",
       joueurBlesseLe(p, d) ? `<div class="seance blesse">🩹 Blessé</div>` : "",
       ...(plan.tableau ? [] : plan.seances.map(sp => `<div class="seance ${sp.id === "club-dirige" ? "club" : sp.id === "jeu-libre" ? "midi" : "perso"}">${esc(nomCourt(sp))}</div>`)),
@@ -439,8 +442,10 @@ function blocProchainsTournois(p: Partie): string {
     .filter(x => x.t.date >= plusJours(p.date, -1))
     .sort((a, b) => a.t.date.localeCompare(b.t.date))
     .slice(0, 5);
+  const circuits = categorieJeune(p) && p.circuitsJeunes ? Object.entries(p.circuitsJeunes).map(([c, pts]) => `${c === "TDJ" ? "départemental" : "régional"} <b>${pts} pts</b>`).join(" · ") : "";
   return `<section class="carte prochains">
     <h2>Mes prochains tournois</h2>
+    ${categorieJeune(p) ? `<p class="discret">Catégorie ${categorieJeune(p)}${circuits ? ` · circuits jeunes : ${circuits}` : ""}</p>` : ""}
     ${prochains.length ? `<ul>${prochains.map(({ ins, t }) => `<li>
       <div><b>${dateCourte(t.date)}</b> · ${esc(libelleTournoi(t))}</div>
       ${ins.disciplines.map(d => {
@@ -668,8 +673,17 @@ function ongletEntrainement(p: Partie): string {
 
 // ---------------------------------------------------------------- onglet Tournois
 
+const LIBELLES_CIRCUIT: Record<NonNullable<Tournoi["jeunes"]>, string> = {
+  TDJ: "Tournoi départemental jeunes : circuit de l'Isère, des points à chaque étape",
+  TRJ: "Trophée régional jeunes (ligue AURA) : de Minibad à Cadet, cadets R6 minimum (D7 chez les filles)",
+  CEJ: "Circuit élite jeunes (national) : sur sélection de l'entraîneur",
+  France: "Championnats de France jeunes : sur sélection",
+  autre: "Tournoi jeunes",
+};
+
 const LIBELLES_ETAT: Record<EtatInscription, string> = {
   "ouverte": "", "pas-ouverte": "pas encore ouvert", "complet": "complet · liste d'attente", "close": "clos", "hors-serie": "hors de mes séries", "absente": "",
+  "jeunes": "réservé aux jeunes", "selection": "sur sélection de l'entraîneur",
 };
 
 const BADGES_STATUT: Record<StatutInscription, [string, string]> = {
@@ -729,7 +743,7 @@ function ligneTournoi(p: Partie, t: Tournoi): string {
     : p.date <= cloture ? (() => { const n = joursEntre(p.date, cloture); return `⏱ ${n} jour${n > 1 ? "s" : ""} restant${n > 1 ? "s" : ""}`; })() : "inscriptions closes";
   return `<div class="ligne-tournoi ${inscrit ? "inscrit" : ""} ${accessible ? "" : "ferme"}" id="tournoi-${t.id}">
     <div class="lt-nom">
-      <b>${esc(t.nom)}</b>${t.gros ? ` <span class="pastille gros" title="Les tableaux affichent complet avant la clôture">Gros tournoi</span>` : ""}${t.gab ? ` <span class="pastille gab" title="Organisé par le GAB : tu joues à domicile, devant le public du club">🏠 GAB</span>` : ""}
+      <b>${esc(t.nom)}</b>${t.gros ? ` <span class="pastille gros" title="Les tableaux affichent complet avant la clôture">Gros tournoi</span>` : ""}${t.gab ? ` <span class="pastille gab" title="Organisé par le GAB : tu joues à domicile, devant le public du club">🏠 GAB</span>` : ""}${t.jeunes ? ` <span class="pastille jeunes" title="${esc(LIBELLES_CIRCUIT[t.jeunes])}">${t.jeunes === "autre" ? "Jeunes" : t.jeunes}</span>` : ""}
       <div><b>${esc(t.ville)}</b> <span class="discret">${t.distance} km</span></div>
     </div>
     <div class="lt-date"><b>${datesTournoi(t)}</b><div class="discret">${delai}</div></div>
@@ -1422,8 +1436,9 @@ function ecranJournee(p: Partie, j: JourneeTournoi): string {
 
 /** la journée d'interclubs du joueur : ses rencontres, dévoilées match par match */
 function ecranJourneeIC(p: Partie, j: JourneeIC): string {
-  const poule = j.interclubs.poules.find(x => x.equipeGab === p.equipe)!;
-  const gab = `gab-${p.equipe}`;
+  // l'équipe du jour : la sienne, ou celle du dessus en dépannage
+  const poule = j.interclubs.poules.find(x => x.equipeGab === j.equipe)!;
+  const gab = `gab-${j.equipe}`;
   const devoiles = new Set(j.ordre.slice(0, j.revele).map(m => `${m.rencontre}|${m.code}`));
   const ids = [...new Set(j.ordre.map(m => m.rencontre))];
   const rencontres = ids.map(id => poule.rencontres.find(r => r.id === id)!);
@@ -1492,7 +1507,7 @@ function ecranJourneeIC(p: Partie, j: JourneeIC): string {
   return `<div class="journee">
     <section class="carte entete-journee">
       <div class="discret">${dateLongue(j.date)} · journée d'interclubs · forme du matin ${Math.round(lectureForme(p).forme)}</div>
-      <h2 class="titre-journee">${esc(poule.libelle)} · équipe ${p.equipe}</h2>
+      <h2 class="titre-journee">${esc(poule.libelle)} · équipe ${j.equipe}${j.equipe !== p.equipe ? " (dépannage)" : ""}</h2>
     </section>
     <div class="grille-journee">
       <div>${resultatDernier}${carteProchain}</div>
@@ -1613,7 +1628,18 @@ function blocPalmares(p: Partie): string {
 function rendre() {
   const actif = document.activeElement as HTMLInputElement | null;
   const idActif = actif?.id, curseur = actif?.selectionStart ?? null;
-  racine.innerHTML = partie ? ecranPartie(partie) : ecranNouvellePartie();
+  try {
+    racine.innerHTML = partie ? ecranPartie(partie) : ecranNouvellePartie();
+  } catch (e) {
+    // plutôt qu'un écran vide : l'erreur, et de quoi sauver la partie
+    console.error(e);
+    racine.innerHTML = `<main class="accueil erreur-affichage">
+      <h1>Oups, l'affichage a planté</h1>
+      <p>Ta partie n'est pas perdue : elle est toujours enregistrée dans le navigateur. Exporte-la pour la garder de côté, puis recharge la page après la prochaine mise à jour du jeu.</p>
+      <pre class="discret">${esc(String((e as Error)?.stack ?? e)).slice(0, 600)}</pre>
+      <div class="boutons"><button class="principal" data-action="exporter">Exporter ma sauvegarde</button></div>
+    </main>`;
+  }
   // une conversation s'ouvre sur ses derniers messages
   racine.querySelector(".tel-fil")?.scrollTo(0, 1e6);
   if (idActif) {

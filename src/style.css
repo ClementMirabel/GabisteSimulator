@@ -619,3 +619,9 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .pression.tendu { color: #b5531a; }
 .pression.nerveux { color: #c0392b; font-weight: 600; }
 .pastille.gab { background: #2f6fb3; color: #fff; }
+
+/* agenda du club : événements, stages, annulations ; tournois jeunes */
+.etiquette-club { background: #8e44ad22; color: var(--texte); border-left: 3px solid #8e44ad; border-radius: 4px; padding: 1px 4px; margin-top: 2px; font-size: 0.72rem; }
+.etiquette-club.inscrit { background: #8e44ad; color: #fff; font-weight: 600; }
+.annule { color: #b5531a; font-size: 0.7rem; }
+.pastille.jeunes { background: #16a085; color: #fff; }

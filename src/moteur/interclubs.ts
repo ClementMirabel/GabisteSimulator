@@ -270,6 +270,96 @@ export function composer(joueurs: Aligne[]): Record<CodeMatchIC, Aligne[]> {
 
 const moyenne = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
 
+/** bonus de temps de jeu par rencontre manquée (en matchs gagnés espérés), plafonné */
+export const BONUS_TEMPS_DE_JEU = 0.12;
+const PLAFOND_TEMPS_DE_JEU = 0.3;
+
+/**
+ * l'envie de faire jouer chacun : plus un joueur a manqué de rencontres de son
+ * équipe cette saison, plus le capitaine pense à lui
+ */
+export function tempsDeJeuDansLaPoule(poule: PouleIC, equipe: EquipeIC, joueurs: readonly Aligne[]): Map<string, number> {
+  const jouees = poule.rencontres.filter(r => r.jouee && (r.domicile === equipe.id || r.exterieur === equipe.id));
+  const res = new Map<string, number>();
+  for (const j of joueurs) {
+    const presences = jouees.filter(r => (r.matchs ?? []).some(m => m.joueurs[r.domicile === equipe.id ? 0 : 1].includes(j.id))).length;
+    res.set(j.id, Math.min(PLAFOND_TEMPS_DE_JEU, BONUS_TEMPS_DE_JEU * (jouees.length - presences)));
+  }
+  return res;
+}
+
+/** toutes les combinaisons de k éléments d'une liste */
+function combinaisons<T>(xs: readonly T[], k: number): T[][] {
+  if (k === 0) return [[]];
+  if (xs.length < k) return [];
+  const [tete, ...reste] = xs;
+  return [...combinaisons(reste, k - 1).map(c => [tete, ...c]), ...combinaisons(reste, k)];
+}
+
+/**
+ * la composition du capitaine : il cherche à gagner le plus de matchs possible
+ * face à la composition probable de l'adversaire, d'après les cotes. Il peut
+ * donc économiser un joueur sur le simple pour le garder pour un mixte serré,
+ * ou lui faire jouer les deux doubles, ce qui ouvre des places aux autres.
+ * Les règles restent celles de la composition : 2 matchs au plus par joueur,
+ * jamais deux dans la même discipline, n°1 devant n°2 (cotes).
+ */
+export function composerPourGagner(
+  nous: Aligne[], eux: Record<CodeMatchIC, Aligne[]>, tempsDeJeu: ReadonlyMap<string, number> = new Map(),
+): Record<CodeMatchIC, Aligne[]> {
+  const hommes = nous.filter(j => j.genre === "homme"), femmes = nous.filter(j => j.genre === "femme");
+  const cote = (js: Aligne[], d: Discipline) => moyenne(js.map(j => j.cotes[d]));
+  // un match qu'il n'aligne pas est perdu ; un match que l'adversaire ne peut pas présenter est gagné
+  // le capitaine tient aussi au temps de jeu : celui qui a peu joué passe devant, à valeur proche
+  const envie = (js: Aligne[]) => js.reduce((a, j) => a + (tempsDeJeu.get(j.id) ?? 0), 0);
+  const chance = (code: CodeMatchIC, js: Aligne[]) => {
+    const d = DISCIPLINE_DU_CODE[code];
+    if (!js.length) return 0;
+    return (eux[code].length ? probaVictoire(cote(js, d), cote(eux[code], d), d) : 1) + envie(js);
+  };
+  const ordre = (js: Aligne[], d: Discipline) => [...js].sort((a, b) => b.cotes[d] - a.cotes[d]);
+  // les simples et le double d'un genre, pour ceux qui restent disponibles après les mixtes
+  const meilleursSimplesEtDouble = (joueurs: Aligne[], codes: [CodeMatchIC, CodeMatchIC, CodeMatchIC], dejaMixte: Set<string>) => {
+    let meilleur = { valeur: -1, simples: [] as Aligne[], double: [] as Aligne[] };
+    const nbSimples = Math.min(2, joueurs.length);
+    for (const simples of combinaisons(joueurs, nbSimples)) {
+      const s = ordre(simples, "simple");
+      const vSimples = chance(codes[0], s.slice(0, 1)) + chance(codes[1], s.slice(1, 2));
+      // le double : jamais plus de deux matchs (un simple et un mixte déjà joués interdisent le double)
+      const libres = joueurs.filter(j => !(simples.includes(j) && dejaMixte.has(j.id)));
+      const paires = libres.length >= 2 ? combinaisons(libres, 2) : [[]];
+      for (const paire of paires) {
+        const v = vSimples + chance(codes[2], paire);
+        if (v > meilleur.valeur) meilleur = { valeur: v, simples: s, double: paire };
+      }
+    }
+    return meilleur;
+  };
+  let meilleure: { valeur: number; c: Record<CodeMatchIC, Aligne[]> } | null = null;
+  const nbMixtes = Math.min(2, hommes.length, femmes.length);
+  for (const h of combinaisons(hommes, nbMixtes)) for (const f of combinaisons(femmes, nbMixtes)) {
+    const appariements = nbMixtes === 2 ? [[[h[0], f[0]], [h[1], f[1]]], [[h[0], f[1]], [h[1], f[0]]]] : nbMixtes === 1 ? [[[h[0], f[0]]]] : [[]];
+    for (const paires of appariements) {
+      const triees = [...paires].sort((a, b) => cote(b, "mixte") - cote(a, "mixte"));
+      const vMixtes = chance("DX1", triees[0] ?? []) + chance("DX2", triees[1] ?? []);
+      const enMixte = new Set(triees.flat().map(j => j.id));
+      const mh = meilleursSimplesEtDouble(hommes, ["SH1", "SH2", "DH1"], enMixte);
+      const mf = meilleursSimplesEtDouble(femmes, ["SD1", "SD2", "DD1"], enMixte);
+      const valeur = vMixtes + mh.valeur + mf.valeur;
+      if (!meilleure || valeur > meilleure.valeur + 1e-9) {
+        meilleure = {
+          valeur,
+          c: {
+            SH1: mh.simples.slice(0, 1), SH2: mh.simples.slice(1, 2), SD1: mf.simples.slice(0, 1), SD2: mf.simples.slice(1, 2),
+            DH1: mh.double, DD1: mf.double, DX1: triees[0] ?? [], DX2: triees[1] ?? [],
+          },
+        };
+      }
+    }
+  }
+  return meilleure?.c ?? composer(nous);
+}
+
 /**
  * joue les rencontres d'interclubs d'une date ; renvoie les interclubs mis à
  * jour et les points de cote gagnés ou perdus par les joueurs du GAB
@@ -294,7 +384,14 @@ export function jouerRencontres(
     };
     const rencontres = poule.rencontres.map(r => {
       if (r.date !== date || r.jouee) return r;
-      const compo = [composer(joueursDe(r.domicile)), composer(joueursDe(r.exterieur))];
+      const temps = (id: string) => tempsDeJeuDansLaPoule(poule, poule.equipes.find(e => e.id === id)!, joueursDe(id));
+      // chaque capitaine du GAB compose pour gagner face à la composition probable de l'adversaire
+      const probables = [composer(joueursDe(r.domicile)), composer(joueursDe(r.exterieur))];
+      const estGab = (id: string) => poule.equipes.find(e => e.id === id)!.gab != null;
+      const compo = [
+        estGab(r.domicile) ? composerPourGagner(joueursDe(r.domicile), probables[1], temps(r.domicile)) : probables[0],
+        estGab(r.exterieur) ? composerPourGagner(joueursDe(r.exterieur), probables[0], temps(r.exterieur)) : probables[1],
+      ];
       const gab = [poule.equipes.find(e => e.id === r.domicile)!.gab != null, poule.equipes.find(e => e.id === r.exterieur)!.gab != null];
       const matchs: MatchIC[] = [];
       for (const code of CODES_IC) {

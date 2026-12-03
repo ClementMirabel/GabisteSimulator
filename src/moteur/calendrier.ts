@@ -6,6 +6,7 @@
 import { rangClassement, type Classement } from "./classements.ts";
 import type { TypeCompetition } from "./cote.ts";
 import type { TournoiRecurrent, TournoiReel } from "./donnees.ts";
+import { aleaDeCle } from "./club.ts";
 import { choisir, entier, type Hasard } from "./hasard.ts";
 import type { Discipline } from "./niveau.ts";
 
@@ -41,6 +42,8 @@ export interface Tournoi {
   complet: Partial<Record<Discipline, string>>;
   /** tournoi de soirée : en semaine pendant les vacances, une discipline, poules de 4 ou 5 */
   soiree?: boolean;
+  /** tournoi jeunes : son circuit (départemental, régional, national) */
+  jeunes?: "TDJ" | "TRJ" | "CEJ" | "France" | "autre";
   /** organisé par le GAB : le joueur y est à domicile */
   gab?: boolean;
 }
@@ -238,7 +241,8 @@ export function genererCalendrier(h: Hasard, reels: readonly TournoiReel[] = [],
   // les tournois récurrents (historique) à leur semaine habituelle, édition à jour ; les gros tournois nationaux
   const recurrentsPlaces = placerRecurrents(h, recurrents.filter(r => !reels.some(x => x.nom.includes(r.nom))), saison, tournois.length);
   return [...tournois, ...recurrentsPlaces, ...genererNationaux(h, saison), ...genererSoirees(h, saison)]
-    .map(t => (!t.gab && organiseParLeGab(t.nom) ? { ...t, gab: true } : t))
+    // un nom de tournoi du GAB ne suffit pas (« Tournoi des bonnes résolutions » existe ailleurs) : il faut qu'il soit à Grenoble
+    .map(t => (!t.gab && organiseParLeGab(t.nom) && t.ville === "Grenoble" ? { ...t, gab: true } : t))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
@@ -247,16 +251,41 @@ const samediProche = (iso: string) => { const j = jourSemaine(iso); return plusJ
 
 /** les tournois qui reviennent chaque saison, à leur semaine habituelle, si leur ville est connue */
 function placerRecurrents(h: Hasard, recurrents: readonly TournoiRecurrent[], saison: number, n: number): Tournoi[] {
-  return recurrents.filter(r => r.ville && r.lat != null && r.lon != null && !r.soiree).flatMap((r, i) => {
+  // la ville : connue, ou Grenoble pour les tournois du GAB, ou lue dans le nom (« TDJ38 Voiron »), ou une grande ville pour le national jeunes
+  const lieuDe = (r: TournoiRecurrent) => r.ville && r.lat != null && r.lon != null ? { nom: r.ville, lat: r.lat, lon: r.lon }
+    : organiseParLeGab(r.nom) ? VILLES.find(v => v.nom === "Grenoble")!
+    : VILLES.find(v => r.nom.toLowerCase().includes(v.nom.toLowerCase()))
+    ?? (["CEJ", "France"].includes(circuitJeunes(r.nom) ?? "") ? VILLES_NATIONALES[Math.floor(aleaDeCle(`lieu|${r.nom}|${saison}`) * VILLES_NATIONALES.length)] : undefined);
+  // pas de doublon : un même tournoi qui revient sous deux noms (« Trophée des Alpes » et « … Victor Ecobad »)
+  const vus = new Set<string>();
+  return recurrents.filter(r => !r.soiree && lieuDe(r)).flatMap((r, i) => {
     const date = samediProche(plusJours(debutSaison(saison), r.jourDeSaison));
-    if (enTreve(date) || enTreve(plusJours(date, 1)) || date > finSaison(saison)) return [];
+    const lieu = lieuDe(r)!;
+    if (enTreve(date) || enTreve(plusJours(date, 1)) || date > finSaison(saison) || vus.has(date + lieu.nom)) return [];
+    vus.add(date + lieu.nom);
     const edition = r.edition ? r.edition + (2026 + saison - r.saison) : null;
+    const jeunes = circuitJeunes(r.nom);
     const reel: TournoiReel = {
-      nom: edition ? `${edition}e ${r.nom}` : r.nom, date, ville: r.ville!, lat: r.lat!, lon: r.lon!,
-      joueursClub: r.joueursClub, disciplines: r.disciplines.length ? r.disciplines : ["simple", "double"],
+      nom: edition ? `${edition}e ${r.nom}` : r.nom, date, ville: lieu.nom, lat: lieu.lat, lon: lieu.lon,
+      joueursClub: r.joueursClub, disciplines: jeunes ? ["simple", "double"] : r.disciplines.length ? r.disciplines : ["simple", "double"],
     };
-    return [genererTournoi(h, date, n + i, reel)];
+    const t = genererTournoi(h, date, n + i, reel);
+    if (!jeunes) return [t];
+    // tournois jeunes : toutes les séries, des tableaux de 8 (TRJ) à une douzaine (TDJ)
+    const taille = jeunes === "TRJ" ? 8 : jeunes === "TDJ" ? 10 : 12;
+    const inscrits = Object.fromEntries(t.disciplines.map(d => [d, taille])) as Partial<Record<Discipline, number>>;
+    return [{ ...t, jeunes, series: [...GROUPES_SERIES.flat()].sort((a, b) => rangClassement(a) - rangClassement(b)), inscrits, capacite: { ...inscrits }, gros: false, complet: {} }];
   });
+}
+
+/** circuit jeunes d'un tournoi, d'après son nom */
+export function circuitJeunes(nom: string): Tournoi["jeunes"] | undefined {
+  if (/TDJ/.test(nom)) return "TDJ";
+  if (/TRJ/.test(nom)) return "TRJ";
+  if (/CEJ|Circuit Jeune de France/.test(nom)) return "CEJ";
+  if (/Championnats? de France Jeunes/.test(nom)) return "France";
+  if (/[Jj]eunes\b/.test(nom) && !/Adultes/.test(nom)) return "autre";
+  return undefined;
 }
 
 /** grandes villes pour les gros tournois nationaux, loin de Grenoble */
@@ -307,12 +336,10 @@ const SOIREES: readonly { ville: string; modele: string }[] = [
   { ville: "Meylan", modele: "Meylan To Night" }, { ville: "Sassenage", modele: "Sassenage Afterwork" },
   { ville: "Échirolles", modele: "Nocturne d’Échirolles" }, { ville: "Saint-Égrève", modele: "Soirée Bad de Saint-Égrève" },
   { ville: "Eybens", modele: "Eybens by Night" }, { ville: "Fontaine", modele: "Afterwork de Fontaine" },
-  // les soirées du GAB, à la halle Clemenceau
-  { ville: "Grenoble", modele: "PromoGAB" },
 ];
 
 /** tournoi organisé par le GAB (le joueur y est à domicile) : d'après son nom, en attendant l'organisateur réel */
-export const organiseParLeGab = (nom: string) => /\bGAB\b|PromoGAB|Grenoble Alpes Badminton/.test(nom);
+export const organiseParLeGab = (nom: string) => /\bGAB\b|PromoGAB|Grenoble Alpes Badminton|Trophée des Alpes|[Bb]onnes [Rr]ésolutions/.test(nom);
 
 /**
  * tournois de soirée : trois ou quatre par période de vacances, du mardi au
@@ -327,8 +354,7 @@ function genererSoirees(h: Hasard, saison: number): Tournoi[] {
     const nb = entier(h, 3, 4);
     for (let i = 0; i < nb && soirs.length; i++) {
       const date = soirs.splice(entier(h, 0, soirs.length - 1), 1)[0];
-      // le GAB organise une PromoGAB à chaque période de vacances
-      const org = i === 0 ? SOIREES.find(x => x.ville === "Grenoble")! : choisir(h, SOIREES.filter(x => x.ville !== "Grenoble"));
+      const org = choisir(h, SOIREES);
       const lieu = VILLES.find(x => x.nom === org.ville)!;
       const discipline = choisir<Discipline>(h, ["double", "double", "mixte", "mixte", "simple"]);
       const inscrits = entier(h, 12, 20);

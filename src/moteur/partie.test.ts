@@ -47,7 +47,9 @@ describe("entraînement", () => {
 
   it("chaque séance du club a un thème du jour et une qualité qui varient d'une semaine à l'autre", () => {
     const p = partie(2);
-    const mardis = Array.from({ length: 8 }, (_, i) => seancesDuJour(p, plusJours("2026-09-01", 7 * i))[0]);
+    // hors vacances scolaires (jeu libre) et créneaux annulés
+    const mardis = Array.from({ length: 12 }, (_, i) => seancesDuJour(p, plusJours("2026-09-01", 7 * i))[0]).filter(s => s?.id === "club-dirige");
+    expect(mardis.length).toBeGreaterThanOrEqual(7);
     expect(mardis.every(s => s.theme && s.variation)).toBe(true);
     expect(new Set(mardis.map(s => s.theme!.nom)).size).toBeGreaterThan(2);
     expect(new Set(mardis.map(s => s.variation)).size).toBeGreaterThan(4);

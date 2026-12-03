@@ -18,7 +18,12 @@ export interface Mental {
   experience: number;
   /** à domicile : tournoi organisé par le club, rencontre à la maison */
   domicile?: boolean;
+  /** l'entraîneur est là pour le coacher (gros tournois jeunes avec Jordan) */
+  coach?: boolean;
 }
+
+/** l'entraîneur au bord du terrain : la pression pèse moins, et ses conseils valent quelques points */
+export const EFFET_COACH = { reductionMalus: 0.4, bonus: 25 } as const;
 
 /** pression d'un tour de tournoi, de 0 à 1 */
 export function pressionDuTour(tour: string): number {
@@ -49,8 +54,8 @@ export function effetStress(m: Mental, pression: number, cadre: "tournoi" | "int
   const inexperience = Math.exp(-Math.max(0, m.experience) / ECHELLE_EXPERIENCE[cadre]);
   const gestion = Math.max(0, Math.min(100, m.sangFroid)) / 100;
   const p = Math.min(1, pression + (m.domicile ? 0.15 : 0));
-  const malus = -(140 * inexperience + 30) * p * (1 - gestion);
-  return Math.round(malus + (m.domicile ? SOUTIEN_DOMICILE[cadre] : 0));
+  const malus = -(140 * inexperience + 30) * p * (1 - gestion) * (m.coach ? 1 - EFFET_COACH.reductionMalus : 1);
+  return Math.round(malus + (m.domicile ? SOUTIEN_DOMICILE[cadre] : 0) + (m.coach ? EFFET_COACH.bonus : 0));
 }
 
 /** comment le joueur vit la pression, pour l'interface */

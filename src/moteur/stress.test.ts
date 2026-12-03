@@ -40,11 +40,12 @@ describe("stress en compétition", () => {
     expect(mesMatchs.every(m => (m.stress ?? 0) < 0)).toBe(true);
   });
 
-  it("les soirées PromoGAB sont organisées par le GAB", async () => {
+  it("les tournois du GAB (Trophée des Alpes, Bonnes Résolutions) se jouent à Grenoble, à domicile", async () => {
     const { genererCalendrier } = await import("./calendrier");
     const { creerHasard } = await import("./hasard");
-    const gab = genererCalendrier(creerHasard(2)).filter(t => t.gab);
-    expect(gab.length).toBeGreaterThan(0);
-    expect(gab.every(t => t.ville === "Grenoble" || /GAB/.test(t.nom))).toBe(true);
+    const { DONNEES_CLUB } = await import("./donnees");
+    const gab = genererCalendrier(creerHasard(2), [], 0, DONNEES_CLUB.tournoisRecurrents).filter(t => t.gab);
+    expect(gab.some(t => /Trophée des Alpes/.test(t.nom))).toBe(true);
+    expect(gab.every(t => t.ville === "Grenoble")).toBe(true);
   });
 });

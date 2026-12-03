@@ -38,6 +38,7 @@ import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
   messageConnaissance, messageInvitationVerre, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
+  messageAnnulation, messageEvenement, messageStage, messagePlanningJeunes,
   messageInvitationCreneau, reponseInvitationCreneau, texteDemandeCreneaux, reponseDemandeCreneaux,
   filEquipe, messageRefusPartenaire, messageVoyage, messageBlessure, messageComposition, messageDepannage, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
 } from "./messages.ts";
@@ -62,11 +63,14 @@ import { effetDuMatch, succesDebloques, versMatchDuJoueur, type MatchDuJoueur } 
 import { ATTRIBUTS, INFOS_ATTRIBUTS, type Attribut } from "./attributs.ts";
 import { blessuresDesMembres, estBlesseLe, membresBlessesLe, risqueDuJour, tirerBlessure, type Blessure, type BlessureMembre } from "./blessures.ts";
 import { COMPTEUR_VIDE, compterRencontre, equipesQueBruleraitUneRencontre, motifInterdit, niveauDivision, valeurEquipe, valeurReglementaire, type CompteurIC } from "./reglement.ts";
+import {
+  AFFINITE_NOUVELLE_RENCONTRE, GAIN_EVENEMENT, annulationsDeLaSaison, enVacances, evenementsDeLaSaison, stagesDeLaSaison, type Stage,
+} from "./agenda.ts";
 import { EXPERIENCE_DE_DEPART, effetStress, pressionDuTour, pressionInterclubs, ressentiPression } from "./stress.ts";
 import { INDICES, effetPlan, styleAdversaire, type ChoixPlan, type StyleAdversaire } from "./plans.ts";
 import { ageDeDepart, attributsDuProfil, enPartiels, parametresDuJoueur, periodesPartiels, type Profil } from "./profils.ts";
 import {
-  CODES_IC, ID_JOUEUR, bilanInterclubs, composer, sansMutesEnTrop, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type BilanEquipeIC, type CodeMatchIC, type Interclubs,
+  CODES_IC, ID_JOUEUR, bilanInterclubs, composer, composerPourGagner, sansMutesEnTrop, tempsDeJeuDansLaPoule, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type BilanEquipeIC, type CodeMatchIC, type Interclubs,
   type PouleIC, type RencontreIC,
 } from "./interclubs.ts";
 import { TAILLES_SOIREE, composerTableau, genererInscrit, simulerTableau, type ConfigTableau, type Inscrit, type JoueurInscrit, type MatchJoue, type ResultatTournoi } from "./tournoi.ts";
@@ -132,6 +136,8 @@ export interface Inscription {
   /** date de validation (ou de refus) par discipline */
   traitee?: Partial<Record<Discipline, string>>;
   tirages?: Partial<Record<Discipline, Tirage>>;
+  /** l'entraîneur l'accompagne et le coache sur place (planning des gros tournois jeunes) */
+  coach?: boolean;
 }
 
 /** délai de validation d'une inscription par l'organisateur, en jours */
@@ -274,6 +280,12 @@ export interface Partie {
   compteurIC?: CompteurIC;
   /** matchs d'interclubs joués depuis l'arrivée au club (expérience) */
   matchsIC?: number;
+  /** événements du club et stages auxquels le joueur s'est inscrit (identifiants) */
+  agenda?: { evenements: string[]; stages: string[] };
+  /** points aux circuits jeunes de la saison (départemental, régional) */
+  circuitsJeunes?: Partial<Record<"TDJ" | "TRJ", number>>;
+  /** date du dernier planning de gros tournois proposé par l'entraîneur */
+  planningJeunes?: string;
   terminee: boolean;
 }
 
@@ -336,6 +348,18 @@ export const creneauxDisponibles = (p: Partie): Creneau[] => {
   const attribues = creneauxAttribues(p);
   return creneauxAccessibles(profilAcces(p)).filter(c => c.seance === "jeu-libre" || attribues.includes(c.id));
 };
+
+/** un créneau du club a-t-il lieu ce jour-là ? (salle prise par la mairie, ou par un événement du club) */
+export function creneauTenuLe(p: Partie, c: Creneau, date: string): boolean {
+  const saison = p.saison ?? 0;
+  const soir = c.debut >= "17:00";
+  if (annulationsDeLaSaison(p.graine, saison).some(a => a.date === date && a.salle === c.salle && (a.plage === "journee" || soir))) return false;
+  return !(soir && c.salle === "Halle Clemenceau" && evenementsDeLaSaison(saison).some(e => e.date === date && e.occupeClemenceau));
+}
+
+/** le stage auquel le joueur participe ce jour-là */
+export const stageDuJour = (p: Partie, date: string): Stage | undefined =>
+  stagesDeLaSaison(p.saison ?? 0).find(st => (p.agenda?.stages ?? []).includes(st.id) && date >= st.debut && date <= st.fin);
 
 /** l'invitation d'un entraîneur à laquelle le joueur doit répondre avant de continuer */
 export const invitationEnAttente = (p: Partie): Message | undefined =>
@@ -546,17 +570,24 @@ export function seancesDuJour(p: Partie, date: string): SeanceProgrammee[] {
   const creneaux = partiels ? prog.creneaux.filter(c => !c.startsWith("midi-") && aleaDeCle(`${p.graine}|${date}|${c}|partiels`) < 0.5) : prog.creneaux;
   const perso = partiels ? [] : prog.perso;
   const js = jourSemaine(date);
-  const accessibles = creneauxAccessibles(profilAcces(p)).filter(c => c.jour === js && creneaux.includes(c.id));
+  // un jour de stage : la journée entière au gymnase, rien d'autre
+  if (stageDuJour(p, date)) return [{ id: "stage-intensif", duree: 300 }];
+  const accessibles = creneauxDisponibles(p).filter(c => c.jour === js && creneaux.includes(c.id) && creneauTenuLe(p, c, date));
+  // pendant les vacances scolaires, pas d'entraînement encadré : du jeu libre sur les mêmes créneaux
+  const vacances = enVacances(date, p.saison ?? 0);
   // l'entraîneur adapte ses thèmes aux demandes du joueur et le conseille plus volontiers s'il lui fait confiance
   const suivi = p.entraineur ?? SUIVI_INITIAL;
   const souhait = suivi.souhait ? { ...suivi.souhait, chance: CHANCE_THEME_SOUHAITE } : undefined;
-  const seance = (c: (typeof accessibles)[number]) => {
+  const seance = (c: (typeof accessibles)[number]): SeanceProgrammee => {
+    if (vacances && c.seance === "club-dirige") return { id: "jeu-libre", duree: seanceDuCreneauLe(c, date, p.graine).duree };
     const sp = seanceDuCreneauLe(c, date, p.graine, souhait);
     return sp.qualiteEncadrement ? { ...sp, qualiteEncadrement: Math.round(sp.qualiteEncadrement * effetConfiance(suivi.confiance) * 1000) / 1000 } : sp;
   };
   const midi = accessibles.filter(c => c.debut < "14:00").map(seance);
   const soir = accessibles.filter(c => c.debut >= "14:00").map(seance);
-  return [...midi, ...perso, ...soir];
+  // un événement du club ce soir-là, s'il s'y est inscrit : on joue, en mode détendu
+  const evenement = evenementsDeLaSaison(p.saison ?? 0).find(e => e.date === date && e.occupeClemenceau && (p.agenda?.evenements ?? []).includes(e.id));
+  return [...midi, ...perso, ...soir, ...(evenement ? [{ id: "jeu-libre", duree: 150 }] : [])];
 }
 
 // ---------------------------------------------------------------- inscriptions
@@ -571,7 +602,8 @@ export function samediDeLaSemaine(p: Partie): string {
 export const tournoisDuWeekEnd = (p: Partie, samedi = samediDeLaSemaine(p)): Tournoi[] => p.calendrier.filter(t => t.date === samedi);
 
 /** les tournois à venir de la saison (à partir du week-end en cours) */
-export const tournoisAVenir = (p: Partie): Tournoi[] => p.calendrier.filter(t => t.date >= p.date);
+/** les tournois à venir ; ceux des jeunes n'apparaissent que pour un jeune joueur */
+export const tournoisAVenir = (p: Partie): Tournoi[] => p.calendrier.filter(t => t.date >= p.date && (!t.jeunes || categorieJeune(p) != null));
 
 export const tournoiDe = (p: Partie, id: string): Tournoi | undefined => p.calendrier.find(t => t.id === id);
 export const inscriptionA = (p: Partie, tournoiId: string): Inscription | undefined => p.inscriptions.find(x => x.tournoiId === tournoiId);
@@ -581,11 +613,43 @@ export const inscriptionsDuWeekEnd = (p: Partie, samedi = samediDeLaSemaine(p)):
 
 const seriesDe = (t: Tournoi) => `${t.series[0]} à ${t.series[t.series.length - 1]}`;
 
-export type EtatInscription = "ouverte" | "pas-ouverte" | "complet" | "close" | "hors-serie" | "absente";
+export type EtatInscription = "ouverte" | "pas-ouverte" | "complet" | "close" | "hors-serie" | "absente" | "jeunes" | "selection";
+
+/** catégorie d'âge FFBaD d'un jeune joueur (âge au début de la saison), null pour un adulte */
+export function categorieJeune(p: Partie): "minime" | "cadet" | "junior" | null {
+  const age = p.joueur.age;
+  if (p.joueur.profil !== "jeune" || age == null || age >= 19) return null;
+  return age <= 14 ? "minime" : age <= 16 ? "cadet" : "junior";
+}
+
+/**
+ * accès d'un joueur à un tournoi jeunes : TRJ de Minibad à Cadet (cadets
+ * R6 minimum chez les garçons, D7 chez les filles), TDJ jusqu'aux juniors
+ * (s'il reste de la place), circuit national (CEJ, France Jeunes) sur
+ * sélection de l'entraîneur
+ */
+export function accesJeunes(p: Partie, t: Tournoi): EtatInscription | null {
+  if (!t.jeunes) return null;
+  const cat = categorieJeune(p);
+  if (!cat) return "jeunes";
+  if (t.jeunes === "CEJ" || t.jeunes === "France") return "selection";
+  if (t.jeunes === "TRJ") {
+    if (cat === "junior") return "jeunes";
+    if (cat === "cadet" && rangClassement(meilleurClassement(p)) < rangClassement(p.joueur.genre === "homme" ? "R6" : "D7")) return "hors-serie";
+  }
+  return null;
+}
+
+/** points de circuit jeunes selon le résultat (barème des circuits départementaux) */
+export function pointsCircuit(stade: string, victoiresEnPoule: number): number {
+  return stade === "vainqueur" ? 40 : stade === "finale" ? 30 : stade === "demi-finale" ? 24 : stade === "quart de finale" ? 16 : 8 + 4 * victoiresEnPoule;
+}
 
 /** peut-on s'inscrire aujourd'hui dans cette discipline de ce tournoi ? */
 export function etatInscription(p: Partie, t: Tournoi, d: Discipline): EtatInscription {
   if (!t.disciplines.includes(d)) return "absente";
+  const jeunes = accesJeunes(p, t);
+  if (jeunes) return jeunes;
   if (!peutSInscrire(p.classements[d], t)) return "hors-serie";
   if (p.date < ouvertureInscriptions(t)) return "pas-ouverte";
   if (p.date > clotureInscriptions(t)) return "close";
@@ -614,6 +678,8 @@ export function inscrire(p: Partie, tournoiId: string, disciplines: Discipline[]
     if (etat === "absente") throw new Error(`pas de ${NOMS_DISCIPLINES[d]} à ce tournoi`);
     if (etat === "hors-serie") throw new Error(`classé ${p.classements[d]} en ${NOMS_DISCIPLINES[d]}, ce tournoi est réservé aux séries ${seriesDe(t)}`);
     if (etat === "pas-ouverte") throw new Error(`les inscriptions ouvrent le ${ouvertureInscriptions(t)}`);
+    if (etat === "jeunes") throw new Error("tournoi réservé aux jeunes de cette catégorie d'âge");
+    if (etat === "selection" && !inscriptionA(p, tournoiId)) throw new Error("circuit national : sur sélection de l'entraîneur");
     // tableau complet : inscription possible en liste d'attente
   }
   // un tableau par jour, y compris avec un autre tournoi le même week-end
@@ -682,7 +748,7 @@ export function partenairesPossibles(p: Partie, t: Tournoi, d: Discipline): Memb
   if (d === "simple") return [];
   const genre = d === "mixte" ? (p.joueur.genre === "homme" ? "femme" : "homme") : p.joueur.genre;
   return disponibles(p, dateDuTableau(t, d))
-    .filter(m => m.genre === genre && (p.relations?.[m.id]?.affinite ?? 0) >= SEUIL_PARTENAIRE && peutSInscrire(classementsMembre(m)[d], t))
+    .filter(m => m.genre === genre && (!t.jeunes || m.jeune) && (p.relations?.[m.id]?.affinite ?? 0) >= SEUIL_PARTENAIRE && peutSInscrire(classementsMembre(m)[d], t))
     .sort((a, b) => (p.relations[b.id]?.affinite ?? 0) - (p.relations[a.id]?.affinite ?? 0));
 }
 
@@ -824,7 +890,9 @@ function preparerJournee(p: Partie, date: string): Partie {
     nom: p.joueur.nom, attributs: p.etat.attributs, genre: p.joueur.genre,
     forme: p.etat.forme, cote: p.cotes[d],
     ...(tirage.partenaire ? { partenaire: tirage.partenaire, synergie: tirage.partenaire.synergie ?? 0 } : {}),
-    mental: { sangFroid: p.etat.attributs.sangFroid, experience: experienceDuJoueur(p).tournoi, ...(t.gab ? { domicile: true } : {}) },
+    mental: {
+      sangFroid: p.etat.attributs.sangFroid, experience: experienceDuJoueur(p).tournoi, ...(t.gab ? { domicile: true } : {}), ...(ins.coach ? { coach: true } : {}),
+    },
   };
   const cfg: ConfigTableau = {
     nom: tirage.nom, discipline: d, genre: p.joueur.genre, series: t.series,
@@ -925,6 +993,11 @@ function appliquerJournee(p: Partie, j: JourneeTournoi): { partie: Partie; match
   };
   const messages = [...(p.messages ?? []), ...[messageEntraineur(p.joueur.nom, bilanTournoi, j.date), messageTitreGroupe(p.joueur.nom, bilanTournoi, j.date, p.effectif ?? [])]
     .filter((m): m is Message => m !== null)];
+  // circuits jeunes : des points selon le résultat (une seule fois par tournoi : le premier tableau joué compte)
+  const circuit = t.jeunes === "TDJ" || t.jeunes === "TRJ" ? t.jeunes : null;
+  const ptsCircuit = circuit ? pointsCircuit(r.stade, mesMatchs.filter(m => m.tour.startsWith("poule") && (m.vainqueur === "a") === m.a.joueur).length) : 0;
+  const dejaCompte = circuit ? p.resultats.filter(x => x.date === j.date || x.date === plusJours(j.date, -1)).some(x => x.tournoi === libelleTournoi(t)) : false;
+  const circuitsJeunes = circuit && !dejaCompte ? { ...(p.circuitsJeunes ?? {}), [circuit]: (p.circuitsJeunes?.[circuit] ?? 0) + ptsCircuit } : p.circuitsJeunes;
   return {
     partie: {
       ...p,
@@ -936,7 +1009,9 @@ function appliquerJournee(p: Partie, j: JourneeTournoi): { partie: Partie; match
       pointsEnAttente: { ...p.pointsEnAttente, [d]: p.pointsEnAttente[d] + r.pointsCote },
       matchsSaison: { ...p.matchsSaison, [d]: p.matchsSaison[d] + mesMatchs.length },
       resultats: [...p.resultats, resultat],
+      ...(circuitsJeunes ? { circuitsJeunes } : {}),
       journal: [...p.journal,
+        ...(circuit && !dejaCompte ? [{ date: j.date, type: "tournoi" as const, texte: `Circuit ${circuit === "TDJ" ? "départemental" : "régional"} jeunes : +${ptsCircuit} pts (total ${circuitsJeunes![circuit]}).` }] : []),
         { date: j.date, type: "tournoi", texte: `${libelleTournoi(t)}, ${tirage.nom} : ${bilan} (${r.victoires} V / ${r.defaites} D, ${r.pointsCote >= 0 ? "+" : ""}${r.pointsCote} pts).` },
         ...effets.map(e => ({ date: j.date, type: "progres" as const, texte: e })),
         ...nouveaux.map(x => ({ date: j.date, type: "succes" as const, texte: `Succès débloqué : ${x.nom} (${x.description.toLowerCase()}).` })),
@@ -1067,7 +1142,8 @@ function appliquerInterclubs(
 export function creneauxSuivisLe(p: Partie, date: string) {
   if (enTreve(date)) return [];
   const { creneaux } = programmeDuJour(p, date);
-  return creneauxDisponibles(p).filter(c => c.jour === jourSemaine(date) && creneaux.includes(c.id));
+  if (stageDuJour(p, date)) return [];
+  return creneauxDisponibles(p).filter(c => c.jour === jourSemaine(date) && creneaux.includes(c.id) && creneauTenuLe(p, c, date));
 }
 
 /** séances du jour : le joueur joue avec quelques membres présents, l'affinité monte */
@@ -1108,12 +1184,12 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
   }, date);
   partie = vieDuJour(partie, date, seances);
   partie = proposerDepannage(blessuresDuJour(partie, date, charge, matin, seances.some(sp => sp.id === "match-competition")), date);
-  if (jourSemaine(date) === 1) partie = proposerVoyage(partie, date);
+  if (jourSemaine(date) === 1) partie = proposerPlanningJeunes(proposerVoyage(partie, date), date);
   if (p.joueur.profil === "etudiant" && periodesPartiels(p.saison ?? 0).some(x => x.debut === plusJours(date, 1))) {
     partie = { ...partie, journal: [...partie.journal, { date, type: "info", texte: "Partiels pendant deux semaines : pas de midi ni de séance perso, et une séance du club sur deux." }] };
   }
   if (jourSemaine(date) === 3) partie = examinerSelection(miseAJourClassement(partie, date), date);
-  partie = gererCreneaux(annoncerComposition(partie, date), date);
+  partie = gererAgenda(gererCreneaux(annoncerComposition(partie, date), date), date);
   const lendemain = plusJours(date, 1);
   if (lendemain > finSaison(partie.saison ?? 0)) {
     partie = miseAJourClassement(partie, date);
@@ -1194,6 +1270,14 @@ export interface PlanDuJour {
   tableau?: { tournoi: Tournoi; discipline: Discipline; tirage?: Tirage };
   /** rencontre d'interclubs de l'équipe du joueur ce jour-là */
   interclubs?: RencontreDuJour;
+  /** événement du club ce jour-là (et si le joueur y est inscrit) */
+  evenement?: { nom: string; inscrit: boolean };
+  /** stage du club auquel le joueur participe */
+  stage?: string;
+  /** créneaux du joueur annulés ce jour-là */
+  annules?: string[];
+  /** vacances scolaires : jeu libre à la place des entraînements */
+  vacances?: boolean;
   /** le jour a un programme réglé à part */
   exception: boolean;
   treve: boolean;
@@ -1209,11 +1293,20 @@ export function planDuJour(p: Partie, date: string): PlanDuJour {
     if (d) tableau = { tournoi: t, discipline: d, ...(ins.tirages?.[d] ? { tirage: ins.tirages[d] } : {}) };
   }
   const interclubs = rencontreDuJour(p, date);
+  const saison = p.saison ?? 0;
+  const ev = evenementsDeLaSaison(saison).find(e => (e.date === date || e.fin === date) && (!e.femmes || p.joueur.genre === "femme"));
+  const stage = stageDuJour(p, date);
+  const prevus = programmeDuJour(p, date).creneaux;
+  const annules = creneauxDisponibles(p).filter(c => c.jour === jourSemaine(date) && prevus.includes(c.id) && !creneauTenuLe(p, c, date)).map(c => c.nom);
   return {
     date,
     seances: seancesDuJour(p, date),
     ...(tableau ? { tableau } : {}),
     ...(interclubs ? { interclubs } : {}),
+    ...(ev ? { evenement: { nom: ev.nom, inscrit: (p.agenda?.evenements ?? []).includes(ev.id) } } : {}),
+    ...(stage ? { stage: stage.nom } : {}),
+    ...(annules.length ? { annules } : {}),
+    ...(enVacances(date, saison) ? { vacances: true } : {}),
     exception: date in p.programme.exceptions,
     treve: enTreve(date),
     passe: date < p.date,
@@ -1312,7 +1405,8 @@ function vieDuJour(p: Partie, date: string, seances: SeanceProgrammee[]): Partie
   // présence aux séances encadrées : une séance de la semaine type manquée compte comme une absence
   const suivis = enTournoi ? [] : creneauxSuivisLe(p, date);
   if (!enTreve(date) && !enTournoi && !joueurBlesseLe(p, date)) {
-    const encadres = creneauxDisponibles(p).filter(c => c.jour === jourSemaine(date) && c.entraineur);
+    const encadres = enVacances(date, p.saison ?? 0) || stageDuJour(p, date) ? []
+      : creneauxDisponibles(p).filter(c => c.jour === jourSemaine(date) && c.entraineur && creneauTenuLe(p, c, date));
     for (const c of encadres) {
       const present = suivis.some(x => x.id === c.id);
       if (!present && (!p.programme.creneaux.includes(c.id) || enPartiels(p.joueur.profil, date, p.saison ?? 0))) continue;
@@ -1387,7 +1481,8 @@ function vieDuJour(p: Partie, date: string, seances: SeanceProgrammee[]): Partie
 export function reponseExpiree(m: Message, date: string): boolean {
   const a = m.action;
   if (a?.type === "retour-seance") return plusJours(m.date, DELAI_RETOUR) < date;
-  return (a?.type === "sortie" || a?.type === "invitation-verre" || a?.type === "depannage") && a.date < date;
+  if (a?.type === "stage") return a.date <= date;
+  return (a?.type === "sortie" || a?.type === "invitation-verre" || a?.type === "depannage" || a?.type === "evenement") && a.date < date;
 }
 
 /** délai pour répondre à l'entraîneur après une séance */
@@ -1478,6 +1573,29 @@ export function repondre(p: Partie, id: string, choixId: string): Partie {
       suite.push(reponseDe(base, m.de, reponseInvitationCreneau(accepte, c, `${id}|reponse`), p.date, apres, `${id}|reponse`));
       break;
     }
+    case "planning-jeunes":
+      if (oui) {
+        // l'entraîneur inscrit le joueur en simple, et viendra le coacher
+        for (const tid of a.tournois) {
+          if (inscriptionA(q, tid)) continue;
+          q = { ...q, inscriptions: [...q.inscriptions, { tournoiId: tid, disciplines: ["simple"], envoyee: p.date, statuts: { simple: "validee" }, traitee: { simple: p.date }, coach: true }] };
+        }
+        suite.push(reponseDe(base, ENTRAINEUR, "Top, c'est noté ! Je te tiens au courant pour les convocations. On bosse en attendant 💪", p.date, apres, `${id}|reponse`));
+      } else suite.push(reponseDe(base, ENTRAINEUR, "Ok, pas de souci. Repose-toi bien, on en reparle plus tard.", p.date, apres, `${id}|reponse`));
+      break;
+    case "evenement":
+      if (oui) {
+        const agenda = q.agenda ?? { evenements: [], stages: [] };
+        q = { ...q, agenda: { ...agenda, evenements: [...new Set([...agenda.evenements, a.id])] } };
+      }
+      break;
+    case "stage":
+      if (oui) {
+        const agenda = q.agenda ?? { evenements: [], stages: [] };
+        q = { ...q, agenda: { ...agenda, stages: [...new Set([...agenda.stages, a.id])] } };
+        suite.push(reponseDe(base, "GAB · Stages", "Inscription bien reçue ! Prévois ton pique-nique et deux paires de chaussettes 🙂", p.date, apres, `${id}|reponse`));
+      }
+      break;
     case "invitation-verre":
       if (oui) {
         const social = q.social ?? VIE_INITIALE;
@@ -1620,7 +1738,12 @@ export function matchsICDuJoueur(p: Partie, date: string): CodeMatchIC[] {
   if (!rencontreDuJoueur(p, date) || planDuJour(p, date).tableau || joueurBlesseLe(p, date)) return [];
   const equipe = equipeDuJour(p, date);
   if (equipe != null && interditEnEquipe(p, equipe)) return [];
-  const compo = composer(sansMutesEnTrop([...disponiblesIC(p, date).filter(m => m.equipe === equipe), alignementJoueur(p)]));
+  const nous = sansMutesEnTrop([...disponiblesIC(p, date).filter(m => m.equipe === equipe), alignementJoueur(p)]);
+  // le capitaine compose pour gagner, face à la composition probable de l'adversaire
+  const { poule, rencontre } = rencontreDuJoueur(p, date)!;
+  const gab = poule.equipes.find(e => e.gab === equipe)!;
+  const adverse = poule.equipes.find(e => e.id === (rencontre.domicile === gab.id ? rencontre.exterieur : rencontre.domicile))!;
+  const compo = adverse.gab == null ? composerPourGagner(nous, composer(adverse.joueurs), tempsDeJeuDansLaPoule(poule, gab, nous)) : composer(nous);
   return CODES_IC.filter(code => compo[code].some(j => j.id === ID_JOUEUR));
 }
 
@@ -1790,7 +1913,7 @@ export const avancerJourAuto = (p: Partie): Partie =>
 const TYPES_MAJEURS: readonly TypeEvenement[] = ["objectif", "classement", "creneau", "saison", "tirage", "blessure"];
 export const estMajeur = (e: Evenement) => TYPES_MAJEURS.includes(e.type);
 /** messages auxquels il faut répondre avant une date */
-const ACTIONS_MAJEURES = ["sortie", "invitation-verre", "rejoindre", "depannage", "voyage", "creneau"];
+const ACTIONS_MAJEURES = ["sortie", "invitation-verre", "rejoindre", "depannage", "voyage", "creneau", "evenement", "stage", "planning-jeunes"];
 
 /** ce qui s'est passé de majeur entre deux états de la partie */
 export function evenementsMajeurs(avant: Partie, apres: Partie): { journal: Evenement[]; messages: Message[] } {
@@ -2020,4 +2143,73 @@ export function choisirPlan(p: Partie, choix: ChoixPlan | "passer"): Partie {
   const joueur = { ...j.rejeu!.joueur, bonusMatchs: { [rang]: effet.bonus } };
   const resultat = simulerTableau(creerHasard(j.rejeu!.hasard), j.rejeu!.cfg, joueur, j.tirage.adversaires);
   return { ...p, journee: { ...j, resultat, plan: { match: rang, style: dispo.style, choix, reussi: effet.reussi, adapte: effet.adapte } } };
+}
+
+// ---------------------------------------------------------------- agenda du club
+
+/**
+ * chaque soir : annonces des créneaux annulés, invitations aux événements du
+ * club (dix jours avant), propositions de stage (deux semaines et demie
+ * avant), et ce que le joueur en retire le jour venu
+ */
+function gererAgenda(p: Partie, date: string): Partie {
+  const saison = p.saison ?? 0;
+  const recus: Message[] = [];
+  const journal: Evenement[] = [];
+  const gains: { id: string; gain: number }[] = [];
+  let relations = p.relations ?? {};
+  let suivi = p.entraineur;
+  for (const a of annulationsDeLaSaison(p.graine, saison).filter(x => x.annonce === date)) recus.push(messageAnnulation(a));
+  const inscrit = p.agenda ?? { evenements: [], stages: [] };
+  // des membres de tout le club, pas seulement ceux de ses créneaux
+  const rencontrer = (cle: string, n: number, filtre: (m: MembreClub) => boolean) => p.effectif
+    .filter(m => filtre(m) && !absentIC(p, m.id, date))
+    .map(m => ({ m, x: aleaDeCle(`${p.graine}|${cle}|${m.id}`) })).sort((a, b) => a.x - b.x).slice(0, n).map(({ m }) => m);
+  for (const e of evenementsDeLaSaison(saison)) {
+    if (plusJours(e.date, -10) === date && (!e.femmes || p.joueur.genre === "femme")) recus.push(messageEvenement(e, date));
+    if (e.date === date && inscrit.evenements.includes(e.id)) {
+      const jeune = p.joueur.profil === "jeune";
+      const croises = rencontrer(e.id, e.rencontres, m => (e.femmes ? m.genre === "femme" : true) && (jeune || !m.jeune || e.id === "badnoel"));
+      const nouveaux = croises.filter(m => !relations[m.id]);
+      // une première rencontre : on fait connaissance
+      for (const m of nouveaux) relations = { ...relations, [m.id]: { affinite: AFFINITE_NOUVELLE_RENCONTRE - GAIN_EVENEMENT, seances: 0, matchs: 0 } };
+      gains.push(...croises.map(m => ({ id: m.id, gain: GAIN_EVENEMENT })));
+      journal.push({ date, type: "relation", texte: `${e.nom} : tu as passé la soirée avec ${croises.map(m => m.nom).join(", ")}${nouveaux.length ? ` (${nouveaux.length} nouvelle${nouveaux.length > 1 ? "s" : ""} connaissance${nouveaux.length > 1 ? "s" : ""})` : ""}.` });
+    }
+  }
+  for (const st of stagesDeLaSaison(saison)) {
+    const niveau = rangClassement(meilleurClassement(p)) >= rangClassement("D8") ? "performance" : "progression";
+    if (plusJours(st.debut, -18) === date && st.niveau === niveau) recus.push(messageStage(st, p.joueur.nom, date));
+    if (st.fin === date && inscrit.stages.includes(st.id)) {
+      const croises = rencontrer(st.id, 6, m => Math.abs(valeurIC(m) - valeurIC({ cotes: p.cotes })) < 350);
+      gains.push(...croises.map(m => ({ id: m.id, gain: 5 })));
+      for (const m of croises.filter(m => !relations[m.id])) relations = { ...relations, [m.id]: { affinite: AFFINITE_NOUVELLE_RENCONTRE - 5, seances: 0, matchs: 0 } };
+      // quatre jours avec Jordan : il te connaît mieux
+      if (st.entraineur === "Jordan THIRIET") suivi = { ...(suivi ?? SUIVI_INITIAL), confiance: Math.min(100, (suivi ?? SUIVI_INITIAL).confiance + 8) };
+      journal.push({ date, type: "info", texte: `${st.nom} terminé : quatre journées avec ${st.entraineur.split(" ")[0]}${croises.length ? `, et du temps passé avec ${croises.map(m => m.nom).join(", ")}` : ""}.` });
+    }
+  }
+  const q = recevoir({ ...p, relations, ...(suivi ? { entraineur: suivi } : {}), journal: journal.length ? [...p.journal, ...journal] : p.journal }, recus);
+  return rapprocher(q, gains, date);
+}
+
+// ---------------------------------------------------------------- filière jeunes
+
+/** à partir de quel classement l'entraîneur prend en main le planning d'un jeune */
+export const NIVEAU_PLANNING_JEUNES = "R5";
+
+/**
+ * un jeune bien classé : toutes les six semaines, Jordan lui propose les gros
+ * tournois à venir (TRJ, circuit national jeunes), l'y inscrit et vient le
+ * coacher sur place
+ */
+function proposerPlanningJeunes(p: Partie, date: string): Partie {
+  if (!categorieJeune(p) || rangClassement(meilleurClassement(p)) < rangClassement(NIVEAU_PLANNING_JEUNES)) return p;
+  if (p.planningJeunes && plusJours(p.planningJeunes, 42) > date) return p;
+  const candidats = p.calendrier
+    .filter(t => t.jeunes && ["TRJ", "CEJ", "France"].includes(t.jeunes) && t.date > plusJours(date, 14) && t.date <= plusJours(date, 70))
+    .filter(t => !inscriptionA(p, t.id) && (accesJeunes(p, t) == null || accesJeunes(p, t) === "selection") && !planDuJour(p, t.date).tableau)
+    .slice(0, 3);
+  if (!candidats.length) return p;
+  return recevoir({ ...p, planningJeunes: date }, [messagePlanningJeunes(p.joueur.nom, candidats.map(t => ({ id: t.id, nom: libelleTournoi(t), date: t.date })), date)]);
 }
