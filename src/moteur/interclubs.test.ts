@@ -78,3 +78,14 @@ describe("saison d'interclubs", () => {
     expect(p.effectif.filter(m => m.equipe != null).some(m => m.cotes.simple !== 0)).toBe(true);
   });
 });
+
+describe("complémentarité des paires en interclubs", () => {
+  it("une paire se juge aussi sur ses styles ; le style du joueur prime sur celui tiré de son nom ; rien en simple", async () => {
+    const { bonusPaire } = await import("./interclubs");
+    const { complementarite } = await import("./styles");
+    const j = (nom: string, style?: import("./styles").StyleJeu) => ({ id: nom, nom, genre: "homme" as const, cotes: { simple: 1500, double: 1500, mixte: 1500 }, niveau: { simple: 1500, double: 1500, mixte: 1500 }, ...(style ? { style } : {}) });
+    expect(bonusPaire([j("A", "attaquant"), j("B", "filet")])).toBe(complementarite("attaquant", "filet"));
+    expect(bonusPaire([j("A", "defenseur"), j("B", "defenseur")])).toBeLessThan(0);
+    expect(bonusPaire([j("A", "attaquant")])).toBe(0);
+  });
+});

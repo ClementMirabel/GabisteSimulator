@@ -14,6 +14,7 @@ import { choisir, entier, gaussienne, type Hasard } from "./hasard.ts";
 import { plusJours } from "./calendrier.ts";
 import { DISCIPLINES, probaVictoire, type Discipline } from "./niveau.ts";
 import { coteDansSerie, nomAleatoire, sigleClub, tirerMatch, type SetJoue } from "./tournoi.ts";
+import { complementarite, styleDeNom, type StyleJeu } from "./styles.ts";
 
 export type CodeMatchIC = "SH1" | "SH2" | "SD1" | "SD2" | "DH1" | "DD1" | "DX1" | "DX2";
 export const CODES_IC: readonly CodeMatchIC[] = ["SH1", "SH2", "SD1", "SD2", "DH1", "DD1", "DX1", "DX2"];
@@ -235,7 +236,10 @@ export function genererInterclubs(h: Hasard, niveaux?: Record<number, NiveauIC>,
 }
 
 /** un joueur tel qu'il apparaît dans une composition */
-export interface Aligne { id: string; nom: string; genre: Genre; cotes: Cotes; niveau: Cotes; mute?: boolean }
+export interface Aligne { id: string; nom: string; genre: Genre; cotes: Cotes; niveau: Cotes; mute?: boolean; /** style de jeu (le joueur) ; sinon tiré de son nom */ style?: StyleJeu }
+
+/** complémentarité des styles d'une paire, en points de cote (rien en simple) */
+export const bonusPaire = (js: readonly Aligne[]) => (js.length === 2 ? complementarite(js[0].style ?? styleDeNom(js[0].nom), js[1].style ?? styleDeNom(js[1].nom)) : 0);
 
 /** au plus deux mutés par rencontre : les meilleurs jouent, les autres restent sur le banc */
 export const sansMutesEnTrop = (joueurs: readonly Aligne[]): Aligne[] =>
@@ -321,7 +325,8 @@ export function composerPourGagner(
   nous: Aligne[], eux: Record<CodeMatchIC, Aligne[]>, tempsDeJeu: ReadonlyMap<string, number> = new Map(),
 ): Record<CodeMatchIC, Aligne[]> {
   const hommes = nous.filter(j => j.genre === "homme"), femmes = nous.filter(j => j.genre === "femme");
-  const cote = (js: Aligne[], d: Discipline) => moyenne(js.map(j => j.cotes[d]));
+  // le capitaine sait quelles paires se complètent
+  const cote = (js: Aligne[], d: Discipline) => moyenne(js.map(j => j.cotes[d])) + bonusPaire(js);
   // un match qu'il n'aligne pas est perdu ; un match que l'adversaire ne peut pas présenter est gagné
   // le capitaine tient aussi au temps de jeu : celui qui a peu joué passe devant, à valeur proche
   const envie = (js: Aligne[]) => js.reduce((a, j) => a + (tempsDeJeu.get(j.id) ?? 0), 0);
@@ -419,7 +424,8 @@ export function jouerRencontres(
           });
           continue;
         }
-        const p = probaVictoire(moyenne(a.map(j => j.niveau[d])) + gaussienne(h, 0, 50), moyenne(b.map(j => j.niveau[d])) + gaussienne(h, 0, 50), d);
+        // en double, la complémentarité des styles de chaque paire compte
+        const p = probaVictoire(moyenne(a.map(j => j.niveau[d])) + bonusPaire(a) + gaussienne(h, 0, 50), moyenne(b.map(j => j.niveau[d])) + bonusPaire(b) + gaussienne(h, 0, 50), d);
         const { vainqueur, sets } = tirerMatch(h, p);
         const v: 0 | 1 = vainqueur === "a" ? 0 : 1;
         const parMatch: Record<string, number> = {};

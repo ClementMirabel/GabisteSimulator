@@ -1814,7 +1814,7 @@ export function alignementJoueur(p: Partie, date?: string): Aligne {
   return {
     id: ID_JOUEUR, nom: p.joueur.nom, genre: p.joueur.genre, cotes: p.cotes,
     niveau: Object.fromEntries(DISCIPLINES.map(d => [d, niveau[d].cote])) as Cotes,
-    ...(joueurMute(p) ? { mute: true } : {}),
+    ...(joueurMute(p) ? { mute: true } : {}), style: styleDuJoueur(p),
   };
 }
 

@@ -26,7 +26,12 @@ export function talentsDuStyle(style: StyleJeu): Partial<Record<Attribut, number
 }
 
 /** le style de jeu d'un autre joueur (membre du club, adversaire) : toujours le même pour un même nom */
-export const styleDeNom = (nom: string): StyleJeu => STYLES_JEU[Math.floor(aleaDeCle(`style-jeu|${nom}`) * STYLES_JEU.length)];
+const STYLES_PAR_NOM = new Map<string, StyleJeu>();
+export function styleDeNom(nom: string): StyleJeu {
+  let s = STYLES_PAR_NOM.get(nom);
+  if (!s) STYLES_PAR_NOM.set(nom, (s = STYLES_JEU[Math.floor(aleaDeCle(`style-jeu|${nom}`) * STYLES_JEU.length)]));
+  return s;
+}
 
 /**
  * complémentarité de deux styles dans une paire, en points de cote : un
@@ -40,9 +45,11 @@ const COMPLEMENTS: [StyleJeu, StyleJeu, number][] = [
   ["technicien", "athlete", 20], ["technicien", "stratege", 0], ["technicien", "technicien", -5],
   ["stratege", "athlete", 20], ["stratege", "stratege", -10], ["athlete", "athlete", 0],
 ];
-export function complementarite(a: StyleJeu, b: StyleJeu): number {
-  return COMPLEMENTS.find(([x, y]) => (x === a && y === b) || (x === b && y === a))?.[2] ?? 0;
-}
+// une matrice indexée par style : la complémentarité est évaluée très souvent (compositions d'interclubs)
+const INDEX_STYLE = Object.fromEntries(STYLES_JEU.map((s, i) => [s, i])) as Record<StyleJeu, number>;
+const MATRICE = STYLES_JEU.map(() => STYLES_JEU.map(() => 0));
+for (const [x, y, v] of COMPLEMENTS) MATRICE[INDEX_STYLE[x]][INDEX_STYLE[y]] = MATRICE[INDEX_STYLE[y]][INDEX_STYLE[x]] = v;
+export const complementarite = (a: StyleJeu, b: StyleJeu): number => MATRICE[INDEX_STYLE[a]][INDEX_STYLE[b]];
 
 /** le style qui ressemble le plus à un jeu (membre incarné) : ses points forts au-dessus de sa moyenne, son point faible en dessous */
 export function styleProche(attributs: Attributs): StyleJeu {
