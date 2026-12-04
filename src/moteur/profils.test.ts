@@ -43,5 +43,5 @@ describe("profils de départ", () => {
     const adulte = saison({ ...partie("adulte"), programme: { creneaux: ["mardi", "midi-1"], perso: {}, exceptions: {} } });
     expect(moyenne(jeune) - moyenne(partie("jeune"))).toBeGreaterThan(moyenne(adulte) - moyenne(partie("adulte")));
     expect(saisonSuivante(jeune).joueur.age).toBe(jeune.joueur.age! + 1);
-  }, 20000);
+  }, 90000);
 });

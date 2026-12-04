@@ -33,6 +33,7 @@ import { creerHasard, entier, gaussienne, type Hasard } from "./hasard.ts";
 import { DISCIPLINES, POIDS_DISCIPLINES, classementDeCote, coteDeNote, niveauJoueur, noteDiscipline, probaVictoire, type Discipline } from "./niveau.ts";
 import { ECART_TALENT, POINTS_PAR_NIVEAU, avancerJourJoueur, nouveauJoueur, placerPoint, type EtatJoueur } from "./progression.ts";
 import { complementarite, styleDeNom, styleProche, talentsDuStyle, type StyleJeu } from "./styles.ts";
+import { MOTIVATION, MOTIVATION_BASSE, MOTIVATION_DEPART, MOTIVATION_HABITUELLE, MOTIVATION_HAUTE, RETOUR_PAR_JOUR, SEUIL_ROUTINE, borneMotivation, effetMatch, multiplicateurXp } from "./motivation.ts";
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
 import { DONNEES_CLUB } from "./donnees.ts";
 import {
@@ -41,7 +42,7 @@ import {
   messageConnaissance, messageInvitationVerre, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
   PRESIDENT, messageFinaleJeunes, messageAnnulation, messageEvenement, messageStage, messagePlanningJeunes, messageRenfort, messagePropositionTournoi,
   messageInvitationCreneau, reponseInvitationCreneau, texteDemandeCreneaux, reponseDemandeCreneaux,
-  filEquipe, messagesAbsenceIC, messageRefusPartenaire, messageVoyage, messageBlessure, messageComposition, messageDepannage, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
+  filEquipe, messagesAbsenceIC, messageMotivation, messageRefusPartenaire, messageVoyage, messageBlessure, messageComposition, messageDepannage, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
 } from "./messages.ts";
 import {
   SELECTION_INITIALE, SEMAINES_TRIMESTRE, auDessusDesTitulaires, entraineurSoutient, equipeAuDessus, niveauProche, partenaireSoutien, titulairesVises,
@@ -243,6 +244,8 @@ export interface Partie {
   succes?: { id: string; date: string }[];
   /** ce que le joueur sait de ses adversaires (par nom) */
   reperage?: Record<string, Reperage>;
+  /** motivation du joueur (0-100) : voir motivation.ts */
+  motivation?: number;
   /** le dernier plan de jeu suivi : proposé par défaut au match suivant */
   planDeJeu?: PlanDeJeu;
   /** matchs joués dans la saison, par discipline (insuffisance de matchs) */
@@ -933,7 +936,7 @@ function preparerJournee(p: Partie, date: string): Partie {
     mental: {
       sangFroid: p.etat.attributs.sangFroid, experience: experienceDuJoueur(p).tournoi, ...(t.gab ? { domicile: true } : {}), ...(ins.coach ? { coach: true } : {}),
     },
-    ...(verreLaVeille(p, date) || auDeplacementClub(p, t) ? { ajustementJour: (verreLaVeille(p, date) ? MALUS_VERRE_VEILLE : 0) + (auDeplacementClub(p, t) ? BOOST_DEPLACEMENT : 0) } : {}),
+    ajustementJour: (verreLaVeille(p, date) ? MALUS_VERRE_VEILLE : 0) + (auDeplacementClub(p, t) ? BOOST_DEPLACEMENT : 0) + effetMatch(p.motivation ?? MOTIVATION_DEPART),
   };
   const cfg: ConfigTableau = {
     nom: tirage.nom, discipline: d, genre: p.joueur.genre, series: t.series,
@@ -1053,6 +1056,7 @@ function appliquerJournee(p: Partie, j: JourneeTournoi): { partie: Partie; match
       // chaque succès débloqué donne des points à placer
       etat: { ...p.etat, attributs, points: (p.etat.points ?? 0) + nouveaux.reduce((s, x) => s + x.points, 0) },
       historiqueMatchs, reperage,
+      motivation: borneMotivation((p.motivation ?? MOTIVATION_DEPART) + motivationDeLaJournee(vus.map(v => v.victoire), r.stade) + nouveaux.length * MOTIVATION.succes),
       succes: [...(p.succes ?? []), ...nouveaux.map(x => ({ id: x.id, date: j.date }))],
       pointsEnAttente: { ...p.pointsEnAttente, [d]: p.pointsEnAttente[d] + r.pointsCote },
       matchsSaison: { ...p.matchsSaison, [d]: p.matchsSaison[d] + mesMatchs.length },
@@ -1111,7 +1115,7 @@ function miseAJourClassement(p: Partie, date: string): Partie {
   const bonus = nouveaux.reduce((s, x) => s + x.points, 0);
   return {
     ...suite, objectifsAtteints: atteints, succes: [...(suite.succes ?? []), ...nouveaux.map(x => ({ id: x.id, date }))],
-    ...(bonus ? { etat: { ...suite.etat, points: (suite.etat.points ?? 0) + bonus } } : {}),
+    ...(bonus ? { etat: { ...suite.etat, points: (suite.etat.points ?? 0) + bonus }, motivation: borneMotivation((suite.motivation ?? MOTIVATION_DEPART) + nouveaux.length * MOTIVATION.succes) } : {}),
   };
 }
 
@@ -1260,14 +1264,19 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
     ...(tournoi ? { tournoi } : {}),
   };
   const enClub = seances.some(sp => sp.id === "match-competition") ? p : seancesEnClub(p, date);
-  const etat = avancerJourJoueur(p.etat, seances, parametresDuJoueur(p.joueur.profil, p.joueur.age));
+  const etat = avancerJourJoueur(p.etat, seances, parametresDuJoueur(p.joueur.profil, p.joueur.age), multiplicateurXp(p.motivation ?? MOTIVATION_DEPART));
   // un niveau franchi : des points à placer
   const niveauxGagnes = (etat.niveau ?? 1) - (p.etat.niveau ?? 1);
   const journalNiveau: Evenement[] = niveauxGagnes > 0
     ? [{ date, type: "entrainement", texte: `Niveau ${etat.niveau} atteint : ${etat.points} point${(etat.points ?? 0) > 1 ? "s" : ""} à placer dans tes attributs.` }] : [];
   let partie: Partie = jouerInterclubsDuJour({
     ...enClub, etat, journal: [...enClub.journal, ...journalNiveau], historiqueForme: [...(p.historiqueForme ?? []), point],
+    motivation: motivationDuJour(enClub, date, matin.forme, niveauxGagnes),
   }, date);
+  // l'entraîneur remarque quand le moral flanche, ou quand le joueur est à bloc
+  const avant = p.motivation ?? MOTIVATION_DEPART, apres = partie.motivation ?? MOTIVATION_DEPART;
+  if (avant >= MOTIVATION_BASSE && apres < MOTIVATION_BASSE) partie = recevoir(partie, [messageMotivation(p.joueur.nom, "basse", date)]);
+  if (avant <= MOTIVATION_HAUTE && apres > MOTIVATION_HAUTE) partie = recevoir(partie, [messageMotivation(p.joueur.nom, "haute", date)]);
   partie = vieDuJour(partie, date, seances);
   partie = proposerDepannage(blessuresDuJour(partie, date, charge, matin, seances.some(sp => sp.id === "match-competition")), date);
   if (jourSemaine(date) === 1) partie = qualifierFinaleJeunes(partie, date);
@@ -1487,6 +1496,8 @@ const nomsDe = (p: Partie, ids: readonly string[]) => ids.map(id => membreDe(p, 
 /** gains d'affinité hors des terrains ; un membre qui passe le seuil écrit sur WhatsApp */
 function rapprocher(p: Partie, gains: { id: string; gain: number }[], date: string): Partie {
   if (!gains.length) return p;
+  // un moment avec le club remonte le moral
+  p = { ...p, motivation: borneMotivation((p.motivation ?? MOTIVATION_DEPART) + MOTIVATION.social) };
   // entre jeunes ou entre adultes, on se rapproche plus vite
   const jeune = p.joueur.profil === "jeune";
   gains = gains.map(g => ({ ...g, gain: gainSelonGeneration(g.gain, jeune, !!membreDe(p, g.id)?.jeune) }));
@@ -1810,7 +1821,9 @@ export function alignementJoueur(p: Partie, date?: string): Aligne {
   const stress = r ? effetStress({ sangFroid: p.etat.attributs.sangFroid, experience: experienceDuJoueur(p).interclubs, domicile: r.domicile },
     pressionInterclubs(r.division), "interclubs") : 0;
   const verre = date && verreLaVeille(p, date) ? MALUS_VERRE_VEILLE : 0;
-  for (const d of DISCIPLINES) niveau[d] = { ...niveau[d], cote: niveau[d].cote + stress + verre };
+  // la motivation : plus ou moins concentré
+  const moral = date ? effetMatch(p.motivation ?? MOTIVATION_DEPART) : 0;
+  for (const d of DISCIPLINES) niveau[d] = { ...niveau[d], cote: niveau[d].cote + stress + verre + moral };
   return {
     id: ID_JOUEUR, nom: p.joueur.nom, genre: p.joueur.genre, cotes: p.cotes,
     niveau: Object.fromEntries(DISCIPLINES.map(d => [d, niveau[d].cote])) as Cotes,
@@ -2115,9 +2128,42 @@ export function terminerJourneeIC(p: Partie): Partie {
   });
   // les adversaires du joueur se dévoilent un peu plus
   const mesAdversaires = j.ordre.filter(m => m.joueur).flatMap(o => { const x = matchICDuJoueur(j, o.rencontre, o.code); return x ? x.m.noms[1 - x.k] : []; });
-  const q = appliquerInterclubs(reperer({ ...p, journeeIC: null }, mesAdversaires), j.date, j.interclubs, new Map(j.points), jouees, j.hasard);
+  const mesResultats = j.ordre.filter(m => m.joueur).flatMap(o => { const x = matchICDuJoueur(j, o.rencontre, o.code); return x && x.m.sets.length ? [x.m.vainqueur === x.k] : []; });
+  const avecMoral = { ...p, journeeIC: null, motivation: borneMotivation((p.motivation ?? MOTIVATION_DEPART) + motivationDeLaJournee(mesResultats)) };
+  const q = appliquerInterclubs(reperer(avecMoral, mesAdversaires), j.date, j.interclubs, new Map(j.points), jouees, j.hasard);
   const disc = (code: string): Discipline => (code.startsWith("S") ? "simple" : code.startsWith("DX") ? "mixte" : "double");
   return finirJour(q, j.ordre.filter(m => m.joueur).map(m => ({ id: "match-competition", duree: 35, discipline: disc(m.code) })));
+}
+
+/** variation de motivation d'une journée de compétition : victoires, défaites (une série pèse plus), finale, titre */
+function motivationDeLaJournee(victoires: boolean[], stade?: string): number {
+  let delta = 0, suite = 0;
+  for (const v of victoires) {
+    suite = v ? 0 : suite + 1;
+    delta += v ? MOTIVATION.victoire : MOTIVATION.defaite + (suite > 2 ? MOTIVATION.serieDefaites : 0);
+  }
+  return delta + (stade === "vainqueur" ? MOTIVATION.titre : stade === "finale" ? MOTIVATION.finale : 0);
+}
+
+/**
+ * la motivation au soir d'une journée ordinaire : elle revient vers son
+ * niveau habituel ; un niveau franchi la remonte ; épuisé, ou sans
+ * compétition depuis trois semaines, on se lasse
+ */
+function motivationDuJour(p: Partie, date: string, forme: number, niveauxGagnes: number): number {
+  let m = p.motivation ?? MOTIVATION_DEPART;
+  m += (MOTIVATION_HABITUELLE - m) * RETOUR_PAR_JOUR;
+  m += niveauxGagnes * MOTIVATION.niveau;
+  if (forme < 45) m += MOTIVATION.epuise;
+  // le soir d'un troisième week-end de compétition d'affilée : la lassitude
+  const samedi = jourSemaine(date) === 0 ? plusJours(date, -1) : jourSemaine(date) === 6 ? date : null;
+  if (samedi && jourSemaine(date) === 0) {
+    const competition = (s: string) => p.resultats.some(r => r.date === s || r.date === plusJours(s, 1));
+    if ([0, 7, 14].every(k => competition(plusJours(samedi, -k)))) m += MOTIVATION.enchainement;
+  }
+  const derniere = [...p.resultats.map(r => r.date), debutSaison(p.saison ?? 0)].sort().at(-1)!;
+  if (plusJours(derniere, SEUIL_ROUTINE) < date && !enVacances(date, p.saison ?? 0)) m += MOTIVATION.routine;
+  return borneMotivation(m);
 }
 
 /** un jour de plus, en jouant d'un bloc la journée de tournoi ou d'interclubs en cours (simulations, tests) */

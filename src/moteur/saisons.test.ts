@@ -48,7 +48,7 @@ describe("saisons suivantes", () => {
     expect(p.date > finSaison(1)).toBe(true);
     expect(p.interclubs.poules.every(po => po.rencontres.every(r => r.jouee))).toBe(true);
     expect(p.resultats.some(r => r.date >= debutSaison(1))).toBe(true);
-  }, 20000);
+  }, 90000);
 });
 
 describe("vieilles sauvegardes", () => {

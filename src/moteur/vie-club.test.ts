@@ -229,3 +229,23 @@ describe("règlement des paires (RGC FFBaD)", () => {
     expect(refusPaire(limite, { classement: "D7", cote: 1300 }, { classement: "R4", cote: 1900 })).toMatch(/règlement particulier/);
   });
 });
+
+describe("motivation", () => {
+  it("les défaites en série la font baisser plus que les victoires ne la font monter ; elle joue sur l'expérience et la concentration", async () => {
+    const { multiplicateurXp, effetMatch, MOTIVATION, MOTIVATION_NEUTRE, borneMotivation } = await import("./motivation");
+    expect(Math.abs(MOTIVATION.defaite)).toBeGreaterThan(MOTIVATION.victoire);
+    expect(multiplicateurXp(MOTIVATION_NEUTRE)).toBe(1);
+    expect(multiplicateurXp(90)).toBeGreaterThan(1);
+    expect(effetMatch(MOTIVATION_NEUTRE)).toBe(0);
+    expect(effetMatch(20)).toBeLessThan(0);
+    expect(borneMotivation(130)).toBe(100);
+  });
+
+  it("sans compétition pendant des semaines, le moral s'use", async () => {
+    const { avancerJourAuto, nouvellePartie } = await import("./partie");
+    let p = nouvellePartie({ nom: "Camille Roux", genre: "homme", attributs: PROFIL_D7, profil: "adulte" }, 2);
+    const depart = p.motivation ?? 70;
+    for (let i = 0; i < 60; i++) p = avancerJourAuto(p);
+    expect(p.motivation!).toBeLessThan(depart);
+  }, 30000);
+});

@@ -215,7 +215,7 @@ export function gagnerXp(e: EtatJoueur, xp: number): EtatJoueur {
 
 /** applique une journée : séances dans l'ordre, puis désentraînement et forme du lendemain */
 export function avancerJourJoueur(
-  e: EtatJoueur, seances: SeanceProgrammee[], p: ParametresProgression = PARAMETRES_PROGRESSION,
+  e: EtatJoueur, seances: SeanceProgrammee[], p: ParametresProgression = PARAMETRES_PROGRESSION, multiplicateurXp = 1,
 ): EtatJoueur {
   const attributs = { ...e.attributs };
   const dernierStimulus = { ...e.dernierStimulus };
@@ -240,7 +240,7 @@ export function avancerJourJoueur(
     if (depuis > p.delaiDesentrainement && attributs[a] > p.plancher)
       attributs[a] -= p.tauxDesentrainement * (attributs[a] - p.plancher);
   }
-  return { ...gagnerXp(e, xp), attributs, forme: avancerJour(e.forme, charge), semaine, dernierStimulus, jour: e.jour + 1 };
+  return { ...gagnerXp(e, xp * multiplicateurXp), attributs, forme: avancerJour(e.forme, charge), semaine, dernierStimulus, jour: e.jour + 1 };
 }
 
 export interface JourProgression extends LectureForme {

@@ -648,6 +648,21 @@ Le pôle stages du GAB`,
   }, cle);
 }
 
+/** l'entraîneur remarque le moral du joueur : en berne, ou à bloc */
+export function messageMotivation(nomJoueur: string, niveau: "basse" | "haute", date: string): Message {
+  const cle = `${date}|motivation|${niveau}`;
+  return message({
+    date, ...FIL_ENTRAINEUR, de: ENTRAINEUR, heure: heureDe(cle, 18, 22),
+    texte: niveau === "basse" ? choisirTexte(cle, [
+      `${prenomDe(nomJoueur)}, t'as l'air un peu cramé en ce moment. Lève le pied quelques jours, va boire un coup avec le groupe, et trouve-toi un tournoi sympa pour te relancer 😉`,
+      `Je te sens moins dedans ces temps-ci. C'est normal, ça arrive à tout le monde : coupe un peu, et reviens avec l'envie.`,
+    ]) : choisirTexte(cle, [
+      `T'es en feu en ce moment ${prenomDe(nomJoueur)} 🔥 Profite de la dynamique, c'est le moment d'aller chercher des perfs.`,
+      `Super état d'esprit en ce moment, ça se voit sur le terrain. Continue comme ça 💪`,
+    ]),
+  }, cle);
+}
+
 /** Jordan organise le planning des gros tournois d'un jeune bien classé, et l'y accompagne */
 export function messagePlanningJeunes(nomJoueur: string, tournois: readonly { id: string; nom: string; date: string }[], date: string): Message {
   const cle = `${date}|planning-jeunes`;

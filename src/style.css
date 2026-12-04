@@ -912,3 +912,5 @@ button.placer:disabled { background: var(--surface-2); color: var(--discret); }
 .conseil { display: block; font-size: 0.66rem; color: var(--accent); }
 .sets-en-cours { display: flex; gap: 0.35rem; align-items: center; margin: 0.4rem 0; }
 .coaching { background: var(--surface-2); border-left: 3px solid var(--serie-1); border-radius: var(--rayon); padding: 0.45rem 0.6rem; font-size: 0.85rem; margin: 0.4rem 0; }
+.barre.moral > span { background: #d4a017; }
+.forme-laterale + .forme-laterale { margin-top: 0.25rem; }

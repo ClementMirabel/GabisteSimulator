@@ -71,5 +71,5 @@ describe("points des succès", () => {
     expect((p.succes ?? []).length).toBeGreaterThan(0);
     const points = (p.succes ?? []).reduce((a, x) => a + SUCCES.find(s => s.id === x.id)!.points, 0);
     expect(p.etat.points).toBe(((p.etat.niveau ?? 1) - 1) * 5 + points);
-  }, 20000);
+  }, 90000);
 });

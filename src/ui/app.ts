@@ -34,6 +34,7 @@ import { CODES_IC, DIVISIONS, pointsDuMatch, classementPoule as classementPouleI
 import { charger, effacer, enregistrer, exporter, importer } from "./sauvegarde.ts";
 import { PROFILS, parametresDuJoueur, type Profil } from "../moteur/profils.ts";
 import { STYLES, STYLES_JEU, styleDeNom, type StyleJeu } from "../moteur/styles.ts";
+import { MOTIVATION_DEPART, humeur } from "../moteur/motivation.ts";
 import { CURSEURS, CURSEURS_PLAN, PLAN_NEUTRE, SEUILS_REPERAGE, type Curseur, type PlanDeJeu } from "../moteur/coaching.ts";
 import { COUT_POINT, POINTS_PAR_NIVEAU, coutPoint, xpPourNiveau } from "../moteur/progression.ts";
 import { boutonTelephone, notifications, panneauTelephone, type EtatTelephone } from "./telephone.ts";
@@ -352,6 +353,8 @@ function blocForme(p: Partie): string {
     <div class="forme-principale"><span class="valeur">${Math.round(l.forme)}</span><span class="pastille ${ton}">${etat}</span></div>
     <div class="ligne"><span>Condition</span>${barre(l.condition, 120, "condition")}<span class="num">${Math.round(l.condition)}</span></div>
     <div class="ligne"><span>Fatigue</span>${barre(l.fatigue, 120, "fatigue")}<span class="num">${Math.round(l.fatigue)}</span></div>
+    <div class="ligne" title="Le moral monte avec les victoires, les progrès et la vie du club ; il baisse avec les défaites, l'épuisement, la routine sans compétition et trop de week-ends enchaînés. Il joue un peu sur l'expérience gagnée et la concentration en match."><span>Moral</span>${barre(p.motivation ?? MOTIVATION_DEPART, 100, "moral")}<span class="num">${Math.round(p.motivation ?? MOTIVATION_DEPART)}</span></div>
+    <p class="discret">Moral : <b>${humeur(p.motivation ?? MOTIVATION_DEPART)}</b>.</p>
     <p class="discret">Charge prévue cette semaine : <b>${Math.round(chargeSemaine(p))}</b> (hors tournoi) · charge optimale tenue dans la durée ≈ ${PARAMETRES_FORME.chargeRefHebdo}.
     ${l.ratioCharge != null && l.ratioCharge > 1.5 ? `<br><span class="moins">Charge récente très au-dessus de ton habitude : attention à la surcharge.</span>` : ""}</p>
   </section>`;
@@ -1744,6 +1747,7 @@ function ecranPartie(p: Partie): string {
       <div class="nom">${esc(p.joueur.nom)} <span class="niveau-lateral" title="Niveau d'expérience">Niv. ${p.etat.niveau ?? 1}</span>${(p.etat.points ?? 0) ? ` <button class="pastille-nombre" data-action="onglet" data-onglet="joueur" title="Points à placer">${p.etat.points}</button>` : ""}</div>
       <div class="classements">${(["simple", "double", "mixte"] as const).map(d => `<span class="badge-classement niveau-${niveauClassement(p.classements[d])}" title="${NOMS_DISCIPLINES[d]}">${p.classements[d]}</span>`).join("")}</div>
       <div class="forme-laterale" title="Forme du jour"><span>Forme</span>${barre(l.forme, 100)}<b>${Math.round(l.forme)}</b></div>
+      <div class="forme-laterale" title="Moral : ${humeur(p.motivation ?? MOTIVATION_DEPART)}"><span>Moral</span>${barre(p.motivation ?? MOTIVATION_DEPART, 100, "moral")}<b>${Math.round(p.motivation ?? MOTIVATION_DEPART)}</b></div>
     </div>
     <nav class="navigation">
       ${nav(onglet === "accueil", "onglet", 'data-onglet="accueil"', `Accueil${nonLusTotal(p) ? ` <span class="pastille-nombre">${nonLusTotal(p)}</span>` : ""}`, "✉")}
