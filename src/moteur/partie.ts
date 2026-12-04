@@ -32,7 +32,7 @@ import { ETAT_FORME_REPOS, avancerJour as avancerJourForme, chargeSeance, lireFo
 import { creerHasard, entier, gaussienne, type Hasard } from "./hasard.ts";
 import { DISCIPLINES, POIDS_DISCIPLINES, classementDeCote, coteDeNote, niveauJoueur, noteDiscipline, probaVictoire, type Discipline } from "./niveau.ts";
 import { ECART_TALENT, POINTS_PAR_NIVEAU, avancerJourJoueur, nouveauJoueur, placerPoint, type EtatJoueur } from "./progression.ts";
-import { styleProche, talentsDuStyle, type StyleJeu } from "./styles.ts";
+import { complementarite, styleDeNom, styleProche, talentsDuStyle, type StyleJeu } from "./styles.ts";
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
 import { DONNEES_CLUB } from "./donnees.ts";
 import {
@@ -68,7 +68,6 @@ import {
   ANNONCE_DEPLACEMENT, ANNONCE_EVENEMENT, BOOST_DEPLACEMENT, AFFINITE_NOUVELLE_RENCONTRE, GAIN_EVENEMENT, annulationsDeLaSaison, enVacances, evenementsDeLaSaison, stagesDeLaSaison, type Stage,
 } from "./agenda.ts";
 import { EXPERIENCE_DE_DEPART, effetStress, pressionDuTour, pressionInterclubs, ressentiPression } from "./stress.ts";
-import { INDICES, effetPlan, styleAdversaire, type ChoixPlan, type StyleAdversaire } from "./plans.ts";
 import { CURSEURS_PLAN, PLAN_NEUTRE, attributsConnus, bonusPlan, cibleDuPlan, coacher, ficheAdversaire, type Coaching, type PlanDeJeu, type Reperage } from "./coaching.ts";
 import { QUALIFIES_FINALE, pointsDesConcurrents, rangAuCircuit } from "./circuitJeunes.ts";
 import { ageDeDepart, attributsDuProfil, enPartiels, parametresDuJoueur, periodesPartiels, type Profil } from "./profils.ts";
@@ -190,8 +189,6 @@ export interface JourneeTournoi {
   revele: number;
   /** de quoi rejouer le tableau à l'identique (plan de match) : état du hasard, configuration, joueur */
   rejeu?: { hasard: number; cfg: ConfigTableau; joueur: JoueurInscrit };
-  /** plan de match choisi dans la journée (un au plus) */
-  plan?: { match: number; style: StyleAdversaire; choix: ChoixPlan | "passer"; reussi: boolean; adapte: boolean };
 }
 
 /** journée d'interclubs du joueur : simulée le matin, dévoilée match par match */
@@ -823,12 +820,13 @@ function tirer(h: Hasard, p: Partie, t: Tournoi, d: Discipline, choix: ChoixPart
   const partenaire: Partenaire | undefined = d === "simple" ? undefined : (() => {
     // un partenaire blessé d'ici le tournoi : on cherche quelqu'un au choix
     const membre = p.effectif.find(m => m.id === choix && !blessureDuMembre(p, m.id, dateDuTableau(t, d)));
-    if (membre) return { nom: membre.nom, cote: membre.cotes[d], niveau: membre.niveau[d], id: membre.id, synergie: synergie(p.relations?.[membre.id]?.affinite ?? 0) };
+    // synergie de la paire : l'affinité, et la complémentarité des styles de jeu
+    if (membre) return { nom: membre.nom, cote: membre.cotes[d], niveau: membre.niveau[d], id: membre.id, synergie: synergie(p.relations?.[membre.id]?.affinite ?? 0) + complementariteAvec(p, membre.nom) };
     // partenaire trouvé au choix : un inconnu d'à peu près le même niveau, et une paire qui ne se connaît pas
     const cote = Math.max(400, p.cotes[d] + entier(h, -150, 150));
     const genre = d === "mixte" ? (p.joueur.genre === "homme" ? "femme" : "homme") : p.joueur.genre;
     const nom = genererInscrit(h, "simple", genre, ["D7"]).noms[0];
-    return { nom, cote, niveau: Math.max(400, Math.round(cote + gaussienne(h, 0, 100))), synergie: SYNERGIE_AU_CHOIX };
+    return { nom, cote, niveau: Math.max(400, Math.round(cote + gaussienne(h, 0, 100))), synergie: SYNERGIE_AU_CHOIX + complementariteAvec(p, nom) };
   })();
   // circuit jeunes : des jeunes du territoire du circuit (Isère pour un TDJ, la ligue pour un TRJ), pas les adversaires adultes du club
   const departements = t.jeunes === "TDJ" ? ["38"] : t.jeunes === "TRJ" || t.jeunes === "CEJ" ? DEPARTEMENTS_AURA : undefined;
@@ -2333,38 +2331,38 @@ function proposerVoyage(p: Partie, date: string): Partie {
 
 // ---------------------------------------------------------------- plan de match
 
-/**
- * le prochain match du joueur appelle-t-il un plan de match ? une demi-finale,
- * une finale, ou un adversaire contre qui il a moins de 40 % de chances ; un
- * seul plan par journée
- */
-export function planDisponible(p: Partie): { style: StyleAdversaire; indice: string; adversaires: string[] } | null {
-  const j = p.journee;
-  if (!j?.rejeu || j.plan) return null;
-  const m = prochainMatchDuJoueur(p);
-  if (!m) return null;
-  const chances = m.a.joueur ? m.probaA : 1 - m.probaA;
-  if (!["demi-finale", "finale"].includes(m.tour) && chances >= 0.4) return null;
+/** le style de jeu du joueur : celui choisi à la création, sinon celui qui ressemble à ses attributs */
+export const styleDuJoueur = (p: Partie): StyleJeu => p.joueur.style ?? styleProche(p.etat.attributs);
+/** complémentarité du joueur avec un partenaire, en points de cote */
+export const complementariteAvec = (p: Partie, nom: string) => complementarite(styleDuJoueur(p), styleDeNom(nom));
+
+/** les adversaires du prochain match du joueur en tournoi : noms, cotes, genres */
+export function adversairesDuProchainMatch(p: Partie): { nom: string; cote: number; genre: Genre }[] | null {
+  const j = p.journee, m = prochainMatchDuJoueur(p);
+  if (!j || !m) return null;
   const adv = m.a.joueur ? m.b : m.a;
-  const style = styleAdversaire(adv.noms);
-  return { style, indice: INDICES[style], adversaires: adv.noms };
+  const genres: Genre[] = j.discipline === "mixte" ? ["homme", "femme"] : [p.joueur.genre, p.joueur.genre];
+  return adv.noms.map((nom, n) => ({ nom, cote: adv.cotes[n], genre: adv.noms.length === 1 ? p.joueur.genre : genres[n] }));
+}
+
+/** effet d'un plan de jeu contre des adversaires, en points de cote (en double : le ciblage, et un poids moindre du plan) */
+function effetDuPlan(p: Partie, plan: PlanDeJeu, adv: { nom: string; cote: number; genre: Genre }[], d: Discipline): number {
+  const visee = cibleDuPlan(plan, adv.map(a => ficheAdversaire(a.nom, a.cote, a.genre, d)), adv.map(a => a.cote));
+  return Math.round(bonusPlan(plan, p.etat.attributs, visee.lui) * (d === "simple" ? 1 : POIDS_PLAN_DOUBLE) + visee.bonus);
 }
 
 /**
- * le joueur choisit son plan (ou passe) : le tableau est rejoué à l'identique
- * jusqu'à ce match, qui bénéficie du bonus (ou subit le malus) du plan
+ * le joueur joue son prochain match de tournoi avec un plan de jeu : le
+ * tableau est rejoué à l'identique jusqu'à ce match, qui reçoit l'effet du
+ * plan (les plans des matchs précédents restent acquis)
  */
-export function choisirPlan(p: Partie, choix: ChoixPlan | "passer"): Partie {
-  const j = p.journee;
-  const dispo = planDisponible(p);
-  if (!j || !dispo) throw new Error("Pas de plan de match pour ce match.");
-  const m = prochainMatchDuJoueur(p)!;
+export function jouerMatchAvecPlan(p: Partie, plan: PlanDeJeu): Partie {
+  const j = p.journee, m = prochainMatchDuJoueur(p), adv = adversairesDuProchainMatch(p);
+  if (!j || !m || !adv || !j.rejeu) return jouerProchainMatch(p);
   const rang = j.resultat.matchs.filter(estMatchDuJoueur).indexOf(m);
-  if (choix === "passer") return { ...p, journee: { ...j, plan: { match: rang, style: dispo.style, choix, reussi: false, adapte: false } } };
-  const effet = effetPlan(dispo.style, choix, p.etat.attributs.lectureJeu, aleaDeCle(`${p.graine}|${j.date}|${rang}|plan`));
-  const joueur = { ...j.rejeu!.joueur, bonusMatchs: { [rang]: effet.bonus } };
-  const resultat = simulerTableau(creerHasard(j.rejeu!.hasard), j.rejeu!.cfg, joueur, j.tirage.adversaires);
-  return { ...p, journee: { ...j, resultat, plan: { match: rang, style: dispo.style, choix, reussi: effet.reussi, adapte: effet.adapte } } };
+  const joueur = { ...j.rejeu.joueur, bonusMatchs: { ...(j.rejeu.joueur.bonusMatchs ?? {}), [rang]: effetDuPlan(p, plan, adv, j.discipline) } };
+  const resultat = simulerTableau(creerHasard(j.rejeu.hasard), j.rejeu.cfg, joueur, j.tirage.adversaires);
+  return jouerProchainMatch({ ...p, planDeJeu: { ...plan }, journee: { ...j, resultat, rejeu: { ...j.rejeu, joueur } } });
 }
 
 // ---------------------------------------------------------------- agenda du club
@@ -2584,7 +2582,10 @@ function jouerUnSetIC(p: Partie, j: JourneeIC, mc: MatchEnCoursIC, plan: PlanDeJ
   const adv = adversairesIC(x, p.joueur.genre);
   // en double, le ciblage : on vise surtout l'un des deux (attributs visés, et l'écart de niveau entre eux)
   const visee = cibleDuPlan(plan, adv.map(a => ficheAdversaire(a.nom, a.cote, a.genre, d)), adv.map(a => a.cote));
-  const bonus = bonusPlan(plan, p.etat.attributs, visee.lui) * (d === "simple" ? 1 : POIDS_PLAN_DOUBLE) + visee.bonus;
+  // en double, la complémentarité des styles : la nôtre, et celle de la paire adverse
+  const partenaire = x.m.noms[x.k].find((_, i) => x.m.joueurs[x.k][i] !== ID_JOUEUR);
+  const styles = d === "simple" ? 0 : (partenaire ? complementariteAvec(p, partenaire) : 0) - (adv.length === 2 ? complementarite(styleDeNom(adv[0].nom), styleDeNom(adv[1].nom)) : 0);
+  const bonus = bonusPlan(plan, p.etat.attributs, visee.lui) * (d === "simple" ? 1 : POIDS_PLAN_DOUBLE) + visee.bonus + styles;
   const n = mc.sets.length + 1;
   const h = creerHasard(Math.floor(aleaDeCle(`${p.graine}|${j.date}|${mc.code}|set${n}|${CURSEURS_PLAN.map(c => plan[c]).join("")}${plan.cible ?? 0}`) * 2 ** 31));
   const set = tirerSet(h, probaVictoire(nous + bonus, eux, d));

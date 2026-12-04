@@ -19,7 +19,7 @@
 import { ATTRIBUTS, INFOS_ATTRIBUTS, attributsUniformes, type Attribut, type Attributs } from "./attributs.ts";
 import { aleaDeCle, type Genre } from "./club.ts";
 import { coteDeNote, type Discipline } from "./niveau.ts";
-import { STYLES, STYLES_JEU, type StyleJeu } from "./styles.ts";
+import { STYLES, styleDeNom, type StyleJeu } from "./styles.ts";
 
 // ---------------------------------------------------------------- plan de jeu
 
@@ -98,7 +98,7 @@ export interface FicheAdversaire { style: StyleJeu; attributs: Attributs }
 
 /** la fiche d'un adversaire : toujours la même pour un même nom, à son niveau */
 export function ficheAdversaire(nom: string, cote: number, genre: Genre, d: Discipline): FicheAdversaire {
-  const style = STYLES_JEU[Math.floor(aleaDeCle(`style-jeu|${nom}`) * STYLES_JEU.length)];
+  const style = styleDeNom(nom);
   const base = noteDeCote(cote, genre, d);
   const a = attributsUniformes(base);
   for (const x of ATTRIBUTS) a[x] = Math.round(base + (aleaDeCle(`attribut|${nom}|${x}`) - 0.5) * 10);

@@ -19,7 +19,7 @@ import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
 import { DISCIPLINES, SEUILS_COTE, classementDeCote, probaVictoire, type Discipline } from "../moteur/niveau.ts";
 import {
   avancerJour, avancerJusquAuTournoi, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
-  lectureForme, lireFil, modifiable, etatSelection, planDisponible, choisirPlan, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
+  lectureForme, lireFil, modifiable, etatSelection, jouerMatchAvecPlan, adversairesDuProchainMatch, complementariteAvec, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
   conflitsInterclubs, pressionDuProchainMatch, categorieJeune, placerPointJoueur, incarnerMembre, membresIncarnables, classementCircuitJeunes, commencerMatchIC, jouerSetIC, finirMatchEnCoursIC, ficheAdversaireIC, tableauxDeTournoi, rencontreAVenir,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
@@ -33,10 +33,9 @@ import { classementsMembre } from "../moteur/effectif.ts";
 import { CODES_IC, DIVISIONS, pointsDuMatch, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
 import { charger, effacer, enregistrer, exporter, importer } from "./sauvegarde.ts";
 import { PROFILS, parametresDuJoueur, type Profil } from "../moteur/profils.ts";
-import { STYLES, STYLES_JEU, type StyleJeu } from "../moteur/styles.ts";
+import { STYLES, STYLES_JEU, styleDeNom, type StyleJeu } from "../moteur/styles.ts";
 import { CURSEURS, CURSEURS_PLAN, PLAN_NEUTRE, SEUILS_REPERAGE, type Curseur, type PlanDeJeu } from "../moteur/coaching.ts";
 import { COUT_POINT, POINTS_PAR_NIVEAU, coutPoint, xpPourNiveau } from "../moteur/progression.ts";
-import { PLANS, type ChoixPlan } from "../moteur/plans.ts";
 import { boutonTelephone, notifications, panneauTelephone, type EtatTelephone } from "./telephone.ts";
 import { SEUIL_PLAN, peutDemanderPlan, tauxPresence, SUIVI_INITIAL, DELAI_PLAN } from "../moteur/entraineur.ts";
 import { AFFINITE_SOUTIEN, CONFIANCE_SOUTIEN, MARGE_NIVEAU, MATCHS_SOUTIEN, PRESENCE_SOUTIEN, SEMAINES_TRIMESTRE, TAUX_VICTOIRES_SOUTIEN } from "../moteur/selection.ts";
@@ -1118,9 +1117,9 @@ function ongletRelationsClub(p: Partie): string {
   const partants = connus.filter(m => (p.relations[m.id]?.affinite ?? 0) >= SEUIL_PARTENAIRE).length;
   return `<section class="carte">
     <div class="barre-outils"><h2>Mes relations au club</h2><span class="discret">${connus.length} membres côtoyés · ${partants} prêt${partants > 1 ? "s" : ""} à jouer avec toi</span></div>
-    <details class="aide"><summary>Comment naissent les affinités ?</summary><p class="discret">À chaque séance, tu joues avec quelques membres présents et l'affinité monte (plus vite avec ceux de ton niveau, et entre jeunes ou entre adultes) ; elle s'estompe un peu chaque semaine. Dès ${SEUIL_PARTENAIRE}, un membre accepte de jouer en double ou en mixte avec toi. En tournoi, les victoires rapprochent (un titre beaucoup), les défaites éloignent, et une série de défaites de plus en plus. Synergie de la paire : de ${synergie(0)} à +${synergie(100)} points de cote selon l'affinité ; un partenaire trouvé au choix : ${SYNERGIE_AU_CHOIX}.</p></details>
+    <details class="aide"><summary>Comment naissent les affinités ?</summary><p class="discret">À chaque séance, tu joues avec quelques membres présents et l'affinité monte (plus vite avec ceux de ton niveau, et entre jeunes ou entre adultes) ; elle s'estompe un peu chaque semaine. Dès ${SEUIL_PARTENAIRE}, un membre accepte de jouer en double ou en mixte avec toi. En tournoi, les victoires rapprochent (un titre beaucoup), les défaites éloignent, et une série de défaites de plus en plus. Synergie de la paire : de ${synergie(0)} à +${synergie(100)} points de cote selon l'affinité ; un partenaire trouvé au choix : ${SYNERGIE_AU_CHOIX}. S'y ajoute la complémentarité des styles de jeu (de −20 à +40) : un attaquant et un joueur de filet se complètent, deux défenseurs se gênent.</p></details>
     ${connus.length ? `<table class="table-tournois table-club">
-      <tr><th>Membre</th>${DISCIPLINES.map(d => `<th>${NOMS_DISCIPLINES[d]}</th>`).join("")}<th>Créneaux</th><th>Affinité</th><th class="num">Séances</th><th class="num">Matchs ensemble</th><th class="num">Synergie</th></tr>
+      <tr><th>Membre</th>${DISCIPLINES.map(d => `<th>${NOMS_DISCIPLINES[d]}</th>`).join("")}<th>Créneaux</th><th>Affinité</th><th class="num">Séances</th><th class="num">Matchs ensemble</th><th>Style</th><th class="num" title="Synergie de la paire : affinité + complémentarité des styles">Synergie</th></tr>
       ${connus.map(m => {
         const r = p.relations[m.id], cl = classementsMembre(m);
         return `<tr class="${r.affinite >= SEUIL_PARTENAIRE ? "partant" : ""}">
@@ -1128,7 +1127,8 @@ function ongletRelationsClub(p: Partie): string {
           ${DISCIPLINES.map(d => `<td><span class="badge-classement niveau-${niveauClassement(cl[d])}">${cl[d]}</span> <span class="discret num">${m.cotes[d]}</span></td>`).join("")}
           <td class="petit">${(m.creneaux ?? []).map(libelleCreneau).join(", ")}</td>
           <td>${jaugeAffinite(r.affinite)}</td><td class="num">${r.seances}</td><td class="num">${r.matchs}</td>
-          <td class="num">${signe(synergie(r.affinite))}</td>
+          <td class="petit">${STYLES[styleDeNom(m.nom)].nom}</td>
+          <td class="num" title="${esc(`Affinité ${signe(synergie(r.affinite))} · styles ${signe(complementariteAvec(p, m.nom))}`)}">${signe(synergie(r.affinite) + complementariteAvec(p, m.nom))}</td>
         </tr>`;
       }).join("")}
     </table>` : `<p class="discret">Tu ne connais encore personne : va aux entraînements du club et au jeu libre du midi pour te faire des partenaires.</p>`}
@@ -1451,21 +1451,6 @@ function lignePression(p: Partie): string {
     ${x.niveau === "porte" ? "🏠" : x.niveau === "serein" ? "😌" : x.niveau === "tendu" ? "😬" : "😰"} Tu es ${esc(x.texte)} <span class="discret">(${esc(x.raison)})</span></div>`;
 }
 
-/** le plan de match, avant un match qui compte : un indice sur l'adversaire, trois tactiques, ou passer */
-function blocPlan(p: Partie, j: JourneeTournoi): string {
-  const dispo = planDisponible(p);
-  if (dispo) return `<div class="plan-match">
-    <div><b>Plan de match</b> <span class="discret">· un seul par journée</span></div>
-    <div class="discret">« ${esc(dispo.indice)} »</div>
-    <div class="choix-plan">${PLANS.map(x => `<button data-action="plan" data-choix="${x.id}" title="${esc(x.detail)}">${esc(x.libelle)}</button>`).join("")}
-      <button class="lien-bouton" data-action="plan" data-choix="passer">Passer</button></div>
-  </div>`;
-  const plan = j.plan;
-  const prochain = prochainMatchDuJoueur(p);
-  if (plan && plan.choix !== "passer" && prochain && j.resultat.matchs.filter(m => m.a.joueur || m.b.joueur).indexOf(prochain) === plan.match)
-    return `<div class="plan-match choisi">Plan : <b>${esc(PLANS.find(x => x.id === plan.choix)!.libelle)}</b></div>`;
-  return "";
-}
 
 /** la fiche de repérage d'un adversaire : son style et ses attributs, au fur et à mesure qu'on les découvre */
 function ficheReperage(info: ReturnType<typeof ficheAdversaireIC>): string {
@@ -1569,8 +1554,9 @@ function ecranJournee(p: Partie, j: JourneeTournoi): string {
       ${faceAFace(`Prochain match · ${esc(prochain.ronde != null ? `${prochain.tour}, tour ${prochain.ronde}` : prochain.tour)}`,
         { ...camp(moi, `forme du jour ${Math.round(lectureForme(p).forme)}${moi.tete ? ` · tête de série n°${moi.tete}` : ""}`), moi: 0 }, camp(adv, adv.tete ? `tête de série n°${adv.tete}` : undefined), chances)}
       ${lignePression(p)}
-      ${blocPlan(p, j)}
-      <div class="boutons"><button class="principal" data-action="jouer">Jouer le match</button><button data-action="terminer-journee">Jouer tous mes matchs</button></div>
+      <div class="fiches-reperage">${(adversairesDuProchainMatch(p) ?? []).map(a => ficheReperage(ficheAdversaireIC(p, a.nom, a.cote, a.genre, j.discipline))).join("")}</div>
+      ${panneauPlan(p.planDeJeu ?? PLAN_NEUTRE, j.discipline === "simple" ? [] : adv.noms)}
+      <div class="boutons"><button class="principal" data-action="jouer">Jouer le match</button><button data-action="terminer-journee" title="Les matchs restants se jouent sans plan">Jouer tous mes matchs</button></div>
     </div>`;
   })() : `<div class="prochain-match fini">
       <div class="stade-grand">${stadeLisible(r.stade)}</div>
@@ -1580,12 +1566,9 @@ function ecranJournee(p: Partie, j: JourneeTournoi): string {
   const resultatDernier = dernier ? (() => {
     const gagne = (dernier.vainqueur === "a") === dernier.a.joueur;
     const adv = dernier.a.joueur ? dernier.b : dernier.a;
-    const rang = r.matchs.filter(m => m.a.joueur || m.b.joueur).indexOf(dernier);
-    const plan = j.plan && j.plan.match === rang && j.plan.choix !== "passer"
-      ? `<br><span class="discret">Plan « ${esc(PLANS.find(x => x.id === j.plan!.choix)!.libelle.toLowerCase())} » : ${j.plan.reussi ? "il a fonctionné 👌" : j.plan.adapte ? "bien vu, mais ça n'a pas suffi" : "ça l'a plutôt arrangé"}</span>` : "";
     const sets = dernier.sets.map(x => (dernier.a.joueur ? [x.a, x.b] : [x.b, x.a]) as [number, number]);
     return bandeauResultat(esc(dernier.ronde != null ? `${dernier.tour}, tour ${dernier.ronde}` : dernier.tour), gagne, sets, adv.noms.map(n => esc(nomTableau(n))).join(" / "),
-      `forme ${Math.round(dernier.formeJoueur ?? 0)} · <b>${signe(dernier.pointsJoueur ?? 0)} pts</b>${plan}`);
+      `forme ${Math.round(dernier.formeJoueur ?? 0)} · <b>${signe(dernier.pointsJoueur ?? 0)} pts</b>`);
   })() : "";
 
   return `<div class="journee">
@@ -1961,8 +1944,7 @@ function surClic(ev: Event) {
     case "suivante": phaseJournee = null; return avancer(p, avancerJusquAuLundi);
     case "jour": return avancer(p, avancerJour);
     case "jusquau": phaseJournee = null; return avancer(p, avancerJusquAuTournoi);
-    case "jouer": phaseJournee = null; return agir(() => jouerProchainMatch(p));
-    case "plan": return agir(() => choisirPlan(p, el.dataset.choix as ChoixPlan | "passer"));
+    case "jouer": phaseJournee = null; return agir(() => jouerMatchAvecPlan(p, lirePlan()));
     case "commencer-ic": return agir(() => commencerMatchIC(p, lirePlan()));
     case "set-ic": return agir(() => jouerSetIC(p, lirePlan()));
     case "finir-match-ic": return agir(() => finirMatchEnCoursIC(p, lirePlan()));

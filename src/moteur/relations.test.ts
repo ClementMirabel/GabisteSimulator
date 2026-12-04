@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { plusJours, clotureInscriptions, dateDuTableau } from "./calendrier";
 import { classementsMembre } from "./effectif";
 import { DISCIPLINES } from "./niveau";
-import {
+import { complementariteAvec,
   AU_CHOIX, avancerJusquAuTournoi, avancerSemaine, inscriptionA, inscrire, nouvellePartie, partenairesPossibles, tournoisAVenir, type Partie,
 } from "./partie";
 import { SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, journeeEnPaire, synergie } from "./relations";
@@ -94,7 +94,8 @@ describe("partenaires en tournoi", () => {
     expect(["validee", "refusee"]).toContain(st);
     if (st === "validee") {
       p = avancerJusquAuTournoi(p);
-      if (p.journee) expect(p.journee.tirage.partenaire!.synergie).toBe(SYNERGIE_AU_CHOIX);
+      // le malus d'un inconnu, plus la complémentarité des styles
+      if (p.journee) expect(p.journee.tirage.partenaire!.synergie).toBe(SYNERGIE_AU_CHOIX + complementariteAvec(p, p.journee.tirage.partenaire!.nom));
     }
   });
 });

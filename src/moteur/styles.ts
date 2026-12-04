@@ -3,6 +3,7 @@
  * plus haut) et le point faible (plafond plus bas) du joueur.
  */
 import { ATTRIBUTS, type Attribut, type Attributs } from "./attributs.ts";
+import { aleaDeCle } from "./club.ts";
 import { ECART_TALENT } from "./progression.ts";
 
 export type StyleJeu = "attaquant" | "defenseur" | "filet" | "technicien" | "stratege" | "athlete";
@@ -22,6 +23,25 @@ export const STYLES_JEU = Object.keys(STYLES) as StyleJeu[];
 export function talentsDuStyle(style: StyleJeu): Partial<Record<Attribut, number>> {
   const s = STYLES[style];
   return { [s.forts[0]]: ECART_TALENT, [s.forts[1]]: ECART_TALENT, [s.faible]: -ECART_TALENT };
+}
+
+/** le style de jeu d'un autre joueur (membre du club, adversaire) : toujours le même pour un même nom */
+export const styleDeNom = (nom: string): StyleJeu => STYLES_JEU[Math.floor(aleaDeCle(`style-jeu|${nom}`) * STYLES_JEU.length)];
+
+/**
+ * complémentarité de deux styles dans une paire, en points de cote : un
+ * attaquant et un joueur de filet se complètent (l'un au fond, l'autre
+ * devant), deux défenseurs se marchent dessus
+ */
+const COMPLEMENTS: [StyleJeu, StyleJeu, number][] = [
+  ["attaquant", "filet", 40], ["attaquant", "defenseur", 25], ["attaquant", "technicien", 20], ["attaquant", "stratege", 20], ["attaquant", "athlete", 15], ["attaquant", "attaquant", -10],
+  ["defenseur", "filet", 20], ["defenseur", "technicien", 10], ["defenseur", "stratege", 10], ["defenseur", "athlete", 0], ["defenseur", "defenseur", -20],
+  ["filet", "athlete", 25], ["filet", "stratege", 15], ["filet", "technicien", 0], ["filet", "filet", -15],
+  ["technicien", "athlete", 20], ["technicien", "stratege", 0], ["technicien", "technicien", -5],
+  ["stratege", "athlete", 20], ["stratege", "stratege", -10], ["athlete", "athlete", 0],
+];
+export function complementarite(a: StyleJeu, b: StyleJeu): number {
+  return COMPLEMENTS.find(([x, y]) => (x === a && y === b) || (x === b && y === a))?.[2] ?? 0;
 }
 
 /** le style qui ressemble le plus à un jeu (membre incarné) : ses points forts au-dessus de sa moyenne, son point faible en dessous */
