@@ -38,7 +38,19 @@ describe("joueurs brûlés", () => {
     expect(motifInterdit(compteur([[1, "a"], [2, "b"], [2, "c"], [2, "d"]]), 3, DIVISIONS)).toMatch(/au total/);
   });
 
-  it("rien ne bloque une équipe nationale ; on sait d'avance quelles équipes une rencontre brûlerait", () => {
+  it("nationale : réserve bloquée dès 3 rencontres plus haut ; jusqu'à 4 en Top 12 pour la première réserve", () => {
+    const icn = { 1: "N1", 2: "N2", 3: "R1" };
+    expect(motifInterdit(compteur([[1, "a"], [1, "b"]]), 2, icn)).toBeNull();
+    expect(motifInterdit(compteur([[1, "a"], [1, "b"], [1, "c"]]), 2, icn)).toMatch(/ICN : bloqué dès 3/);
+    const top12 = { 1: "Top 12", 2: "PN", 3: "R1" };
+    const quatre = compteur([[1, "a"], [1, "b"], [1, "c"], [1, "d"]]);
+    expect(motifInterdit(quatre, 2, top12)).toBeNull();
+    expect(motifInterdit(compterRencontre(quatre, 1, "e"), 2, top12)).toMatch(/au-delà de 4/);
+    // la tolérance ne vaut que pour la première équipe réserve
+    expect(motifInterdit(compteur([[1, "a"], [1, "b"], [1, "c"]]), 3, top12)).toMatch(/nationales/);
+  });
+
+  it("rien ne bloque l'équipe première ; on sait d'avance quelles équipes une rencontre brûlerait", () => {
     expect(motifInterdit(compteur([[1, "a"], [1, "b"], [1, "c"], [1, "d"]]), 1, DIVISIONS)).toBeNull();
     expect(equipesQueBruleraitUneRencontre(compteur([[4, "2026-10-04"]]), 4, "2026-11-08", DIVISIONS)).toEqual([5, 6]);
   });

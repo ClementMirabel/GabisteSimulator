@@ -155,7 +155,7 @@ export const OBJECTIFS_CLUB = [
   { id: "equipe-2", nom: "Être pris en équipe 2", debloque: "l'entraînement du lundi" },
   { id: "n3", nom: "Passer N3", debloque: "l'entraînement du jeudi (le mardi s'arrête à N3)" },
   { id: "equipe-1", nom: "Être pris en équipe 1", debloque: "" },
-  { id: "top-12", nom: "Faire monter l'équipe 1 en Top 12", debloque: "" },
+  { id: "top-12", nom: "Faire monter l'équipe 1 en Top 12 (l'Élite à partir de 2027-2028)", debloque: "" },
 ] as const;
 
 /** thèmes des séances dirigées : l'entraîneur ne travaille pas la même chose chaque semaine */

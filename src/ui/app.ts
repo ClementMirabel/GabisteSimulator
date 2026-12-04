@@ -1207,14 +1207,16 @@ function ongletInterclubsClub(p: Partie): string {
     <div>
       <section class="carte">
         <h2>${esc(poule.libelle)}</h2>
-        <div class="discret">Grenoble Alpes Badminton ${equipeIC} · ${rangGab}e sur ${poule.equipes.length}</div>
+        <div class="discret">${phaseIC(poule, gab.id)}Grenoble Alpes Badminton ${equipeIC} · ${rangGab}e sur ${classement.length}</div>
         <table class="table-tournois classement-ic">
           <tr><th class="num">#</th><th>Équipe</th><th class="num">J</th><th class="num">V</th><th class="num">N</th><th class="num">D</th><th class="num">Matchs</th><th class="num">Pts</th></tr>
           ${classement.map((l, i) => `<tr class="${l.equipe.gab != null ? "moi" : ""}"><td class="num">${i + 1}</td><td>${esc(l.equipe.nom)} <span class="discret">${esc(l.equipe.sigle)}</span></td>
             <td class="num">${l.joues}</td><td class="num">${l.victoires}</td><td class="num">${l.nuls}</td><td class="num">${l.defaites}</td>
             <td class="num">${l.matchsGagnes}-${l.matchsPerdus}</td><td class="num"><b>${l.points}</b></td></tr>`).join("")}
         </table>
-        <p class="discret">Victoire 3 points, nul 2, défaite 1.</p>
+        <p class="discret">${baremeIC(poule.division)}</p>
+        ${poule.barrage ? `<p><b>Barrages de mai</b> : ${esc(issueBarrage(poule))}</p>` : ""}
+        ${poule.finale?.issue && poule.finale.issue !== "non qualifié" ? `<p><b>Phase finale du Top 12</b> : ${poule.finale.issue === "champion" ? "champion de France !" : poule.finale.issue}.</p>` : ""}
       </section>
       <section class="carte">
         <h2>Effectif de l'équipe ${equipeIC}</h2>
@@ -1244,11 +1246,12 @@ function ongletInterclubsClub(p: Partie): string {
         const issue = !r.jouee ? "" : pour > contre ? "gagne" : pour === contre ? "nul" : "perdu";
         return `<div class="rencontre ${issue}">
           <div class="ligne-rencontre ${r.jouee ? "cliquable" : ""}" ${r.jouee ? `data-action="voir-rencontre" data-rencontre="${r.id}" role="button" tabindex="0" aria-expanded="${!!ouverte}"` : ""}>
-            <span class="discret">J${r.journee} · ${dateCourte(r.date)}</span>
+            <span class="discret">${r.phase === "barrage" ? "Barrage" : r.phase === "finale" ? "Finale" : `J${r.journee}`} · ${dateCourte(r.date)}</span>
             <span class="${r.domicile === gab.id ? "moi" : ""}">${esc(nomEquipe(poule, r.domicile))}</span>
             <span class="score-rencontre">${r.jouee ? `${r.score![0]} - ${r.score![1]}` : "à jouer"}</span>
             <span class="${r.exterieur === gab.id ? "moi" : ""}">${esc(nomEquipe(poule, r.exterieur))}</span>
           </div>
+          ${r.libelle ? `<div class="discret">${esc(r.libelle)}</div>` : ""}
           ${ouverte ? detailRencontre(poule, r) : ""}
         </div>`;
       }).join("")}
@@ -1256,10 +1259,29 @@ function ongletInterclubsClub(p: Partie): string {
   </div>`;
 }
 
+/** la phase en cours d'une division en deux phases */
+function phaseIC(poule: PouleIC, gab: string): string {
+  if (poule.groupes) return poule.groupes.montee.includes(gab) ? "Phase 2 · poule de montée · " : "Phase 2 · poule de maintien · ";
+  return poule.phase2 ? "Phase 1 · poule 1A · " : "";
+}
+
+const baremeIC = (division: string) => `Un point par match gagné${division === "Top 12" ? " (rencontres de 6 matchs)" : ""} ; sets en 15 points. Barrage ou phase finale à égalité : mixte en or.`;
+
+function issueBarrage(poule: PouleIC): string {
+  const b = poule.barrage!;
+  const enjeu = {
+    accession: "accession à la division supérieure", maintien: "maintien dans la division", "acces-r3": "poule d'accession à la Régionale 3",
+    classement: "phase de classement du passage aux ICN 2027-2028", "top12-n1": "barrages Top 12/N1 (accès à l'Élite 1)",
+  }[b.type];
+  if (!b.issue) return `${enjeu}, le week-end du ${dateCourte(b.dates[0])}.`;
+  return `${enjeu} : ${b.issue === "monte" ? "l'équipe monte" : b.issue === "reste" ? "l'équipe reste dans sa division" : "l'équipe descend"}.`;
+}
+
 function detailRencontre(poule: PouleIC, r: PouleIC["rencontres"][number]): string {
-  return `<table class="matchs detail-rencontre">${CODES_IC.map(code => {
+  return `<table class="matchs detail-rencontre">${[...CODES_IC, "MO" as const].map(code => {
     const m = r.matchs!.find(x => x.code === code);
     if (!m) return "";
+    if (code === "MO") return `<tr><td><b>Mixte en or</b></td><td><span class="${m.vainqueur === 0 ? "gagnant" : ""}">${m.noms[0].map(n => esc(nomTableau(n))).join(" / ")}</span></td><td class="num">${m.sets.map(x => `${x.a}-${x.b}`).join(" ") || "forfait"}</td><td><span class="${m.vainqueur === 1 ? "gagnant" : ""}">${m.noms[1].map(n => esc(nomTableau(n))).join(" / ")}</span></td></tr>`;
     const camp = (k: 0 | 1) => `<span class="${m.vainqueur === k ? "gagnant" : ""}">${m.noms[k].map(n => esc(nomTableau(n))).join(" / ")}</span>`;
     return `<tr><td><b>${code}</b></td><td>${camp(0)}</td><td class="num">${m.sets.length ? m.sets.map(x => `${x.a}-${x.b}`).join(" ") : "forfait"}</td><td>${camp(1)}</td></tr>`;
   }).join("")}</table>
@@ -1626,7 +1648,7 @@ function ecranJourneeIC(p: Partie, j: JourneeIC): string {
   const carteProchain = prochain ? (() => {
     const m = matchDe(prochain.rencontre, prochain.code), k = campDuJoueur(m);
     const r = rencontres.find(x => x.id === prochain.rencontre)!;
-    const d = m.code.startsWith("S") ? "simple" : m.code.startsWith("DX") ? "mixte" : "double";
+    const d = m.code.startsWith("S") ? "simple" : m.code.startsWith("DX") || m.code === "MO" ? "mixte" : "double";
     const moy = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
     const chances = Math.round(100 * probaVictoire(moy(m.cotes[k]), moy(m.cotes[1 - k]), d));
     const camp = (c: 0 | 1, detail?: string): CampFace => ({ noms: m.noms[c], classements: m.cotes[c].map(x => classementDeCote(x, p.joueur.genre, d)), cotes: m.cotes[c], detail });

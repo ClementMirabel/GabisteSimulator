@@ -73,7 +73,7 @@ import { CURSEURS_PLAN, PLAN_NEUTRE, attributsConnus, bonusPlan, cibleDuPlan, co
 import { QUALIFIES_FINALE, pointsDesConcurrents, rangAuCircuit } from "./circuitJeunes.ts";
 import { ageDeDepart, attributsDuProfil, enPartiels, parametresDuJoueur, periodesPartiels, type Profil } from "./profils.ts";
 import {
-  CODES_IC, ID_JOUEUR, bilanInterclubs, composer, composerPourGagner, pointsDuMatch, sansMutesEnTrop, tempsDeJeuDansLaPoule, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type MatchIC, type BilanEquipeIC, type CodeMatchIC, type Interclubs,
+  CODES_IC, ID_JOUEUR, bilanInterclubs, suiteDuCalendrier, composer, composerPourGagner, pointsDuMatch, sansMutesEnTrop, tempsDeJeuDansLaPoule, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type MatchIC, type BilanEquipeIC, type CodeMatch, type CodeMatchIC, type Interclubs,
   type PouleIC, type RencontreIC,
 } from "./interclubs.ts";
 import { DEPARTEMENTS_AURA, TAILLES_SOIREE, composerTableau, genererInscrit, simulerTableau, tirerSet, type ConfigTableau, type Inscrit, type JoueurInscrit, type MatchJoue, type ResultatTournoi } from "./tournoi.ts";
@@ -1139,9 +1139,18 @@ function simulerInterclubs(p: Partie, date: string) {
 
 /** applique les rencontres jouées : interclubs, cotes des membres, points et matchs du joueur, journal */
 function appliquerInterclubs(
-  p: Partie, date: string, interclubs: Interclubs, points: Map<string, Partial<Cotes>>,
-  jouees: { poule: PouleIC; rencontre: RencontreIC }[], hasard: number,
+  p: Partie, date: string, resultats: Interclubs, points: Map<string, Partial<Cotes>>,
+  joueesDuJour: { poule: PouleIC; rencontre: RencontreIC }[], hasardDuJour: number,
 ): Partie {
+  // résultats définitifs : mixtes en or, puis la suite du calendrier (phase 2, barrages, phase finale)
+  const hs = creerHasard(hasardDuJour);
+  const equipeDuJoueur = equipeDuJour(p, date);
+  const interclubs = suiteDuCalendrier(hs, resultats, p.effectif, equipeDuJoueur != null ? { equipe: equipeDuJoueur, aligne: alignementJoueur(p, date) } : undefined);
+  const hasard = hs.etat();
+  const jouees = joueesDuJour.map(({ poule, rencontre }) => {
+    const po = interclubs.poules.find(x => x.equipeGab === poule.equipeGab)!;
+    return { poule: po, rencontre: po.rencontres.find(r => r.id === rencontre.id) ?? rencontre };
+  });
   const effectif = p.effectif.map(m => {
     const pts = points.get(m.id);
     if (!pts) return m;
@@ -1191,7 +1200,7 @@ function appliquerInterclubs(
     const miens = (r.matchs ?? []).filter(m => m.joueurs[k].includes(ID_JOUEUR));
     if (!miens.length) return [];
     const adversaire = nomEquipe(poule, k === 0 ? r.exterieur : r.domicile);
-    const disc = (code: string): Discipline => (code.startsWith("S") ? "simple" : code.startsWith("DX") ? "mixte" : "double");
+    const disc = (code: string): Discipline => (code.startsWith("S") ? "simple" : code.startsWith("DX") || code === "MO" ? "mixte" : "double");
     return DISCIPLINES.flatMap(d => {
       const ms = miens.filter(m => disc(m.code) === d);
       if (!ms.length) return [];
@@ -1213,7 +1222,7 @@ function appliquerInterclubs(
   // les rencontres jouées comptent pour le brûlage
   const equipeJouee = equipeDuJour(p, date);
   const compteurIC = mesMatchs.length && equipeJouee != null ? compterRencontre(p.compteurIC ?? COMPTEUR_VIDE, equipeJouee, date) : p.compteurIC;
-  const parDiscipline = (d: Discipline) => mesMatchs.filter(m => (m.code.startsWith("S") ? "simple" : m.code.startsWith("DX") ? "mixte" : "double") === d).length;
+  const parDiscipline = (d: Discipline) => mesMatchs.filter(m => (m.code.startsWith("S") ? "simple" : m.code.startsWith("DX") || m.code === "MO" ? "mixte" : "double") === d).length;
   return {
     ...p, hasard, interclubs, effectif, journal: [...p.journal, ...journal], selection, depannage, ...(compteurIC ? { compteurIC } : {}),
     resultats: [...p.resultats, ...resultatsIC],
@@ -1900,6 +1909,7 @@ const joueurIndisponibleIC = (p: Partie, date: string) => {
   return !!planDuJour(p, date).tableau || joueurBlesseLe(p, date) || (equipe != null && interditEnEquipe(p, equipe));
 };
 
+
 /** la composition de l'équipe du joueur pour la rencontre du jour, et les présents (d'après les cotes) */
 export function compositionIC(p: Partie, date: string) {
   const rd = rencontreDuJoueur(p, date);
@@ -2080,7 +2090,7 @@ function preparerJourneeIC(p: Partie): Partie {
     // seules les rencontres de l'équipe du joueur (la poule joue aussi d'autres rencontres ce jour-là)
     .filter(x => x.poule.equipeGab === equipeDuJour(p, p.date) && [x.rencontre.domicile, x.rencontre.exterieur].includes(`gab-${equipeDuJour(p, p.date)}`))
     .sort((a, b) => a.rencontre.journee - b.rencontre.journee)
-    .flatMap(({ rencontre }) => (rencontre.matchs ?? []).map(m => ({ rencontre: rencontre.id, code: m.code, joueur: m.joueurs.some(c => c.includes(ID_JOUEUR)) })));
+    .flatMap(({ rencontre }) => (rencontre.matchs ?? []).flatMap(m => (m.code === "MO" ? [] : [{ rencontre: rencontre.id, code: m.code, joueur: m.joueurs.some(c => c.includes(ID_JOUEUR)) }])));
   return {
     ...p,
     journeeIC: {
@@ -2131,7 +2141,7 @@ export function terminerJourneeIC(p: Partie): Partie {
   const mesResultats = j.ordre.filter(m => m.joueur).flatMap(o => { const x = matchICDuJoueur(j, o.rencontre, o.code); return x && x.m.sets.length ? [x.m.vainqueur === x.k] : []; });
   const avecMoral = { ...p, journeeIC: null, motivation: borneMotivation((p.motivation ?? MOTIVATION_DEPART) + motivationDeLaJournee(mesResultats)) };
   const q = appliquerInterclubs(reperer(avecMoral, mesAdversaires), j.date, j.interclubs, new Map(j.points), jouees, j.hasard);
-  const disc = (code: string): Discipline => (code.startsWith("S") ? "simple" : code.startsWith("DX") ? "mixte" : "double");
+  const disc = (code: string): Discipline => (code.startsWith("S") ? "simple" : code.startsWith("DX") || code === "MO" ? "mixte" : "double");
   return finirJour(q, j.ordre.filter(m => m.joueur).map(m => ({ id: "match-competition", duree: 35, discipline: disc(m.code) })));
 }
 
@@ -2257,7 +2267,8 @@ export function saisonSuivante(p: Partie): Partie {
     { date: debut, type: "saison", texte: `Début de la saison ${libelleSaison(saison)}, classé ${formatClassements(p.classements)}${p.equipe ? `, en équipe ${p.equipe}` : ""}.` },
   ];
   const atteints = [...p.objectifsAtteints];
-  if (p.equipe === 1 && niveaux[1] === "Top 12" && !atteints.includes("top-12")) {
+  // le Top 12 de 2026-2027 devient l'Élite (1 et 2) en 2027-2028
+  if (p.equipe === 1 && ["Top 12", "Élite 1", "Élite 2"].includes(niveaux[1]) && !atteints.includes("top-12")) {
     atteints.push("top-12");
     journal.push({ date: debut, type: "objectif", texte: "Objectif atteint : Faire monter l'équipe 1 en Top 12." });
   }
@@ -2333,7 +2344,6 @@ function proposerDepannage(p: Partie, date: string): Partie {
   const poule = pouleDeLEquipe(p, visee);
   const r = poule?.rencontres.find(x => x.date === jour && !x.jouee && [x.domicile, x.exterieur].includes(`gab-${visee}`));
   if (!poule || !r) return p;
-  if (p.equipe != null && pouleDeLEquipe(p, p.equipe)?.rencontres.some(x => x.date === jour)) return p;
   const blesses = membresBlessesLe(p.blessuresMembres, jour);
   const absent = p.effectif.find(m => m.equipe === visee && m.genre === p.joueur.genre && (blesses.has(m.id) || absentIC(p, m.id, jour)));
   if (!absent) return p;
@@ -2341,8 +2351,12 @@ function proposerDepannage(p: Partie, date: string): Partie {
   const capitaine = capitaineDe(p, visee);
   // jouer là-haut peut brûler le joueur pour sa propre équipe : le capitaine le prévient
   const brulees = equipesQueBruleraitUneRencontre(p.compteurIC ?? COMPTEUR_VIDE, visee, jour, divisionsDuClub(p));
-  const avertissement = p.equipe != null && brulees.includes(p.equipe)
-    ? `Attention : avec cette rencontre, tu ne pourras plus jouer en équipe ${p.equipe} cette saison (règlement), tu resterais avec nous.` : undefined;
+  // sa propre équipe joue peut-être le même jour : il manquerait sa rencontre (le règlement l'autorise, dans la limite du brûlage)
+  const memeJour = p.equipe != null && pouleDeLEquipe(p, p.equipe)?.rencontres.some(x => x.date === jour && !x.jouee && [x.domicile, x.exterieur].includes(`gab-${p.equipe}`));
+  const avertissement = [
+    memeJour ? `L'équipe ${p.equipe} joue aussi ce jour-là : tu manquerais sa rencontre, son capitaine s'arrangera.` : "",
+    p.equipe != null && brulees.includes(p.equipe) ? `Attention : avec cette rencontre, tu ne pourras plus jouer en équipe ${p.equipe} cette saison (règlement), tu resterais avec nous.` : "",
+  ].filter(Boolean).join(" ") || undefined;
   return capitaine ? recevoir(p, [messageDepannage(capitaine, absent, p.joueur.nom, visee, poule.division, date, jour, avertissement)]) : p;
 }
 
@@ -2571,7 +2585,7 @@ export interface MatchEnCoursIC {
 /** en double, le joueur n'est que la moitié de la paire : son plan pèse moins */
 const POIDS_PLAN_DOUBLE = 0.6;
 
-const disciplineDuCode = (code: CodeMatchIC): Discipline => (code.startsWith("S") ? "simple" : code.startsWith("DX") ? "mixte" : "double");
+const disciplineDuCode = (code: CodeMatch): Discipline => (code.startsWith("S") ? "simple" : code.startsWith("DX") || code === "MO" ? "mixte" : "double");
 
 /** le coéquipier qui vient coacher : celui de l'équipe qui lit le mieux le jeu (le mieux classé), hors le joueur et son partenaire */
 function coachDuMatch(x: NonNullable<ReturnType<typeof matchICDuJoueur>>): { nom: string; cote: number } | null {

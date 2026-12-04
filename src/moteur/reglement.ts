@@ -45,7 +45,7 @@ export function valeurEquipe(joueurs: readonly { genre: Genre; valeur: number }[
 
 export type NiveauDivision = "national" | "regional" | "departemental";
 export const niveauDivision = (d: string): NiveauDivision =>
-  ["Top 12", "TOP12", "N1", "N2", "N3"].includes(d) ? "national" : ["PN", "R1", "R2", "R3"].includes(d) ? "regional" : "departemental";
+  ["Élite 1", "Élite 2", "Top 12", "TOP12", "N1", "N2", "N3"].includes(d) ? "national" : ["PN", "R1", "R2", "R3"].includes(d) ? "regional" : "departemental";
 
 /** rencontres et journées jouées par le joueur, par équipe du club */
 export interface CompteurIC {
@@ -62,19 +62,32 @@ export function compterRencontre(c: CompteurIC, equipe: number, date: string): C
   };
 }
 
+/** divisions élites : jusqu'à 4 rencontres sans être brûlé pour la première équipe réserve (réforme des ICN, juin 2026) */
+const DIVISIONS_ELITES = ["Top 12", "Élite 1", "Élite 2"];
+
 /**
  * pourquoi le joueur ne peut plus jouer en équipe `m` (null s'il le peut) :
  * en régionale, bloqué dès 3 rencontres en équipes supérieures pour une R3,
  * dès 4 au total en mêlant nationale et régionale, dès 4 en régionale ou
  * dès 3 en nationale ; en départementale, dès 2 journées en équipes
- * supérieures. Rien ne bloque une équipe nationale.
+ * supérieures ; en nationale, dès 3 rencontres en équipes supérieures. La
+ * première équipe réserve d'une équipe de Top 12 (Élite) tolère jusqu'à 4
+ * rencontres là-haut. Rien ne bloque l'équipe première.
  */
 export function motifInterdit(c: CompteurIC, m: number, divisions: Record<number, string>): string | null {
   const superieures = Object.keys(divisions).map(Number).filter(n => n < m);
   const div = divisions[m];
-  if (!div || !superieures.length || niveauDivision(div) === "national") return null;
+  if (!div || !superieures.length) return null;
+  const elite = DIVISIONS_ELITES.includes(divisions[m - 1] ?? "") ? m - 1 : null;
+  if (elite != null && (c.rencontres[elite] ?? 0) >= 5) return `${c.rencontres[elite]} rencontres en ${divisions[elite]} (première équipe réserve : bloqué au-delà de 4)`;
+  // les rencontres en Top 12 (jusqu'à 4) ne comptent pas pour la première équipe réserve
+  const compte = (n: number) => (n === elite ? 0 : c.rencontres[n] ?? 0);
+  if (niveauDivision(div) === "national") {
+    const total = superieures.reduce((a, n) => a + compte(n), 0);
+    return total >= 3 ? `${total} rencontres en équipes supérieures (ICN : bloqué dès 3)` : null;
+  }
   if (niveauDivision(div) === "regional") {
-    const somme = (niveau: NiveauDivision) => superieures.filter(n => niveauDivision(divisions[n]) === niveau).reduce((a, n) => a + (c.rencontres[n] ?? 0), 0);
+    const somme = (niveau: NiveauDivision) => superieures.filter(n => niveauDivision(divisions[n]) === niveau).reduce((a, n) => a + compte(n), 0);
     const icn = somme("national"), icr = somme("regional"), total = icn + icr;
     if (div === "R3") return total >= 3 ? `${total} rencontres en équipes supérieures (ICR art. 12 : bloqué dès 3 pour une équipe de R3)` : null;
     if (icn && icr) return total >= 4 ? `${total} rencontres nationales et régionales en équipes supérieures (ICR art. 12 : bloqué dès 4 au total)` : null;
@@ -82,7 +95,7 @@ export function motifInterdit(c: CompteurIC, m: number, divisions: Record<number
     if (icn >= 3) return `${icn} rencontres nationales en équipe supérieure (ICR art. 12 : bloqué dès 3)`;
     return null;
   }
-  const jours = superieures.reduce((a, n) => a + (c.journees[n]?.length ?? 0), 0);
+  const jours = superieures.reduce((a, n) => a + (n === elite && compte(n) === 0 ? 0 : c.journees[n]?.length ?? 0), 0);
   return jours >= 2 ? `${jours} journées en équipes supérieures (CD38 art. 8 : bloqué dès 2)` : null;
 }
 

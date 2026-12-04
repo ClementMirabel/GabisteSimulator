@@ -3,9 +3,53 @@
  * (saison 2026-2027), dans des poules d'équipes fictives, sur le calendrier
  * réel des journées. Chaque rencontre se joue en 8 matchs (SH1, SH2, SD1,
  * SD2, DH1, DD1, DX1, DX2) ; chaque joueur joue au plus 2 matchs, jamais deux
- * dans la même discipline. Victoire 3 points, nul 2, défaite 1.
+ * dans la même discipline.
+ *
+ * Barème (2026-2027, nationale, régionale et départementale) : un point par
+ * match gagné, sans bonus. Sets en 15 points (tournoi.ts). Une rencontre à
+ * enjeu (barrage, phase finale) qui finit à égalité se décide sur un « mixte
+ * en or » : chaque équipe aligne la paire mixte de son choix parmi ses joueurs
+ * du jour.
+ *
+ * Interclubs nationaux : poules de 6 en aller-retour (10 rencontres de 8
+ * matchs) ; le Top 12 joue deux poules de 6 en rencontres de 6 matchs (SH,
+ * SD, DH, DD, 2 DX), puis une phase finale à quatre (Clermont-Ferrand, 7-8
+ * mai 2027) entre les deux premiers de chaque poule. En Top 12 (divisions
+ * élites) et en N1, la moitié au moins des joueurs alignés sont issus de la
+ * formation française (JIFF). L'obligation d'avoir joué un match aller pour
+ * jouer les retours a été supprimée (FFBaD, juin 2026).
+ *
+ * Réforme des ICN (FFBaD, 2027-2028) : Élite 1 (une poule de 6), Élite 2 (deux
+ * poules de 6), N1, N2, N3 (poules de 6). Le passage de 2026-2027 suit le
+ * tableau de la FFBaD : en Top 12, les quatre finalistes vont en Élite 1, les
+ * 3e et 4e jouent les barrages Top 12/N1 (les deux premiers en Élite 1, les
+ * autres en Élite 2), les 5e et 6e vont en Élite 2 ; en N1, le premier joue
+ * les barrages Top 12/N1, le 2e la phase de classement de N1 (les deux
+ * premiers en Élite 2), les 3e à 6e restent ; en N2, les deux premiers
+ * montent en N1, le 3e joue la phase de classement de N2 (les deux premiers
+ * montent), les autres restent ; en N3, le premier monte, le 2e joue la phase
+ * de classement de N3 (les deux premiers montent), les 3e et 4e restent, les
+ * 5e et 6e descendent. Le format des phases de classement n'est pas publié :
+ * une poule entre les équipes du même rang, les deux premiers gagnent leur
+ * place. Ensuite : le premier monte, le dernier descend.
+ *
+ * Pré-Régionale de l'Isère (règlement particulier PR1-PR2) : deux poules de 4
+ * en aller-retour sur trois dates, puis une poule de montée (les deux premiers
+ * de chaque poule) et une poule de maintien (les deux derniers), en
+ * aller-retour contre les équipes de l'autre poule ; les résultats contre
+ * l'équipe qui accompagne restent acquis. Les deux premiers de la poule de
+ * montée de PR2 montent en PR1, les deux derniers de la poule de maintien
+ * descendent en D1 ; le premier de PR1 est champion d'Isère et joue les
+ * barrages d'accession à la R3.
+ *
+ * Barrages (ICR AURA art. 2 et annexes 2 à 5), le week-end de mai : en PN, R1
+ * et R2, les 2e et 3e jouent l'accession (contre le 3e ou le 2e de l'autre
+ * poule, puis contre une équipe de la division du dessus), les 6e et 7e le
+ * maintien ; en R3, le 2e joue l'accession, le 5e une poule de 4 avec des
+ * champions départementaux pour rester en R3. Le nombre de places est pris
+ * dans le cas ordinaire (autant de promus en N3 que de relégués).
  */
-import { limiterMutes } from "./reglement.ts";
+import { limiterMutes, niveauDivision } from "./reglement.ts";
 import type { Classement } from "./classements.ts";
 import type { Genre } from "./club.ts";
 import { pointsMatchDouble, pointsMatchSimple, type Cotes } from "./cote.ts";
@@ -18,9 +62,13 @@ import { complementarite, styleDeNom, type StyleJeu } from "./styles.ts";
 
 export type CodeMatchIC = "SH1" | "SH2" | "SD1" | "SD2" | "DH1" | "DD1" | "DX1" | "DX2";
 export const CODES_IC: readonly CodeMatchIC[] = ["SH1", "SH2", "SD1", "SD2", "DH1", "DD1", "DX1", "DX2"];
+/** les 6 matchs d'une rencontre de Top 12 */
+export const CODES_TOP12: readonly CodeMatchIC[] = ["SH1", "SD1", "DH1", "DD1", "DX1", "DX2"];
+/** un match d'une rencontre : les codes ordinaires, ou le « mixte en or » (MO) qui départage une égalité */
+export type CodeMatch = CodeMatchIC | "MO";
 
-const DISCIPLINE_DU_CODE: Record<CodeMatchIC, Discipline> = {
-  SH1: "simple", SH2: "simple", SD1: "simple", SD2: "simple", DH1: "double", DD1: "double", DX1: "mixte", DX2: "mixte",
+const DISCIPLINE_DU_CODE: Record<CodeMatch, Discipline> = {
+  SH1: "simple", SH2: "simple", SD1: "simple", SD2: "simple", DH1: "double", DD1: "double", DX1: "mixte", DX2: "mixte", MO: "mixte",
 };
 
 /** un joueur d'une équipe adverse (ceux du GAB sont des membres de l'effectif) */
@@ -30,6 +78,8 @@ export interface JoueurAdverse {
   genre: Genre;
   cotes: Cotes;
   niveau: Cotes;
+  /** joueur issu de la formation française (oui par défaut) */
+  jiff?: boolean;
 }
 
 export interface EquipeIC {
@@ -39,10 +89,14 @@ export interface EquipeIC {
   /** numéro d'équipe du GAB, null pour une équipe adverse */
   gab: number | null;
   joueurs: JoueurAdverse[];
+  /** poule de première phase (« 1A », « 1B ») d'une division en deux phases */
+  groupe?: string;
+  /** ce que l'équipe représente dans un barrage (« 6e de R2 A ») */
+  role?: string;
 }
 
 export interface MatchIC {
-  code: CodeMatchIC;
+  code: CodeMatch;
   /** identifiants des joueurs de chaque camp (domicile, extérieur) */
   joueurs: [string[], string[]];
   noms: [string[], string[]];
@@ -63,6 +117,22 @@ export interface RencontreIC {
   jouee: boolean;
   score?: [number, number];
   matchs?: MatchIC[];
+  /** phase 2 d'une division en deux phases, barrage de fin de saison, phase finale du Top 12 */
+  phase?: "phase2" | "barrage" | "finale";
+  /** ce qui se joue (barrages) */
+  libelle?: string;
+}
+
+/** les barrages de fin de saison de l'équipe du GAB */
+export interface BarrageIC {
+  /** accession, maintien, accès à la R3 (poule de 4) ; passage aux ICN 2027-2028 : phase de classement, barrages Top 12/N1 (poules) */
+  type: "accession" | "maintien" | "acces-r3" | "classement" | "top12-n1";
+  /** le samedi et le dimanche du week-end des barrages */
+  dates: [string, string];
+  /** rencontres déjà prévues (1 ou 2 ; 3 en poule de 4) */
+  etape: number;
+  /** l'issue, quand le barrage est terminé */
+  issue?: "monte" | "reste" | "descend";
 }
 
 export interface PouleIC {
@@ -71,6 +141,19 @@ export interface PouleIC {
   libelle: string;
   equipes: EquipeIC[];
   rencontres: RencontreIC[];
+  /** division en deux phases : dates de la phase 2 */
+  phase2?: string[];
+  /** poules de la phase 2, une fois la phase 1 terminée */
+  groupes?: { montee: string[]; maintien: string[] };
+  /** week-end des barrages (divisions qui en ont) */
+  datesBarrage?: [string, string];
+  barrage?: BarrageIC;
+  /** matchs d'une rencontre (8 par défaut ; 6 en Top 12) */
+  codes?: CodeMatchIC[];
+  /** saison (0 = 2026-2027) : le passage aux ICN 2027-2028 se joue à la fin de la saison 0 */
+  saison?: number;
+  /** phase finale à quatre (Top 12) : dates des demi-finales et de la finale, et parcours du club */
+  finale?: { dates: [string, string]; issue?: "champion" | "finaliste" | "demi-finaliste" | "non qualifié" };
 }
 
 export interface Interclubs {
@@ -86,6 +169,15 @@ interface Division {
   /** séries des joueurs des équipes adverses, de la plus forte à la plus faible */
   series: Classement[];
   villes: string[];
+  /** dates de la phase 2 (Pré-Régionale de l'Isère) */
+  phase2?: string[];
+  /** week-end des barrages de mai */
+  barrages?: [string, string];
+  /** deux poules jouées en même temps (Top 12) */
+  deuxPoules?: boolean;
+  codes?: CodeMatchIC[];
+  /** dates des demi-finales et de la finale */
+  finale?: [string, string];
 }
 
 const VILLES_REGION = ["Voiron", "Échirolles", "Meylan", "Crolles", "Vienne", "Bourgoin-Jallieu", "Villefontaine", "Chambéry",
@@ -103,23 +195,34 @@ const DEPARTEMENTS: Record<string, string> = {
   "Nice": "06", "Montpellier": "34", "Clermont-Ferrand": "63", "Dijon": "21", "Nîmes": "30", "Avignon": "84", "Perpignan": "66", "Toulon": "83",
 };
 
+/** week-end des barrages régionaux et départementaux (ICR AURA art. 2 ; CD38 : barrage le 8 mai 2027) */
+const WEEKEND_BARRAGES: [string, string] = ["2027-05-08", "2027-05-09"];
+/** phase 2 de la Pré-Régionale (calendrier du comité 2026-2027) */
+const DATES_COMITE_PHASE2 = ["2027-01-31", "2027-04-04"];
+/** phase finale du Top 12 à Clermont-Ferrand : demi-finales le 7 mai, finale le 8 */
+const FINALE_TOP12: [string, string] = ["2027-05-07", "2027-05-08"];
+
 const SAMEDIS_N2 = ["2026-09-19", "2026-10-03", "2026-11-07", "2026-11-28", "2026-12-19", "2027-01-16", "2027-01-30", "2027-03-20", "2027-04-03", "2027-04-17"];
 const DIMANCHES_REGION = ["2026-10-04", "2026-11-08", "2026-11-29", "2026-12-20", "2027-01-31", "2027-03-21", "2027-04-04"];
 
 /** divisions et calendriers réels des équipes du GAB (saison 2026-2027) */
 export const DIVISIONS: readonly Division[] = [
-  { equipe: 1, division: "N2", libelle: "Interclubs nationaux N2 · poule 4", nombre: 6, dates: SAMEDIS_N2, series: ["N2", "N3", "N3", "R4"], villes: VILLES_NATIONALES },
-  { equipe: 2, division: "PN", libelle: "Interclubs régionaux AURA · Pré-Nationale B", nombre: 8, dates: DIMANCHES_REGION, series: ["N3", "R4", "R4", "R5"], villes: VILLES_REGION },
-  { equipe: 3, division: "R1", libelle: "Interclubs régionaux AURA · Régionale 1 A", nombre: 8, dates: DIMANCHES_REGION, series: ["R4", "R5", "R5", "R6"], villes: VILLES_REGION },
-  { equipe: 4, division: "R2", libelle: "Interclubs régionaux AURA · Régionale 2 B", nombre: 8, dates: DIMANCHES_REGION, series: ["R5", "R6", "R6", "D7"], villes: VILLES_REGION },
-  { equipe: 5, division: "R3", libelle: "Interclubs régionaux AURA · Régionale 3 D", nombre: 6, dates: ["2026-10-04", "2026-11-08", "2026-12-20", "2027-01-31", "2027-04-04"], series: ["R6", "D7", "D7", "D8"], villes: VILLES_REGION },
-  { equipe: 6, division: "PR", libelle: "Interclubs Comité 38 · Pré-Régionale PR2 · poule B", nombre: 4, dates: ["2026-10-04", "2026-11-08", "2026-12-20"], series: ["D7", "D8", "D8", "D9"], villes: VILLES_REGION.slice(0, 11) },
+  { equipe: 1, division: "N2", libelle: "Interclubs nationaux N2 · poule 4", nombre: 6, dates: SAMEDIS_N2, series: ["N2", "N3", "N3", "R4"], villes: VILLES_NATIONALES, barrages: WEEKEND_BARRAGES },
+  { equipe: 2, division: "PN", libelle: "Interclubs régionaux AURA · Pré-Nationale B", nombre: 8, dates: DIMANCHES_REGION, series: ["N3", "R4", "R4", "R5"], villes: VILLES_REGION, barrages: WEEKEND_BARRAGES },
+  { equipe: 3, division: "R1", libelle: "Interclubs régionaux AURA · Régionale 1 A", nombre: 8, dates: DIMANCHES_REGION, series: ["R4", "R5", "R5", "R6"], villes: VILLES_REGION, barrages: WEEKEND_BARRAGES },
+  { equipe: 4, division: "R2", libelle: "Interclubs régionaux AURA · Régionale 2 B", nombre: 8, dates: DIMANCHES_REGION, series: ["R5", "R6", "R6", "D7"], villes: VILLES_REGION, barrages: WEEKEND_BARRAGES },
+  { equipe: 5, division: "R3", libelle: "Interclubs régionaux AURA · Régionale 3 D", nombre: 6, dates: ["2026-10-04", "2026-11-08", "2026-12-20", "2027-01-31", "2027-04-04"], series: ["R6", "D7", "D7", "D8"], villes: VILLES_REGION, barrages: WEEKEND_BARRAGES },
+  { equipe: 6, division: "PR2", libelle: "Interclubs Comité 38 · Pré-Régionale PR2", nombre: 4, dates: ["2026-10-04", "2026-11-08", "2026-12-20"], series: ["D7", "D8", "D8", "D9"], villes: VILLES_REGION.slice(0, 11), phase2: DATES_COMITE_PHASE2 },
 ];
 
 /** l'échelle des divisions, de la plus haute à la plus basse */
-export const ECHELLE = ["Top 12", "N1", "N2", "N3", "PN", "R1", "R2", "R3", "PR", "D1"] as const;
-export type NiveauIC = (typeof ECHELLE)[number];
-export const rangDivision = (d: string) => ECHELLE.indexOf(d as NiveauIC);
+export const ECHELLE = ["Élite 1", "Élite 2", "N1", "N2", "N3", "PN", "R1", "R2", "R3", "PR1", "PR2", "D1"] as const;
+/** une division : l'échelle à partir de 2027-2028, et le Top 12 de 2026-2027 (au niveau de l'Élite 1) */
+export type NiveauIC = (typeof ECHELLE)[number] | "Top 12";
+/** « Top 12 » (2026-2027) : au niveau de l'Élite 1 ; « PR » (anciennes sauvegardes) : la PR2 */
+export const rangDivision = (d: string) => ECHELLE.indexOf((d === "PR" ? "PR2" : d === "Top 12" ? "Élite 1" : d) as (typeof ECHELLE)[number]);
+/** divisions où la moitié des joueurs alignés doivent être JIFF (réforme des ICN) */
+export const DIVISIONS_JIFF = ["Top 12", "Élite 1", "Élite 2", "N1"];
 
 const SAMEDIS_NATIONAUX = SAMEDIS_N2;
 const DATES_R3 = ["2026-10-04", "2026-11-08", "2026-12-20", "2027-01-31", "2027-04-04"];
@@ -127,22 +230,35 @@ const DATES_COMITE = ["2026-10-04", "2026-11-08", "2026-12-20"];
 
 /** format de chaque division (saison 2026-2027 ; décalé pour les saisons suivantes) */
 const FORMATS: Record<NiveauIC, Omit<Division, "equipe" | "division">> = {
-  "Top 12": { libelle: "Interclubs nationaux Top 12", nombre: 6, dates: SAMEDIS_NATIONAUX, series: ["N1", "N1", "N1", "N2"], villes: VILLES_NATIONALES },
+  "Top 12": { libelle: "Interclubs nationaux Top 12", nombre: 6, dates: SAMEDIS_NATIONAUX, series: ["N1", "N1", "N1", "N2"], villes: VILLES_NATIONALES, deuxPoules: true, codes: [...CODES_TOP12], finale: FINALE_TOP12 },
+  // à partir de 2027-2028 ; les divisions élites gardent les rencontres de 6 matchs du Top 12
+  "Élite 1": { libelle: "Interclubs nationaux Élite 1", nombre: 6, dates: SAMEDIS_NATIONAUX, series: ["N1", "N1", "N1", "N2"], villes: VILLES_NATIONALES, codes: [...CODES_TOP12] },
+  "Élite 2": { libelle: "Interclubs nationaux Élite 2", nombre: 6, dates: SAMEDIS_NATIONAUX, series: ["N1", "N1", "N2", "N2"], villes: VILLES_NATIONALES, codes: [...CODES_TOP12] },
   N1: { libelle: "Interclubs nationaux N1", nombre: 6, dates: SAMEDIS_NATIONAUX, series: ["N1", "N2", "N2", "N3"], villes: VILLES_NATIONALES },
   N2: { libelle: "Interclubs nationaux N2", nombre: 6, dates: SAMEDIS_NATIONAUX, series: ["N2", "N3", "N3", "R4"], villes: VILLES_NATIONALES },
   N3: { libelle: "Interclubs nationaux N3", nombre: 6, dates: SAMEDIS_NATIONAUX, series: ["N3", "N3", "R4", "R4"], villes: VILLES_NATIONALES },
-  PN: { libelle: "Interclubs régionaux AURA · Pré-Nationale", nombre: 8, dates: DIMANCHES_REGION, series: ["N3", "R4", "R4", "R5"], villes: VILLES_REGION },
-  R1: { libelle: "Interclubs régionaux AURA · Régionale 1", nombre: 8, dates: DIMANCHES_REGION, series: ["R4", "R5", "R5", "R6"], villes: VILLES_REGION },
-  R2: { libelle: "Interclubs régionaux AURA · Régionale 2", nombre: 8, dates: DIMANCHES_REGION, series: ["R5", "R6", "R6", "D7"], villes: VILLES_REGION },
-  R3: { libelle: "Interclubs régionaux AURA · Régionale 3", nombre: 6, dates: DATES_R3, series: ["R6", "D7", "D7", "D8"], villes: VILLES_REGION },
-  PR: { libelle: "Interclubs Comité 38 · Pré-Régionale", nombre: 4, dates: DATES_COMITE, series: ["D7", "D8", "D8", "D9"], villes: VILLES_REGION.slice(0, 11) },
+  PN: { libelle: "Interclubs régionaux AURA · Pré-Nationale", nombre: 8, dates: DIMANCHES_REGION, series: ["N3", "R4", "R4", "R5"], villes: VILLES_REGION, barrages: WEEKEND_BARRAGES },
+  R1: { libelle: "Interclubs régionaux AURA · Régionale 1", nombre: 8, dates: DIMANCHES_REGION, series: ["R4", "R5", "R5", "R6"], villes: VILLES_REGION, barrages: WEEKEND_BARRAGES },
+  R2: { libelle: "Interclubs régionaux AURA · Régionale 2", nombre: 8, dates: DIMANCHES_REGION, series: ["R5", "R6", "R6", "D7"], villes: VILLES_REGION, barrages: WEEKEND_BARRAGES },
+  R3: { libelle: "Interclubs régionaux AURA · Régionale 3", nombre: 6, dates: DATES_R3, series: ["R6", "D7", "D7", "D8"], villes: VILLES_REGION, barrages: WEEKEND_BARRAGES },
+  PR1: { libelle: "Interclubs Comité 38 · Pré-Régionale PR1", nombre: 4, dates: DATES_COMITE, series: ["R6", "D7", "D7", "D8"], villes: VILLES_REGION.slice(0, 11), phase2: DATES_COMITE_PHASE2, barrages: WEEKEND_BARRAGES },
+  PR2: { libelle: "Interclubs Comité 38 · Pré-Régionale PR2", nombre: 4, dates: DATES_COMITE, series: ["D7", "D8", "D8", "D9"], villes: VILLES_REGION.slice(0, 11), phase2: DATES_COMITE_PHASE2 },
   D1: { libelle: "Interclubs Comité 38 · Départementale 1", nombre: 4, dates: DATES_COMITE, series: ["D8", "D9", "D9", "P10"], villes: VILLES_REGION.slice(0, 11) },
 };
 
 /** la division d'une équipe du club pour une saison : format de l'échelle, dates décalées */
 export function divisionPour(equipe: number, niveau: NiveauIC, saison: number): Division {
-  const f = FORMATS[niveau];
-  return { ...f, equipe, division: niveau, libelle: f.libelle, dates: f.dates.map(d => plusJours(d, 364 * saison)) };
+  // le Top 12 devient l'Élite 1 en 2027-2028
+  const n: NiveauIC = (niveau as string) === "PR" ? "PR2" : niveau === "Top 12" && saison >= 1 ? "Élite 1" : niveau;
+  const f = FORMATS[n];
+  const decaler = (d: string) => plusJours(d, 364 * saison);
+  // fin 2026-2027 : phases de classement et barrages du passage aux ICN 2027-2028
+  const barrages = f.barrages ?? (saison === 0 && niveauDivision(n) === "national" ? WEEKEND_BARRAGES : undefined);
+  return {
+    ...f, equipe, division: n, libelle: f.libelle, dates: f.dates.map(decaler),
+    ...(f.phase2 ? { phase2: f.phase2.map(decaler) } : {}), ...(barrages ? { barrages: [decaler(barrages[0]), decaler(barrages[1])] as [string, string] } : {}),
+    ...(f.finale ? { finale: [decaler(f.finale[0]), decaler(f.finale[1])] as [string, string] } : {}),
+  };
 }
 
 export interface BilanEquipeIC {
@@ -154,20 +270,73 @@ export interface BilanEquipeIC {
   nouvelle: NiveauIC;
 }
 
+/** l'évolution « ordinaire » d'une équipe selon son rang final (sans barrage) */
+function evolutionOrdinaire(poule: PouleIC, rang: number, nombre: number, enMontee: boolean | null): BilanEquipeIC["evolution"] {
+  const div = poule.division === "PR" ? "PR2" : poule.division;
+  if (enMontee !== null) {
+    // deux phases : les deux premiers de la poule de montée de PR2 montent, les deux derniers de la poule de maintien descendent
+    if (enMontee) return rang <= 2 && div === "PR2" ? "montée" : "maintien";
+    return rang >= 3 ? "descente" : "maintien";
+  }
+  if (niveauDivision(div) === "regional") {
+    // ICR : le premier monte, le dernier descend (les deux derniers en R2) ; les autres places se jouent en barrage
+    if (rang === 1) return "montée";
+    if (rang === nombre || (div === "R2" && rang === nombre - 1)) return "descente";
+    return "maintien";
+  }
+  return rang === 1 ? "montée" : rang === nombre ? "descente" : "maintien";
+}
+
 /**
- * fin de saison : le premier de chaque poule monte, le dernier descend ; une
- * équipe ne peut pas jouer au-dessus de celle qui la précède dans le club
+ * passage aux ICN 2027-2028 (tableau de la FFBaD) : la division de destination
+ * selon le rang et l'issue des phases de classement ou des barrages ; null
+ * hors de ce cas
+ */
+function passageICN(poule: PouleIC, rang: number): (typeof ECHELLE)[number] | null {
+  if ((poule.saison ?? 0) !== 0 || niveauDivision(poule.division) !== "national") return null;
+  const b = poule.barrage;
+  switch (poule.division) {
+    case "Top 12":
+      if (b?.type === "top12-n1" && b.issue) return b.issue === "monte" ? "Élite 1" : "Élite 2";
+      return rang <= 2 ? "Élite 1" : "Élite 2";
+    case "N1":
+      if (b?.type === "top12-n1" && b.issue) return b.issue === "monte" ? "Élite 1" : "Élite 2";
+      if (b?.type === "classement" && b.issue) return b.issue === "monte" ? "Élite 2" : "N1";
+      return "N1";
+    case "N2":
+      if (b?.type === "classement" && b.issue) return b.issue === "monte" ? "N1" : "N2";
+      return rang <= 2 ? "N1" : "N2";
+    case "N3":
+      if (b?.type === "classement" && b.issue) return b.issue === "monte" ? "N2" : "N3";
+      return rang === 1 ? "N2" : rang >= 5 ? "PN" : "N3";
+    default:
+      return null;
+  }
+}
+
+/**
+ * fin de saison : montées et descentes selon le règlement de chaque division
+ * et les barrages ; une équipe ne peut pas jouer au-dessus de celle qui la
+ * précède dans le club
  */
 export function bilanInterclubs(ic: Interclubs): BilanEquipeIC[] {
-  const bilan = ic.poules.map(poule => {
+  const bilan = ic.poules.map((poule): BilanEquipeIC => {
+    const gab = poule.equipes.find(e => e.gab != null)!;
     const cl = classementPoule(poule);
-    const rang = cl.findIndex(l => l.equipe.gab != null) + 1;
+    const rang = cl.findIndex(l => l.equipe.id === gab.id) + 1;
     const r = Math.max(0, rangDivision(poule.division));
-    const monte = rang === 1 && r > 0, descend = rang === cl.length && r < ECHELLE.length - 1;
+    const passage = passageICN(poule, rang);
+    if (passage) {
+      const n = rangDivision(passage);
+      return { equipe: poule.equipeGab, division: poule.division, rang, nombre: cl.length, evolution: n < r ? "montée" : n > r ? "descente" : "maintien", nouvelle: passage };
+    }
+    const issue = poule.barrage?.issue;
+    let evolution: BilanEquipeIC["evolution"] = issue ? (issue === "monte" ? "montée" : issue === "descend" ? "descente" : "maintien")
+      : evolutionOrdinaire(poule, rang, cl.length, poule.groupes ? poule.groupes.montee.includes(gab.id) : null);
+    if ((evolution === "montée" && r === 0) || (evolution === "descente" && r === ECHELLE.length - 1)) evolution = "maintien";
     return {
-      equipe: poule.equipeGab, division: poule.division, rang, nombre: cl.length,
-      evolution: (monte ? "montée" : descend ? "descente" : "maintien") as BilanEquipeIC["evolution"],
-      nouvelle: ECHELLE[monte ? r - 1 : descend ? r + 1 : r],
+      equipe: poule.equipeGab, division: poule.division, rang, nombre: cl.length, evolution,
+      nouvelle: ECHELLE[evolution === "montée" ? r - 1 : evolution === "descente" ? r + 1 : r],
     };
   }).sort((a, b) => a.equipe - b.equipe);
   for (let i = 1; i < bilan.length; i++) {
@@ -192,7 +361,9 @@ function equipeAdverse(h: Hasard, div: Division, ville: string, n: number): Equi
         cotes[d] = coteDansSerie(h, serie(i), genre, d);
         niveau[d] = Math.max(400, Math.round(cotes[d] + gaussienne(h, 0, 100)));
       }
-      joueurs.push({ id: `a${div.equipe}-${n}-${joueurs.length}`, nom: nomAleatoire(h, genre), genre, cotes, niveau });
+      // en divisions élites et en N1, quelques joueurs étrangers (non JIFF)
+      const etranger = DIVISIONS_JIFF.includes(div.division) && h.suivant() < 0.25;
+      joueurs.push({ id: `a${div.equipe}-${n}-${joueurs.length}`, nom: nomAleatoire(h, genre), genre, cotes, niveau, ...(etranger ? { jiff: false } : {}) });
     }
   }
   const forme = choisir(h, ["{v} Badminton", "BC {v}", "Volant {v}", "Badminton Club {v}", "Plumes de {v}"]);
@@ -200,7 +371,7 @@ function equipeAdverse(h: Hasard, div: Division, ville: string, n: number): Equi
 }
 
 /** rencontres aller-retour d'une poule (méthode du cercle), regroupées par date */
-function calendrierPoule(div: Division, equipes: EquipeIC[]): RencontreIC[] {
+function calendrierPoule(div: Division, equipes: EquipeIC[], prefixe = ""): RencontreIC[] {
   const n = equipes.length;
   const ordre = [...equipes.map(e => e.id)];
   const tours: [string, string][][] = [];
@@ -216,7 +387,7 @@ function calendrierPoule(div: Division, equipes: EquipeIC[]): RencontreIC[] {
   const allerRetour = [...tours, ...tours.map(t => t.map(([a, b]) => [b, a] as [string, string]))];
   const parDate = allerRetour.length / div.dates.length;
   return allerRetour.flatMap((tour, k) => tour.map(([domicile, exterieur], i) => ({
-    id: `${div.equipe}-${k + 1}-${i}`, date: div.dates[Math.floor(k / parDate)], journee: k + 1, domicile, exterieur, jouee: false,
+    id: `${div.equipe}-${prefixe}${k + 1}-${i}`, date: div.dates[Math.floor(k / parDate)], journee: k + 1, domicile, exterieur, jouee: false,
   })));
 }
 
@@ -230,13 +401,25 @@ export function genererInterclubs(h: Hasard, niveaux?: Record<number, NiveauIC>,
       for (let i = melange.length - 1; i > 0; i--) { const j = entier(h, 0, i); [melange[i], melange[j]] = [melange[j], melange[i]]; }
       const villes = melange.slice(0, div.nombre - 1);
       const equipes = [gab, ...villes.map((v, i) => equipeAdverse(h, div, v, i))];
-      return { equipeGab: div.equipe, division: div.division, libelle: div.libelle, equipes, rencontres: calendrierPoule(div, equipes) };
+      const base = {
+        equipeGab: div.equipe, division: div.division, libelle: div.libelle, saison, ...(div.barrages ? { datesBarrage: div.barrages } : {}),
+        ...(div.codes ? { codes: div.codes } : {}), ...(div.finale ? { finale: { dates: div.finale } } : {}),
+      };
+      if (!div.phase2 && !div.deuxPoules) return { ...base, equipes, rencontres: calendrierPoule(div, equipes) };
+      // deux poules jouées en même temps : celle du club (1A) et l'autre (1B)
+      const a = equipes.map(e => ({ ...e, groupe: "1A" }));
+      const b = melange.slice(div.nombre - 1, 2 * div.nombre - 1).map((v, i) => ({ ...equipeAdverse(h, div, v, div.nombre - 1 + i), groupe: "1B" }));
+      return { ...base, equipes: [...a, ...b], rencontres: [...calendrierPoule(div, a, "A"), ...calendrierPoule(div, b, "B")], ...(div.phase2 ? { phase2: div.phase2 } : {}) };
     }),
   };
 }
 
 /** un joueur tel qu'il apparaît dans une composition */
-export interface Aligne { id: string; nom: string; genre: Genre; cotes: Cotes; niveau: Cotes; mute?: boolean; /** style de jeu (le joueur) ; sinon tiré de son nom */ style?: StyleJeu }
+export interface Aligne {
+  id: string; nom: string; genre: Genre; cotes: Cotes; niveau: Cotes; mute?: boolean;
+  /** style de jeu (le joueur) ; sinon tiré de son nom */ style?: StyleJeu;
+  /** issu de la formation française (oui par défaut) */ jiff?: boolean;
+}
 
 /** complémentarité des styles d'une paire, en points de cote (rien en simple) */
 export const bonusPaire = (js: readonly Aligne[]) => (js.length === 2 ? complementarite(js[0].style ?? styleDeNom(js[0].nom), js[1].style ?? styleDeNom(js[1].nom)) : 0);
@@ -245,6 +428,14 @@ export const bonusPaire = (js: readonly Aligne[]) => (js.length === 2 ? compleme
 export const sansMutesEnTrop = (joueurs: readonly Aligne[]): Aligne[] =>
   limiterMutes(joueurs, j => { const [a, b] = DISCIPLINE_COTES(j.cotes); return (a + b) / 2; });
 const DISCIPLINE_COTES = (c: Cotes) => [c.simple, c.double, c.mixte].sort((x, y) => y - x);
+
+/** au plus autant de joueurs non JIFF que de JIFF (la moitié au moins des alignés sont JIFF) : les meilleurs non JIFF jouent */
+export function limiterNonJiff<T extends { jiff?: boolean; cotes: Cotes }>(joueurs: readonly T[]): T[] {
+  const jiff = joueurs.filter(j => j.jiff !== false).length;
+  const valeur = (j: T) => Math.max(j.cotes.simple, j.cotes.double, j.cotes.mixte);
+  const gardes = joueurs.filter(j => j.jiff === false).sort((a, b) => valeur(b) - valeur(a)).slice(0, jiff);
+  return joueurs.filter(j => j.jiff !== false || gardes.includes(j));
+}
 
 /** identifiant du joueur dans les compositions */
 export const ID_JOUEUR = "joueur";
@@ -402,17 +593,19 @@ export function jouerRencontres(
     };
     const rencontres = poule.rencontres.map(r => {
       if (r.date !== date || r.jouee) return r;
-      const temps = (id: string) => tempsDeJeuDansLaPoule(poule, poule.equipes.find(e => e.id === id)!, joueursDe(id));
+      // en divisions élites et en N1 : la moitié au moins de JIFF
+      const aligner = (id: string) => (DIVISIONS_JIFF.includes(poule.division) ? limiterNonJiff(joueursDe(id)) : joueursDe(id));
+      const temps = (id: string) => tempsDeJeuDansLaPoule(poule, poule.equipes.find(e => e.id === id)!, aligner(id));
       // chaque capitaine du GAB compose pour gagner face à la composition probable de l'adversaire
-      const probables = [composer(joueursDe(r.domicile)), composer(joueursDe(r.exterieur))];
+      const probables = [composer(aligner(r.domicile)), composer(aligner(r.exterieur))];
       const estGab = (id: string) => poule.equipes.find(e => e.id === id)!.gab != null;
       const compo = [
-        estGab(r.domicile) ? composerPourGagner(joueursDe(r.domicile), probables[1], temps(r.domicile)) : probables[0],
-        estGab(r.exterieur) ? composerPourGagner(joueursDe(r.exterieur), probables[0], temps(r.exterieur)) : probables[1],
+        estGab(r.domicile) ? composerPourGagner(aligner(r.domicile), probables[1], temps(r.domicile)) : probables[0],
+        estGab(r.exterieur) ? composerPourGagner(aligner(r.exterieur), probables[0], temps(r.exterieur)) : probables[1],
       ];
       const gab = [poule.equipes.find(e => e.id === r.domicile)!.gab != null, poule.equipes.find(e => e.id === r.exterieur)!.gab != null];
       const matchs: MatchIC[] = [];
-      for (const code of CODES_IC) {
+      for (const code of poule.codes ?? CODES_IC) {
         const [a, b] = [compo[0][code], compo[1][code]];
         if (!a.length && !b.length) continue;
         const d = DISCIPLINE_DU_CODE[code];
@@ -459,20 +652,294 @@ export interface LigneClassementIC {
   equipe: EquipeIC;
   joues: number; victoires: number; nuls: number; defaites: number;
   points: number; matchsGagnes: number; matchsPerdus: number;
+  setsGagnes: number; setsPerdus: number; pointsGagnes: number; pointsPerdus: number;
 }
 
-/** classement d'une poule : points (victoire 3, nul 2, défaite 1), puis écart de matchs */
-export function classementPoule(poule: PouleIC): LigneClassementIC[] {
-  const lignes = new Map(poule.equipes.map(e => [e.id, { equipe: e, joues: 0, victoires: 0, nuls: 0, defaites: 0, points: 0, matchsGagnes: 0, matchsPerdus: 0 }]));
-  for (const r of poule.rencontres.filter(x => x.jouee && x.score)) {
+/** les équipes dont on affiche le classement : la poule de phase en cours du club (sans les équipes de barrage) */
+export function groupeCourant(poule: PouleIC): string[] {
+  const gab = poule.equipes.find(e => e.gab != null);
+  if (gab && poule.groupes) return poule.groupes.montee.includes(gab.id) ? poule.groupes.montee : poule.groupes.maintien;
+  if (gab?.groupe) return poule.equipes.filter(e => e.groupe === gab.groupe).map(e => e.id);
+  return poule.equipes.filter(e => !e.role).map(e => e.id);
+}
+
+/** points d'une rencontre au classement : un point par match gagné (ICN, ICR et CD38 2026-2027), mixte en or exclu */
+export function pointsRencontre(r: Pick<RencontreIC, "matchs" | "score">, k: 0 | 1): number {
+  const or = r.matchs?.find(m => m.code === "MO");
+  return (r.score?.[k] ?? 0) - (or && or.vainqueur === k ? 1 : 0);
+}
+
+/**
+ * classement d'un groupe d'équipes (par défaut, celui où joue le club) sur
+ * les rencontres qui les opposent : points, puis écart de matchs, de sets et
+ * de points (ICR art. 19, CD38 art. 14)
+ */
+export function classementPoule(poule: PouleIC, ids: readonly string[] = groupeCourant(poule)): LigneClassementIC[] {
+  const garder = new Set(ids);
+  const lignes = new Map(poule.equipes.filter(e => garder.has(e.id)).map(e => [e.id, {
+    equipe: e, joues: 0, victoires: 0, nuls: 0, defaites: 0, points: 0, matchsGagnes: 0, matchsPerdus: 0, setsGagnes: 0, setsPerdus: 0, pointsGagnes: 0, pointsPerdus: 0,
+  }]));
+  for (const r of poule.rencontres.filter(x => x.jouee && x.score && garder.has(x.domicile) && garder.has(x.exterieur))) {
     const [sa, sb] = r.score!;
-    for (const [id, pour, contre] of [[r.domicile, sa, sb], [r.exterieur, sb, sa]] as [string, number, number][]) {
+    for (const [id, k, pour, contre] of [[r.domicile, 0, sa, sb], [r.exterieur, 1, sb, sa]] as [string, 0 | 1, number, number][]) {
       const l = lignes.get(id)!;
       l.joues++; l.matchsGagnes += pour; l.matchsPerdus += contre;
-      if (pour > contre) { l.victoires++; l.points += 3; } else if (pour === contre) { l.nuls++; l.points += 2; } else { l.defaites++; l.points += 1; }
+      if (pour > contre) l.victoires++; else if (pour === contre) l.nuls++; else l.defaites++;
+      l.points += pointsRencontre(r, k);
+      for (const m of r.matchs ?? []) for (const s of m.sets) {
+        const [moi, lui] = k === 0 ? [s.a, s.b] : [s.b, s.a];
+        if (moi > lui) l.setsGagnes++; else l.setsPerdus++;
+        l.pointsGagnes += moi; l.pointsPerdus += lui;
+      }
     }
   }
-  return [...lignes.values()].sort((a, b) => b.points - a.points || (b.matchsGagnes - b.matchsPerdus) - (a.matchsGagnes - a.matchsPerdus));
+  return [...lignes.values()].sort((a, b) => b.points - a.points || (b.matchsGagnes - b.matchsPerdus) - (a.matchsGagnes - a.matchsPerdus)
+    || (b.setsGagnes - b.setsPerdus) - (a.setsGagnes - a.setsPerdus) || (b.pointsGagnes - b.pointsPerdus) - (a.pointsGagnes - a.pointsPerdus));
+}
+
+/** vainqueur d'une rencontre : au score (mixte en or compris), puis aux sets et aux points */
+export function vainqueurRencontre(r: RencontreIC): 0 | 1 {
+  const [a, b] = r.score ?? [0, 0];
+  if (a !== b) return a > b ? 0 : 1;
+  let sets = 0, pts = 0;
+  for (const m of r.matchs ?? []) for (const s of m.sets) { sets += s.a > s.b ? 1 : -1; pts += s.a - s.b; }
+  return sets !== 0 ? (sets > 0 ? 0 : 1) : pts >= 0 ? 0 : 1;
+}
+
+// ---------------------------------------------------------------- phase 2 de la Pré-Régionale
+
+/**
+ * phase 1 terminée : poule de montée (les deux premiers de chaque poule) et
+ * de maintien (les deux derniers), en aller-retour contre les équipes de
+ * l'autre poule ; les rencontres contre l'équipe qui accompagne restent acquises
+ */
+export function preparerPhase2(poule: PouleIC): PouleIC {
+  if (!poule.phase2 || poule.groupes || !poule.rencontres.filter(r => !r.phase).every(r => r.jouee)) return poule;
+  const ordre = (g: string) => classementPoule(poule, poule.equipes.filter(e => e.groupe === g).map(e => e.id)).map(l => l.equipe.id);
+  const [a, b] = [ordre("1A"), ordre("1B")];
+  const groupes = { montee: [a[0], b[0], a[1], b[1]], maintien: [a[2], b[2], a[3], b[3]] };
+  const rencontres: RencontreIC[] = [];
+  for (const [nom, ids] of Object.entries(groupes)) {
+    const [a1, b1, a2, b2] = ids;
+    const tours: [string, string][][] = [[[a1, b1], [a2, b2]], [[a1, b2], [a2, b1]]];
+    poule.phase2.forEach((date, d) => tours.forEach((tour, t) => tour.forEach(([x, y], i) => rencontres.push({
+      id: `${poule.equipeGab}-P2${nom}-${d}${t}${i}`, date, journee: 7 + 2 * d + t, phase: "phase2",
+      domicile: d === 0 ? x : y, exterieur: d === 0 ? y : x, jouee: false,
+    }))));
+  }
+  return { ...poule, groupes, rencontres: [...poule.rencontres, ...rencontres] };
+}
+
+// ---------------------------------------------------------------- barrages de mai
+
+/** une équipe adverse de barrage, au niveau d'une division */
+function adversaireBarrage(h: Hasard, poule: PouleIC, niveau: NiveauIC, role: string): EquipeIC {
+  const f = FORMATS[niveau];
+  const prises = poule.equipes.map(e => e.nom);
+  const villes = f.villes.filter(v => !prises.some(n => n.endsWith(v)));
+  const n = 100 + poule.equipes.filter(e => e.role).length;
+  return { ...equipeAdverse(h, { ...f, equipe: poule.equipeGab, division: niveau }, choisir(h, villes.length ? villes : f.villes), n), role };
+}
+
+const rangDans = (poule: PouleIC, id: string) => classementPoule(poule).findIndex(l => l.equipe.id === id) + 1;
+
+/**
+ * le week-end des barrages, une fois la saison régulière terminée : prévoit
+ * le premier tour selon le rang de l'équipe, puis le second selon le
+ * résultat, et note l'issue (ICR AURA art. 2 et annexes 2 à 5 ; le champion
+ * de PR1 joue l'accession à la R3)
+ */
+export function avancerBarrages(h: Hasard, poule: PouleIC, toutes: readonly PouleIC[]): PouleIC {
+  if (!poule.datesBarrage || poule.barrage?.issue) return poule;
+  if (poule.phase2 && !poule.groupes) return poule;
+  if (!poule.rencontres.filter(r => r.phase !== "barrage").every(r => r.jouee)) return poule;
+  const gab = poule.equipes.find(e => e.gab != null)!;
+  const div = poule.division === "PR" ? "PR2" : poule.division;
+  const r = rangDivision(div);
+  const dessus = ECHELLE[Math.max(0, r - 1)], dessous = ECHELLE[Math.min(ECHELLE.length - 1, r + 1)];
+  const [samedi, dimanche] = poule.datesBarrage;
+  const ajouter = (q: PouleIC, adv: EquipeIC[], rencontres: RencontreIC[], barrage: BarrageIC): PouleIC =>
+    ({ ...q, equipes: [...q.equipes, ...adv], rencontres: [...q.rencontres, ...rencontres], barrage });
+  const contre = (adv: EquipeIC, date: string, k: number, libelle: string): RencontreIC => ({
+    id: `${poule.equipeGab}-B${k}`, date, journee: 0, phase: "barrage", libelle,
+    domicile: k % 2 ? adv.id : gab.id, exterieur: k % 2 ? gab.id : adv.id, jouee: false,
+  });
+  const gagne = (rc: RencontreIC) => vainqueurRencontre(rc) === (rc.domicile === gab.id ? 0 : 1);
+  const barrages = poule.rencontres.filter(x => x.phase === "barrage" && (x.domicile === gab.id || x.exterieur === gab.id));
+
+  if (!poule.barrage) {
+    const rang = rangDans(poule, gab.id);
+    const base = { dates: poule.datesBarrage, etape: 1 } as const;
+    // l'équipe du dessus du club dans la division visée doit pouvoir monter (art. 3-3)
+    const auDessus = toutes.find(q => q.equipeGab === poule.equipeGab - 1);
+    const accessionPermise = !(auDessus && rangDivision(auDessus.division) === r - 1 && rangDans(auDessus, auDessus.equipes.find(e => e.gab != null)!.id) > 3);
+    if ((poule.saison ?? 0) === 0 && niveauDivision(div) === "national") {
+      // passage aux ICN 2027-2028 (tableau de la FFBaD) : phases de classement entre équipes du même rang
+      const classement = (rangVise: number, taille: number, vers: string) => {
+        const adv = Array.from({ length: taille - 1 }, () => adversaireBarrage(h, poule, div as NiveauIC, `${rangVise}e d'une autre poule de ${div}`));
+        return pouleDeBarrage(poule, gab, adv, "classement", `Phase de classement de ${div} (montée en ${vers})`);
+      };
+      if (div === "N2" && rang === 3) return classement(3, 6, "N1");
+      if (div === "N3" && rang === 2) return classement(2, 6, "N2");
+      if (div === "N1" && rang === 2) return classement(2, 4, "Élite 2");
+      if ((div === "Top 12" && (rang === 3 || rang === 4)) || (div === "N1" && rang === 1)) {
+        const adv = [adversaireBarrage(h, poule, "Top 12", "3e ou 4e de poule de Top 12"), adversaireBarrage(h, poule, div === "N1" ? "Top 12" : "N1", div === "N1" ? "3e ou 4e de poule de Top 12" : "1er de N1"),
+          adversaireBarrage(h, poule, "N1", "1er de N1")];
+        return pouleDeBarrage(poule, gab, adv, "top12-n1", "Barrages Top 12/N1 (accès à l'Élite 1)");
+      }
+      return poule;
+    }
+    if (div === "PR1" && poule.groupes?.montee.includes(gab.id) && rang === 1) {
+      // champion d'Isère : poule de 4 de l'accession à la R3, avec un 5e de R3 et deux champions départementaux
+      const adv = [adversaireBarrage(h, poule, "R3", "5e de R3"), adversaireBarrage(h, poule, "PR1", "champion départemental"), adversaireBarrage(h, poule, "PR1", "champion départemental")];
+      return pouleDeBarrage(poule, gab, adv, "acces-r3", "Barrage d'accession en R3 (champion d'Isère)");
+    }
+    if (div === "R3" && rang === 5) {
+      const adv = [adversaireBarrage(h, poule, "R3", "5e de R3"), adversaireBarrage(h, poule, "PR1", "champion départemental"), adversaireBarrage(h, poule, "PR1", "champion départemental")];
+      return pouleDeBarrage(poule, gab, adv, "acces-r3", "Barrage de maintien en R3 (poule des champions départementaux)");
+    }
+    if (["R1", "R2", "R3"].includes(div) && (div === "R3" ? rang === 2 : rang === 2 || rang === 3) && accessionPermise) {
+      const role = div === "R3" ? "2e de R3 (autre poule)" : `${rang === 2 ? 3 : 2}e de ${div} (autre poule)`;
+      const adv = adversaireBarrage(h, poule, div as NiveauIC, role);
+      return ajouter(poule, [adv], [contre(adv, samedi, 1, `Barrage d'accession en ${dessus} · 1er tour`)], { type: "accession", ...base });
+    }
+    if (["PN", "R1"].includes(div) && (rang === 6 || rang === 7) || (div === "R2" && rang === 6)) {
+      const adv = div === "R2" ? adversaireBarrage(h, poule, "R3", "vainqueur des barrages des 2es de R3")
+        : adversaireBarrage(h, poule, div as NiveauIC, `${rang === 6 ? 7 : 6}e de ${div} (autre poule)`);
+      return ajouter(poule, [adv], [contre(adv, div === "R2" ? dimanche : samedi, 1, `Barrage de maintien en ${div}${div === "R2" ? "" : " · 1er tour"}`)], { type: "maintien", ...base });
+    }
+    return poule;
+  }
+
+  const b = poule.barrage;
+  if (!barrages.every(x => x.jouee)) return poule;
+  if (b.type === "acces-r3" || b.type === "classement" || b.type === "top12-n1") {
+    // poule : les deux premiers ont gagné leur place
+    const ids = [gab.id, ...poule.equipes.filter(e => e.role).map(e => e.id)];
+    const top2 = classementPoule(poule, ids).slice(0, 2).some(l => l.equipe.id === gab.id);
+    if (b.type !== "acces-r3") return { ...poule, barrage: { ...b, issue: top2 ? "monte" : "reste" } };
+    const monteSiTop = poule.rencontres.some(x => x.libelle?.includes("champion d'Isère"));
+    return { ...poule, barrage: { ...b, issue: top2 ? (monteSiTop ? "monte" : "reste") : monteSiTop ? "reste" : "descend" } };
+  }
+  const dernier = barrages[barrages.length - 1];
+  const victoire = gagne(dernier);
+  if (b.type === "accession") {
+    if (!victoire) return { ...poule, barrage: { ...b, issue: "reste" } };
+    if (b.etape === 2) return { ...poule, barrage: { ...b, issue: "monte" } };
+    const role = div === "R3" ? "6e de R2" : `perdant du barrage de maintien de ${dessus}`;
+    const adv = adversaireBarrage(h, poule, dessus, role);
+    return ajouter(poule, [adv], [contre(adv, dimanche, 2, `Barrage d'accession en ${dessus} · 2e tour`)], { ...b, etape: 2 });
+  }
+  // maintien
+  if (victoire) return { ...poule, barrage: { ...b, issue: "reste" } };
+  if (b.etape === 2 || div === "R2") return { ...poule, barrage: { ...b, issue: "descend" } };
+  const adv = adversaireBarrage(h, poule, dessous, `vainqueur du barrage d'accession de ${dessous}`);
+  return ajouter(poule, [adv], [contre(adv, dimanche, 2, `Barrage de maintien en ${div} · 2e tour`)], { ...b, etape: 2 });
+}
+
+// ---------------------------------------------------------------- phase finale du Top 12
+
+/** les deux premiers de chaque poule en demi-finales croisées, puis la finale (parcours du club noté) */
+export function avancerFinale(poule: PouleIC): PouleIC {
+  const f = poule.finale;
+  if (!f || f.issue || !poule.rencontres.filter(r => r.phase !== "finale").every(r => r.jouee)) return poule;
+  const gab = poule.equipes.find(e => e.gab != null)!;
+  const finales = poule.rencontres.filter(r => r.phase === "finale");
+  const vainqueur = (r: RencontreIC) => (vainqueurRencontre(r) === 0 ? r.domicile : r.exterieur);
+  if (!finales.length) {
+    const ordre = (g: string) => classementPoule(poule, poule.equipes.filter(e => e.groupe === g).map(e => e.id)).map(l => l.equipe.id);
+    const [a, b] = [ordre("1A"), ordre("1B")];
+    if (![a[0], a[1]].includes(gab.id)) return { ...poule, finale: { ...f, issue: "non qualifié" } };
+    const demi = (d: string, e: string, k: number): RencontreIC => ({
+      id: `${poule.equipeGab}-F${k}`, date: f.dates[0], journee: 0, phase: "finale", libelle: "Phase finale · demi-finale", domicile: d, exterieur: e, jouee: false,
+    });
+    return { ...poule, rencontres: [...poule.rencontres, demi(a[0], b[1], 1), demi(b[0], a[1], 2)] };
+  }
+  if (!finales.every(r => r.jouee)) return poule;
+  const demis = finales.filter(r => r.libelle?.includes("demi"));
+  const finale = finales.find(r => r.libelle?.endsWith("finale") && !r.libelle.includes("demi"));
+  if (!finale) {
+    const qualifies = demis.map(vainqueur);
+    if (!qualifies.includes(gab.id)) return { ...poule, finale: { ...f, issue: "demi-finaliste" } };
+    return {
+      ...poule, rencontres: [...poule.rencontres, {
+        id: `${poule.equipeGab}-F3`, date: f.dates[1], journee: 0, phase: "finale", libelle: "Phase finale · finale", domicile: qualifies[0], exterieur: qualifies[1], jouee: false,
+      }],
+    };
+  }
+  return { ...poule, finale: { ...f, issue: vainqueur(finale) === gab.id ? "champion" : "finaliste" } };
+}
+
+// ---------------------------------------------------------------- mixte en or
+
+/**
+ * une rencontre à enjeu (barrage, phase finale) à égalité se décide sur un
+ * mixte en or : chaque capitaine aligne sa meilleure paire mixte parmi les
+ * joueurs de la rencontre (ICR AURA art. 2)
+ */
+export function mixteEnOr(h: Hasard, poule: PouleIC, r: RencontreIC, joueursDuClub: readonly Aligne[]): RencontreIC {
+  if (!r.jouee || !r.score || r.score[0] !== r.score[1] || !r.phase || r.phase === "phase2" || r.matchs?.some(m => m.code === "MO")) return r;
+  const camp = (k: 0 | 1): Aligne[] => {
+    const e = poule.equipes.find(x => x.id === (k === 0 ? r.domicile : r.exterieur))!;
+    const ids = new Set((r.matchs ?? []).flatMap(m => m.joueurs[k]));
+    const vivier: readonly Aligne[] = e.gab != null ? joueursDuClub : e.joueurs;
+    return vivier.filter(j => ids.has(j.id));
+  };
+  const paire = (js: Aligne[]): Aligne[] => {
+    let meilleure: Aligne[] = [], valeur = -Infinity;
+    for (const hm of js.filter(j => j.genre === "homme")) for (const fm of js.filter(j => j.genre === "femme")) {
+      const v = (hm.cotes.mixte + fm.cotes.mixte) / 2 + bonusPaire([hm, fm]);
+      if (v > valeur) { valeur = v; meilleure = [hm, fm]; }
+    }
+    return meilleure;
+  };
+  const [a, b] = [paire(camp(0)), paire(camp(1))];
+  let match: MatchIC;
+  if (!a.length || !b.length) {
+    match = { code: "MO", joueurs: [a.map(j => j.id), b.map(j => j.id)], noms: [a.length ? a.map(j => j.nom) : ["forfait"], b.length ? b.map(j => j.nom) : ["forfait"]], cotes: [a.map(j => j.cotes.mixte), b.map(j => j.cotes.mixte)], sets: [], vainqueur: a.length ? 0 : 1 };
+  } else {
+    const p = probaVictoire(moyenne(a.map(j => j.niveau.mixte)) + bonusPaire(a) + gaussienne(h, 0, 50), moyenne(b.map(j => j.niveau.mixte)) + bonusPaire(b) + gaussienne(h, 0, 50), "mixte");
+    const { vainqueur, sets } = tirerMatch(h, p);
+    match = { code: "MO", joueurs: [a.map(j => j.id), b.map(j => j.id)], noms: [a.map(j => j.nom), b.map(j => j.nom)], cotes: [a.map(j => j.cotes.mixte), b.map(j => j.cotes.mixte)], sets, vainqueur: vainqueur === "a" ? 0 : 1 };
+  }
+  const score: [number, number] = [r.score[0] + (match.vainqueur === 0 ? 1 : 0), r.score[1] + (match.vainqueur === 1 ? 1 : 0)];
+  return { ...r, matchs: [...(r.matchs ?? []), match], score };
+}
+
+/**
+ * la suite du calendrier, une fois les résultats d'une date définitifs :
+ * mixtes en or, phase 2 de la Pré-Régionale, barrages de mai, phase finale
+ * du Top 12
+ */
+export function suiteDuCalendrier(h: Hasard, ic: Interclubs, effectif: readonly MembreClub[], joueur?: { equipe: number; aligne: Aligne }): Interclubs {
+  // les joueurs du club qui ont joué la rencontre (dépanneurs et joueur compris)
+  const duClub: Aligne[] = [...effectif, ...(joueur ? [joueur.aligne] : [])];
+  const avecOr = ic.poules.map(po => ({ ...po, rencontres: po.rencontres.map(r => mixteEnOr(h, po, r, duClub)) }));
+  return { poules: avecOr.map(po => avancerFinale(avancerBarrages(h, preparerPhase2(po), avecOr))) };
+}
+
+/**
+ * une poule de barrage ou de classement, chacun contre chacun (méthode du
+ * cercle) : la moitié des rotations le samedi, le reste le dimanche (poule
+ * de 4 : deux le samedi, une le dimanche)
+ */
+function pouleDeBarrage(poule: PouleIC, gab: EquipeIC, adv: EquipeIC[], type: BarrageIC["type"], enjeu: string): PouleIC {
+  const [samedi, dimanche] = poule.datesBarrage!;
+  const ids = [gab.id, ...adv.map(e => e.id)];
+  const n = ids.length, rotations = n - 1, leSamedi = Math.ceil(rotations / 2);
+  const ordre = [...ids];
+  const rencontres: RencontreIC[] = [];
+  for (let t = 0; t < rotations; t++) {
+    for (let i = 0; i < n / 2; i++) {
+      const [d, e] = t % 2 === 0 ? [ordre[i], ordre[n - 1 - i]] : [ordre[n - 1 - i], ordre[i]];
+      rencontres.push({
+        id: `${poule.equipeGab}-B${rencontres.length + 1}`, date: t < leSamedi ? samedi : dimanche, journee: 0, phase: "barrage",
+        libelle: `${enjeu} · rotation ${t + 1}`, domicile: d, exterieur: e, jouee: false,
+      });
+    }
+    ordre.splice(1, 0, ordre.pop()!);
+  }
+  return { ...poule, equipes: [...poule.equipes, ...adv], rencontres: [...poule.rencontres, ...rencontres], barrage: { type, dates: poule.datesBarrage!, etape: rotations } };
 }
 
 export const nomEquipe = (poule: PouleIC, id: string) => poule.equipes.find(e => e.id === id)?.nom ?? id;

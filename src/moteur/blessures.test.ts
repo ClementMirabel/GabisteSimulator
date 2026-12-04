@@ -55,13 +55,15 @@ describe("blessures", () => {
     let p = jusquA(partie(), "2026-09-03");
     expect(p.equipe).toBe(6);
     // une rencontre de l'équipe 5 un jour où l'équipe 6 ne joue pas
+    // l'équipe 6 joue le même dimanche : le règlement autorise le dépannage (dans la limite du brûlage), le capitaine prévient
     const dates6 = new Set(p.interclubs.poules.find(x => x.equipeGab === 6)!.rencontres.map(r => r.date));
-    const jour = p.interclubs.poules.find(x => x.equipeGab === 5)!.rencontres.map(r => r.date).find(d => !dates6.has(d) && d > "2026-09-10")!;
+    const jour = p.interclubs.poules.find(x => x.equipeGab === 5)!.rencontres.map(r => r.date).find(d => dates6.has(d) && d > "2026-09-10")!;
     const absent = p.effectif.find(m => m.equipe === 5 && m.genre === "homme")!;
     p = { ...p, blessuresMembres: [{ id: absent.id, ...tirerBlessure(0.95, 0.9, plusJours(jour, -10)) }] };
     p = jusquA(p, plusJours(jour, -1));
     const demande = p.messages!.find(m => m.action?.type === "depannage")!;
     expect(demande).toBeDefined();
+    expect(demande.texte).toMatch(/équipe 6 joue aussi ce jour-là/);
     p = repondre(p, demande.id, "oui");
     expect(p.depannage).toEqual({ date: jour, equipe: 5 });
     p = jusquA(p, jour);
