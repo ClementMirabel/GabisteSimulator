@@ -627,7 +627,7 @@ export function messageEvenement(e: EvenementClub, date: string, tournoi?: { nom
 }
 
 /** le club propose un stage pendant les vacances */
-export function messageStage(st: Stage, nomJoueur: string, date: string): Message {
+export function messageStage(st: Stage, nomJoueur: string, date: string, enchaine: readonly string[] = []): Message {
   const cle = `${st.debut}|${st.id}|mail`;
   return message({
     date, canal: "mail", fil: "stages", titreFil: "GAB · Stages", de: "GAB · Stages", heure: heureDe(cle, 9, 18),
@@ -637,7 +637,9 @@ export function messageStage(st: Stage, nomJoueur: string, date: string): Messag
 Le club organise un ${st.nom.toLowerCase()} du ${jourLong(st.debut)} au ${jourLong(st.fin)}, de 9 h à 16 h, encadré par ${st.entraineur.split(" ")[0]}.
 ${st.niveau === "performance" ? "Ouvert aux jeunes et aux adultes classés D8 et plus : technique, physique, matchs à thème, avec un groupe resserré." : "Ouvert aux jeunes et aux adultes jusqu'à D8 : les bases techniques, beaucoup de volume, dans la bonne humeur."}
 
-Quatre journées complètes : de quoi progresser vite, et rencontrer d'autres joueurs du club.
+Quatre journées complètes : de quoi progresser vite, et rencontrer d'autres joueurs du club.${enchaine.length ? `
+
+Attention : tu as ${enchaine.join(" et ")} le week-end qui suit. Quatre jours de stage, ça fatigue : tu risques d'y arriver entamé.` : ""}
 
 Sportivement,
 Le pôle stages du GAB`,

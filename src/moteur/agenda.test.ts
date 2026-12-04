@@ -151,3 +151,13 @@ describe("finale du circuit départemental jeunes", () => {
     expect(t.date >= derniere).toBe(true);
   });
 });
+
+describe("stage suivi d'une compétition", () => {
+  it("le mail du stage prévient quand un tournoi ou une rencontre tombe le week-end qui suit ; sinon rien", async () => {
+    const { messageStage } = await import("./messages");
+    const st = stagesDeLaSaison(0)[0];
+    expect(messageStage(st, "Camille Roux", "2026-10-01").texte).not.toMatch(/Attention/);
+    const avec = messageStage(st, "Camille Roux", "2026-10-01", ["le tournoi « Tournoi d'Automne »"]).texte;
+    expect(avec).toMatch(/Attention : tu as le tournoi « Tournoi d'Automne » le week-end qui suit/);
+  });
+});

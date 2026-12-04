@@ -2403,7 +2403,13 @@ function gererAgenda(p: Partie, date: string): Partie {
   }
   for (const st of stagesDeLaSaison(saison)) {
     const niveau = rangClassement(meilleurClassement(p)) >= rangClassement("D8") ? "performance" : "progression";
-    if (plusJours(st.debut, -18) === date && st.niveau === niveau) recus.push(messageStage(st, p.joueur.nom, date));
+    if (plusJours(st.debut, -18) === date && st.niveau === niveau) {
+      // ce qui tombe le week-end juste après le stage : on prévient que la fatigue va peser
+      const weekEnd = [plusJours(st.fin, 2), plusJours(st.fin, 3)];
+      const tournois = p.inscriptions.flatMap(i => { const t = tournoiDe(p, i.tournoiId); return t && i.disciplines.some(dd => i.statuts?.[dd] !== "refusee" && weekEnd.includes(dateDuTableau(t, dd))) ? [`le tournoi « ${libelleTournoi(t)} »`] : []; });
+      const ic = weekEnd.some(d => rencontreDuJour(p, d)) ? ["une rencontre d'interclubs"] : [];
+      recus.push(messageStage(st, p.joueur.nom, date, [...new Set([...tournois, ...ic])]));
+    }
     if (st.fin === date && inscrit.stages.includes(st.id)) {
       const croises = rencontrer(st.id, 6, m => Math.abs(valeurIC(m) - valeurIC({ cotes: p.cotes })) < 350);
       gains.push(...croises.map(m => ({ id: m.id, gain: 5 })));
