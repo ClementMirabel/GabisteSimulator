@@ -26,7 +26,9 @@ export type ActionMessage =
   | { type: "evenement"; id: string; date: string }
   | { type: "stage"; id: string; date: string }
   | { type: "planning-jeunes"; tournois: string[] }
-  | { type: "finale-jeunes"; tournoi: Tournoi };
+  | { type: "finale-jeunes"; tournoi: Tournoi }
+  | { type: "equipe"; tournoiId: string; capitaine: string; coequipiers: string[] }
+  | { type: "capitanat"; equipe: number };
 
 export interface ChoixMessage { id: string; libelle: string }
 
@@ -499,6 +501,29 @@ export function messageRetourBlessure(nomJoueur: string, date: string): Message 
   return message({
     date, ...FIL_ENTRAINEUR, de: ENTRAINEUR, heure: heureDe(cle, 18, 21),
     texte: `Content de te savoir remis·e ${prenomDe(nomJoueur)} ! Reprends en douceur les premiers jours, ne charge pas trop d'un coup.`,
+  }, cle);
+}
+
+/** un ami monte une équipe pour un tournoi par équipes et invite le joueur */
+export function messageInvitationEquipe(capitaine: MembreClub, autres: readonly MembreClub[], nomJoueur: string, nomTournoi: string, dateTournoi: string, tournoiId: string, date: string): Message {
+  const cle = `${tournoiId}|invitation-equipe`;
+  const avec = autres.length ? ` avec ${autres.map(x => prenomDe(x.nom)).join(" et ")}` : "";
+  return message({
+    date, canal: "whatsapp", fil: capitaine.id, titreFil: capitaine.nom, de: capitaine.nom, heure: heureDe(cle, 12, 22),
+    texte: `Hello ${prenomDe(nomJoueur)} ! Je monte une équipe pour le ${nomTournoi} le ${Number(dateTournoi.slice(8, 10))}/${dateTournoi.slice(5, 7)}${avec}. Tu viens avec nous ? 🏸`,
+    choix: [{ id: "oui", libelle: "Carrément, inscris-moi !" }, { id: "non", libelle: "Pas cette fois" }],
+    action: { type: "equipe", tournoiId, capitaine: capitaine.id, coequipiers: [capitaine.id, ...autres.map(x => x.id)] },
+  }, cle);
+}
+
+/** à l'intersaison, l'entraîneur propose au joueur le capitanat de son équipe */
+export function messageCapitanat(nomJoueur: string, equipe: number, division: string, date: string): Message {
+  const cle = `${date}|capitanat|${equipe}`;
+  return message({
+    date, ...FIL_ENTRAINEUR, de: ENTRAINEUR, heure: heureDe(cle, 18, 21),
+    texte: `${prenomDe(nomJoueur)}, on a fait le point avec le bureau pour la nouvelle saison. Tu connais l'équipe ${equipe} par cœur et on te fait confiance : est-ce que tu voudrais en être le capitaine (${division}) ? Tu ferais les compositions de chaque rencontre.`,
+    choix: [{ id: "oui", libelle: "Avec plaisir, je prends !" }, { id: "non", libelle: "Pas cette saison" }],
+    action: { type: "capitanat", equipe },
   }, cle);
 }
 

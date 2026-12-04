@@ -914,3 +914,8 @@ button.placer:disabled { background: var(--surface-2); color: var(--discret); }
 .coaching { background: var(--surface-2); border-left: 3px solid var(--serie-1); border-radius: var(--rayon); padding: 0.45rem 0.6rem; font-size: 0.85rem; margin: 0.4rem 0; }
 .barre.moral > span { background: #d4a017; }
 .forme-laterale + .forme-laterale { margin-top: 0.25rem; }
+
+/* éditeur de composition d'un capitaine (tournois par équipes, interclubs) */
+.editeur-compo { border-collapse: collapse; margin: 0.4rem 0; }
+.editeur-compo td { padding: 0.15rem 0.5rem 0.15rem 0; vertical-align: middle; }
+.editeur-compo select { min-width: 11rem; }

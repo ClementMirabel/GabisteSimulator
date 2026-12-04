@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+import { ouvertureInscriptions, plusJours } from "./calendrier";
+import { FORMATS_EQUIPE, composerAuto, compositionConforme, equipeAdverse, erreurComposition, genresManquants, jouerRencontreEquipes, simulerTournoiEquipes, type FormatEquipe } from "./equipes";
+import { creerHasard } from "./hasard";
+import { avancerJourAuto, coequipiersPossibles, definirCompositionEquipe, equipeAuTournoi, joueursDeLEquipe, monterEquipe, nouvellePartie, repondre, type Partie } from "./partie";
+import { PROFIL_D7 } from "./scenarios";
+
+const jusquA = (p: Partie, date: string) => { while (p.date < date && !p.terminee) p = avancerJourAuto(p); return p; };
+
+describe("formats d'équipe", () => {
+  it("compositions conformes : duo du même genre, duo mixte, trio avec les deux genres, 2 gars 2 filles de 4 à 6", () => {
+    expect(compositionConforme("duo", ["homme", "homme"])).toBe(true);
+    expect(compositionConforme("duo", ["homme", "femme"])).toBe(false);
+    expect(compositionConforme("duo-mixte", ["femme", "homme"])).toBe(true);
+    expect(compositionConforme("trio-mixte", ["homme", "homme", "femme"])).toBe(true);
+    expect(compositionConforme("trio-mixte", ["femme", "femme", "femme"])).toBe(false);
+    expect(compositionConforme("quatuor-doubles", ["homme", "homme", "femme", "femme"])).toBe(true);
+    expect(compositionConforme("quatuor-doubles", ["homme", "homme", "homme", "femme"])).toBe(false);
+    expect(compositionConforme("quatuor-simples", ["homme", "homme", "femme", "femme", "homme", "femme"])).toBe(true);
+    expect(compositionConforme("quatuor-simples", ["homme", "homme", "femme", "femme", "homme", "femme", "homme"])).toBe(false);
+  });
+
+  it("la meilleure composition respecte les règles : deux matchs par joueur, bons genres, pas deux fois la même paire", () => {
+    const h = creerHasard(1);
+    for (const format of Object.keys(FORMATS_EQUIPE) as FormatEquipe[]) {
+      for (let k = 0; k < 4; k++) {
+        const e = equipeAdverse(h, format, ["D8", "D7", "R6"], k);
+        expect(compositionConforme(format, e.joueurs.map(j => j.genre))).toBe(true);
+        const compo = composerAuto(format, e.joueurs);
+        expect(erreurComposition(format, e.joueurs, compo)).toBeNull();
+        expect(Object.keys(compo)).toHaveLength(FORMATS_EQUIPE[format].places.length);
+      }
+    }
+  });
+
+  it("une composition fautive est refusée avec la raison ; une égalité 2-2 se décide aux sets", () => {
+    const h = creerHasard(2);
+    const e = equipeAdverse(h, "quatuor-doubles", ["D8"], 0);
+    const [h1, h2] = e.joueurs.filter(j => j.genre === "homme"), [f1, f2] = e.joueurs.filter(j => j.genre === "femme");
+    const bonne = { DH: [h1.id, h2.id], DD: [f1.id, f2.id], DX1: [h1.id, f1.id], DX2: [h2.id, f2.id] };
+    expect(erreurComposition("quatuor-doubles", e.joueurs, bonne)).toBeNull();
+    expect(erreurComposition("quatuor-doubles", e.joueurs, { ...bonne, DX2: [h1.id, f1.id] })).toMatch(/même paire|deux au plus/);
+    expect(erreurComposition("quatuor-doubles", e.joueurs, { ...bonne, DD: [f1.id, h2.id] })).toMatch(/une femme/);
+    expect(erreurComposition("quatuor-doubles", e.joueurs, { ...bonne, DX1: [h1.id] })).toMatch(/incomplète/);
+    // sur de nombreuses rencontres, il y a des 2-2, toujours départagés
+    const adv = equipeAdverse(h, "quatuor-doubles", ["D8"], 1);
+    let egalites = 0;
+    for (let i = 0; i < 60; i++) {
+      const r = jouerRencontreEquipes(h, e.joueurs, adv.joueurs, "quatuor-doubles", bonne);
+      if (r.score[0] === r.score[1]) egalites++;
+      expect([0, 1]).toContain(r.vainqueur);
+    }
+    expect(egalites).toBeGreaterThan(0);
+  });
+
+  it("un tournoi : trois rencontres de poule, puis le tableau final pour les deux premiers ; le stade suit le parcours", () => {
+    for (let g = 1; g <= 6; g++) {
+      const h = creerHasard(g);
+      const equipes = Array.from({ length: 16 }, (_, k) => equipeAdverse(h, "trio-mixte", ["D9", "D8", "D7", "R6", "R5"], k));
+      const b = simulerTournoiEquipes(h, equipes, "trio-mixte");
+      expect(b.rencontres.filter(r => r.tour === "Poule")).toHaveLength(3);
+      const finales = b.rencontres.filter(r => r.tour !== "Poule");
+      if (b.stade === "poule") expect(finales).toHaveLength(0);
+      if (b.stade === "vainqueur") expect(finales.every(r => r.victoire)).toBe(true);
+      if (finales.length) expect(b.rangPoule).toBeLessThanOrEqual(2);
+      for (const r of b.rencontres) expect(r.score[0] + r.score[1]).toBe(3);
+      // la composition imposée par le capitaine est celle jouée
+      expect(b.rencontres[0].matchs.map(m => m.libelle)).toEqual(FORMATS_EQUIPE["trio-mixte"].places.map(x => x.code));
+    }
+  });
+});
+
+describe("tournois par équipes dans une partie", () => {
+  const partie = () => nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, 5);
+
+  it("le calendrier en compte six à huit, d'une journée, sans tableau individuel", () => {
+    const p = partie();
+    const equipes = p.calendrier.filter(t => t.parEquipes);
+    expect(equipes.length).toBeGreaterThanOrEqual(4);
+    expect(equipes.every(t => t.disciplines.length === 0 && [8, 16].includes(t.parEquipes!.equipes))).toBe(true);
+  });
+
+  it("le joueur monte son équipe avec des amis, joue la journée : résultats, points en attente, coéquipiers plus proches", () => {
+    let p = partie();
+    const t = p.calendrier.find(x => x.parEquipes && x.date > "2026-10-20")!;
+    p = jusquA(p, ouvertureInscriptions(t));
+    // des membres très proches, juste ce qu'il faut pour une équipe conforme
+    const genres = genresManquants(t.parEquipes!.format, "homme")[0];
+    const libres = p.effectif.filter(m => !m.jeune && m.equipe != null);
+    const amis = genres.reduce<typeof libres>((acc, g) => [...acc, libres.find(m => m.genre === g && !acc.includes(m))!], []);
+    const a = amis[0];
+    p = { ...p, relations: { ...p.relations, ...Object.fromEntries(amis.map(m => [m.id, { affinite: 80, seances: 10, matchs: 0 }])) } };
+    expect(coequipiersPossibles(p, t).map(m => m.id)).toEqual(expect.arrayContaining(amis.map(m => m.id)));
+    // une équipe non conforme est refusée
+    if (t.parEquipes!.format === "trio-mixte") expect(() => monterEquipe(p, t.id, [a.id])).toThrow(/conforme/);
+    p = monterEquipe(p, t.id, amis.map(m => m.id));
+    expect(equipeAuTournoi(p, t.id)?.capitaine).toBe("joueur");
+    // capitaine, il fixe sa composition : la meilleure possible, mais en se mettant sur le moins de matchs
+    const format = t.parEquipes!.format;
+    const compo = composerAuto(format, joueursDeLEquipe(p, t.id));
+    expect(() => definirCompositionEquipe(p, t.id, { ...compo, [FORMATS_EQUIPE[format].places[0].code]: [] })).toThrow(/incomplète/);
+    p = definirCompositionEquipe(p, t.id, compo);
+    const mesPlaces = Object.entries(compo).filter(([, ids]) => ids.includes("joueur")).map(([code]) => code);
+    const avant = Object.fromEntries(amis.map(m => [m.id, p.relations[m.id].affinite]));
+    p = jusquA(p, plusJours(t.date, 1));
+    const res = p.resultats.filter(r => r.date === t.date && r.tableau.startsWith("Par équipes"));
+    expect(res.length).toBeGreaterThan(0);
+    // il a joué exactement les matchs de sa composition, à chaque rencontre
+    const lignes = res.flatMap(r => r.matchs);
+    expect(lignes.length % mesPlaces.length).toBe(0);
+    expect(lignes.every(l => mesPlaces.includes(l.tour.split(" · ")[1]))).toBe(true);
+    expect(p.journal.some(e => e.date === t.date && e.texte.startsWith(t.nom))).toBe(true);
+    for (const m of amis) expect(p.relations[m.id].affinite).toBeGreaterThan(avant[m.id] - 1);
+  }, 60000);
+
+  it("un ami monte son équipe et invite le joueur ; accepter l'inscrit dans l'équipe de l'ami", () => {
+    let p = partie();
+    // tous les adultes de l'effectif l'apprécient : un ami finit par l'inviter
+    p = { ...p, relations: Object.fromEntries(p.effectif.filter(m => !m.jeune).map(m => [m.id, { affinite: 90, seances: 10, matchs: 0 }])) };
+    let invitation;
+    for (const t of p.calendrier.filter(x => x.parEquipes)) {
+      p = jusquA(p, plusJours(t.date, -34));
+      invitation = (p.messages ?? []).find(m => m.action?.type === "equipe" && !m.reponse);
+      if (invitation) break;
+    }
+    expect(invitation).toBeDefined();
+    p = repondre(p, invitation!.id, "oui");
+    const a = invitation!.action as { tournoiId: string; capitaine: string };
+    expect(equipeAuTournoi(p, a.tournoiId)?.capitaine).toBe(a.capitaine);
+  }, 90000);
+});

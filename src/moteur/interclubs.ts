@@ -49,7 +49,7 @@
  * champions départementaux pour rester en R3. Le nombre de places est pris
  * dans le cas ordinaire (autant de promus en N3 que de relégués).
  */
-import { limiterMutes, niveauDivision } from "./reglement.ts";
+import { MAX_MUTES, limiterMutes, niveauDivision } from "./reglement.ts";
 import type { Classement } from "./classements.ts";
 import type { Genre } from "./club.ts";
 import { pointsMatchDouble, pointsMatchSimple, type Cotes } from "./cote.ts";
@@ -429,6 +429,63 @@ export const sansMutesEnTrop = (joueurs: readonly Aligne[]): Aligne[] =>
   limiterMutes(joueurs, j => { const [a, b] = DISCIPLINE_COTES(j.cotes); return (a + b) / 2; });
 const DISCIPLINE_COTES = (c: Cotes) => [c.simple, c.double, c.mixte].sort((x, y) => y - x);
 
+// ---------------------------------------------------------------- composition d'un capitaine (le joueur)
+
+/** une composition d'interclubs : pour chaque match, les identifiants des joueurs alignés */
+export type CompositionIC = Partial<Record<CodeMatchIC, string[]>>;
+
+/** les places d'une rencontre : chaque match, sa discipline, les genres des joueurs */
+export function placesIC(codes: readonly CodeMatchIC[] = CODES_IC): { code: CodeMatchIC; discipline: Discipline; genres: Genre[] }[] {
+  const genres: Record<CodeMatchIC, Genre[]> = {
+    SH1: ["homme"], SH2: ["homme"], SD1: ["femme"], SD2: ["femme"], DH1: ["homme", "homme"], DD1: ["femme", "femme"], DX1: ["homme", "femme"], DX2: ["homme", "femme"],
+  };
+  return codes.map(code => ({ code, discipline: DISCIPLINE_DU_CODE[code], genres: genres[code] }));
+}
+
+/**
+ * pourquoi une composition d'interclubs n'est pas réglementaire (null si elle
+ * l'est) : joueurs présents aux bons genres, deux matchs au plus par joueur,
+ * jamais deux dans la même discipline, n°1 devant n°2 (cotes), deux mutés au
+ * plus ; un match laissé vide est perdu par forfait
+ */
+export function erreurCompositionIC(codes: readonly CodeMatchIC[], joueurs: readonly Aligne[], compo: CompositionIC): string | null {
+  const de = new Map(joueurs.map(j => [j.id, j]));
+  const parJoueur = new Map<string, Discipline[]>();
+  const alignes = new Set<string>();
+  for (const { code, discipline, genres } of placesIC(codes)) {
+    const ids = (compo[code] ?? []).filter(Boolean);
+    if (!ids.length) continue;
+    if (ids.length !== genres.length) return `${code} : il manque un joueur (ou laisse le match vide)`;
+    if (new Set(ids).size !== ids.length) return `${code} : le même joueur deux fois`;
+    for (const [i, id] of ids.entries()) {
+      const j = de.get(id);
+      if (!j) return `${code} : ce joueur n'est pas disponible`;
+      if (j.genre !== genres[i]) return `${code} : il faut ${genres[i] === "homme" ? "un homme" : "une femme"}`;
+      const ds = parJoueur.get(id) ?? [];
+      if (ds.includes(discipline)) return `${j.nom} : deux matchs dans la même discipline`;
+      if (ds.length >= 2) return `${j.nom} : trois matchs (deux au plus)`;
+      parJoueur.set(id, [...ds, discipline]);
+      alignes.add(id);
+    }
+  }
+  // la hiérarchie : le n°1 a une cote au moins égale à celle du n°2
+  const cote = (code: CodeMatchIC) => { const ids = compo[code] ?? []; const d = DISCIPLINE_DU_CODE[code]; return ids.length ? moyenne(ids.map(id => de.get(id)?.cotes[d] ?? 0)) : null; };
+  for (const [un, deux] of [["SH1", "SH2"], ["SD1", "SD2"], ["DX1", "DX2"]] as [CodeMatchIC, CodeMatchIC][]) {
+    const c1 = cote(un), c2 = cote(deux);
+    if (c1 != null && c2 != null && c2 > c1) return `${deux} devant ${un} : le n°1 doit avoir la meilleure cote (hiérarchie)`;
+  }
+  if ([...alignes].filter(id => de.get(id)?.mute).length > MAX_MUTES) return `plus de ${MAX_MUTES} joueurs mutés alignés`;
+  return null;
+}
+
+/** une composition d'identifiants, en joueurs (les absents sont ignorés) */
+export function alignerComposition(codes: readonly CodeMatchIC[], joueurs: readonly Aligne[], compo: CompositionIC): Record<CodeMatchIC, Aligne[]> {
+  const de = new Map(joueurs.map(j => [j.id, j]));
+  const res = Object.fromEntries(CODES_IC.map(c => [c, [] as Aligne[]])) as Record<CodeMatchIC, Aligne[]>;
+  for (const code of codes) res[code] = (compo[code] ?? []).map(id => de.get(id)).filter((j): j is Aligne => !!j);
+  return res;
+}
+
 /** au plus autant de joueurs non JIFF que de JIFF (la moitié au moins des alignés sont JIFF) : les meilleurs non JIFF jouent */
 export function limiterNonJiff<T extends { jiff?: boolean; cotes: Cotes }>(joueurs: readonly T[]): T[] {
   const jiff = joueurs.filter(j => j.jiff !== false).length;
@@ -575,6 +632,8 @@ export function composerPourGagner(
  */
 export function jouerRencontres(
   h: Hasard, ic: Interclubs, effectif: MembreClub[], date: string, joueur?: { equipe: number; aligne: Aligne },
+  /** compositions fixées par le joueur capitaine, par rencontre */
+  compositions: Readonly<Record<string, CompositionIC>> = {},
 ): { interclubs: Interclubs; points: Map<string, Partial<Cotes>>; jouees: { poule: PouleIC; rencontre: RencontreIC }[] } {
   const points = new Map<string, Partial<Cotes>>();
   const jouees: { poule: PouleIC; rencontre: RencontreIC }[] = [];
@@ -599,9 +658,15 @@ export function jouerRencontres(
       // chaque capitaine du GAB compose pour gagner face à la composition probable de l'adversaire
       const probables = [composer(aligner(r.domicile)), composer(aligner(r.exterieur))];
       const estGab = (id: string) => poule.equipes.find(e => e.id === id)!.gab != null;
+      // le joueur capitaine a fixé sa composition : elle est jouée si elle reste réglementaire avec les présents
+      const codesRencontre = poule.codes ?? CODES_IC;
+      const duCapitaine = (id: string) => {
+        const c = compositions[r.id];
+        return c && !erreurCompositionIC(codesRencontre, aligner(id), c) ? alignerComposition(codesRencontre, aligner(id), c) : null;
+      };
       const compo = [
-        estGab(r.domicile) ? composerPourGagner(aligner(r.domicile), probables[1], temps(r.domicile)) : probables[0],
-        estGab(r.exterieur) ? composerPourGagner(aligner(r.exterieur), probables[0], temps(r.exterieur)) : probables[1],
+        estGab(r.domicile) ? duCapitaine(r.domicile) ?? composerPourGagner(aligner(r.domicile), probables[1], temps(r.domicile)) : probables[0],
+        estGab(r.exterieur) ? duCapitaine(r.exterieur) ?? composerPourGagner(aligner(r.exterieur), probables[0], temps(r.exterieur)) : probables[1],
       ];
       const gab = [poule.equipes.find(e => e.id === r.domicile)!.gab != null, poule.equipes.find(e => e.id === r.exterieur)!.gab != null];
       const matchs: MatchIC[] = [];

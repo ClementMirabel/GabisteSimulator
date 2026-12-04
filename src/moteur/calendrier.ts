@@ -7,7 +7,8 @@ import { rangClassement, type Classement } from "./classements.ts";
 import type { TypeCompetition } from "./cote.ts";
 import type { TournoiRecurrent, TournoiReel } from "./donnees.ts";
 import { aleaDeCle } from "./club.ts";
-import { choisir, entier, type Hasard } from "./hasard.ts";
+import { choisir, creerHasard, entier, type Hasard } from "./hasard.ts";
+import type { FormatEquipe } from "./equipes.ts";
 import type { Discipline } from "./niveau.ts";
 
 /**
@@ -48,6 +49,8 @@ export interface Tournoi {
   jeunes?: "TDJ" | "TRJ" | "CEJ" | "France" | "autre";
   /** organisé par le GAB : le joueur y est à domicile */
   gab?: boolean;
+  /** tournoi par équipes (une journée, le samedi) : format des équipes et nombre d'équipes ; pas de tableau individuel */
+  parEquipes?: { format: FormatEquipe; equipes: number };
 }
 
 /** les inscriptions ouvrent 3 mois avant le tournoi et ferment 10 jours avant */
@@ -242,7 +245,7 @@ export function genererCalendrier(h: Hasard, reels: readonly TournoiReel[] = [],
   }
   // les tournois récurrents (historique) à leur semaine habituelle, édition à jour ; les gros tournois nationaux
   const recurrentsPlaces = placerRecurrents(h, recurrents.filter(r => !reels.some(x => x.nom.includes(r.nom))), saison, tournois.length);
-  return [...tournois, ...recurrentsPlaces, ...genererNationaux(h, saison), ...genererSoirees(h, saison)]
+  return [...tournois, ...recurrentsPlaces, ...genererNationaux(h, saison), ...genererSoirees(h, saison), ...genererTournoisEquipes(h, saison)]
     // un nom de tournoi du GAB ne suffit pas (« Tournoi des bonnes résolutions » existe ailleurs) : il faut qu'il soit à Grenoble
     .map(t => (!t.gab && organiseParLeGab(t.nom) && t.ville === "Grenoble" ? { ...t, gab: true } : t))
     // certains organisateurs limitent l'écart de classement dans les paires (règlement particulier) : deux séries au plus
@@ -382,6 +385,39 @@ function genererSoirees(h: Hasard, saison: number): Tournoi[] {
     const n = (numeros.get(t.nom) ?? 0) + 1;
     numeros.set(t.nom, n);
     return { ...t, nom: `${t.nom} N°${n}` };
+  });
+}
+
+/**
+ * semaines des tournois par équipes de la région (base régionale : octobre,
+ * novembre, fin janvier, mars, fin mai et juin), en jours depuis le 1er septembre
+ */
+const SEMAINES_EQUIPES = [39, 74, 88, 151, 186, 200, 270, 291];
+
+/**
+ * les tournois par équipes de la saison, près de Grenoble : six à huit, d'une
+ * journée, en équipes de 2 à 6 ; tirés à part pour ne pas changer le reste
+ * du calendrier
+ */
+function genererTournoisEquipes(h: Hasard, saison: number): Tournoi[] {
+  const g = creerHasard((h.etat() ^ 0x7ea3) >>> 0);
+  const proches = VILLES.filter(v => distanceKm(GRENOBLE, v) < 50);
+  const toutes = [...GROUPES_SERIES.flat()].sort((a, b) => rangClassement(a) - rangClassement(b));
+  return SEMAINES_EQUIPES.filter(() => g.suivant() < 0.85).flatMap((jours, i): Tournoi[] => {
+    const date = samediProche(plusJours(debutSaison(saison), jours));
+    if (enTreve(date) || date > finSaison(saison)) return [];
+    const lieu = choisir(g, proches);
+    // le « 2 gars 2 filles » (4 à 6 joueurs) est le plus courant dans la région, en doubles surtout
+    const format = choisir<FormatEquipe>(g, ["quatuor-doubles", "quatuor-doubles", "quatuor-simples", "trio-mixte", "trio-mixte", "duo-mixte", "duo"]);
+    const equipes = choisir(g, [8, 16, 16]);
+    // des séries larges : chacun forme son équipe ; on écarte les plus hautes et les plus basses
+    const premier = entier(g, 0, 3);
+    const series = toutes.slice(premier, toutes.length - entier(g, 0, 2));
+    return [{
+      id: `equipes-${date}-${i}`, nom: `Tournoi par équipes ${deVille(lieu.nom)}`, ville: lieu.nom, distance: Math.round(distanceKm(GRENOBLE, lieu)),
+      lat: lieu.lat, lon: lieu.lon, date, competition: "tournoi", series, disciplines: [], inscrits: {}, capacite: {}, gros: false, complet: {},
+      joueursClub: entier(g, 2, 12), parEquipes: { format, equipes },
+    }];
   });
 }
 

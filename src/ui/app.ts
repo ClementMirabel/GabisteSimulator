@@ -18,7 +18,7 @@ import { COMPTEUR_VIDE } from "../moteur/reglement.ts";
 import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
 import { DISCIPLINES, SEUILS_COTE, classementDeCote, probaVictoire, type Discipline } from "../moteur/niveau.ts";
 import {
-  avancerJour, avancerJusquAuTournoi, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
+  avancerJour, avancerJusquAuTournoi, candidatsIC, compositionProposeeIC, coequipiersPossibles, definirCompositionEquipe, definirCompositionIC, prochaineRencontreCapitaine, equipeAuTournoi, joueursDeLEquipe, monterEquipe, quitterEquipe, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
   lectureForme, lireFil, modifiable, etatSelection, jouerMatchAvecPlan, adversairesDuProchainMatch, complementariteAvec, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
   conflitsInterclubs, pressionDuProchainMatch, categorieJeune, placerPointJoueur, incarnerMembre, membresIncarnables, classementCircuitJeunes, commencerMatchIC, jouerSetIC, finirMatchEnCoursIC, ficheAdversaireIC, tableauxDeTournoi, rencontreAVenir,
@@ -29,8 +29,9 @@ import { EXERCICES_PERSO, MAX_SEANCES_PERSO_SEMAINE, chargeDe, typeSeance, type 
 import type { MatchJoue, Participant } from "../moteur/tournoi.ts";
 import { SUCCES } from "../moteur/succes.ts";
 import { CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, libelleCreneau, synergie } from "../moteur/relations.ts";
-import { classementsMembre } from "../moteur/effectif.ts";
-import { CODES_IC, DIVISIONS, pointsDuMatch, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
+import { classementsMembre, type MembreClub } from "../moteur/effectif.ts";
+import { FORMATS_EQUIPE, composerAuto, type Composition, type PlaceCompo } from "../moteur/equipes.ts";
+import { CODES_IC, DIVISIONS, placesIC, pointsDuMatch, type CompositionIC, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
 import { charger, effacer, enregistrer, exporter, importer } from "./sauvegarde.ts";
 import { PROFILS, parametresDuJoueur, type Profil } from "../moteur/profils.ts";
 import { STYLES, STYLES_JEU, styleDeNom, type StyleJeu } from "../moteur/styles.ts";
@@ -821,7 +822,80 @@ function datesTournoi(t: Tournoi): string {
 /** couleur de la barre de remplissage */
 const tonRemplissage = (taux: number) => (taux >= 1 ? "plein" : taux >= 0.8 ? "presque" : "libre");
 
+/**
+ * l'éditeur de composition d'un capitaine : pour chaque match, un choix par
+ * joueur aligné (filtré par genre) ; servira aussi aux interclubs
+ */
+export function editeurComposition(places: readonly PlaceCompo[], joueurs: readonly { id: string; nom: string; genre: Genre }[], compo: Composition, cle: string): string {
+  const nomDe = (j: { id: string; nom: string }) => (j.id === "joueur" ? "toi" : esc(nomComplet(j.nom)));
+  return `<table class="editeur-compo" data-compo="${esc(cle)}">${places.map(place => `<tr><td><b>${esc(place.code)}</b> <span class="discret">${NOMS_DISCIPLINES[place.discipline]}</span></td>
+    ${place.genres.map((g, pos) => `<td><select class="choix-compo" data-place="${esc(place.code)}" data-pos="${pos}">
+      <option value="">—</option>
+      ${joueurs.filter(j => !g || j.genre === g).map(j => `<option value="${j.id}" ${compo[place.code]?.[pos] === j.id ? "selected" : ""}>${nomDe(j)}</option>`).join("")}
+    </select></td>`).join("")}</tr>`).join("")}</table>`;
+}
+
+/** relit la composition saisie dans un éditeur */
+function lireComposition(cle: string): Composition {
+  const compo: Composition = {};
+  for (const s of document.querySelectorAll<HTMLSelectElement>(`[data-compo="${cle}"] select.choix-compo`)) {
+    const place = s.dataset.place!, pos = Number(s.dataset.pos);
+    (compo[place] ??= [])[pos] = s.value;
+  }
+  return compo;
+}
+
+/** un tournoi par équipes : le format, l'équipe du joueur (et sa composition s'il est capitaine), ou de quoi monter la sienne */
+function ligneTournoiEquipes(p: Partie, t: Tournoi): string {
+  const { format, equipes } = t.parEquipes!;
+  const info = FORMATS_EQUIPE[format];
+  const equipe = equipeAuTournoi(p, t.id);
+  const ouvert = modifiable(p, t), ouverture = ouvertureInscriptions(t), cloture = clotureInscriptions(t);
+  const nom = (id: string) => { const m = p.effectif.find(x => x.id === id); return m ? esc(nomComplet(m.nom)) : "?"; };
+  const delai = p.date < ouverture ? `ouvre dans ${joursEntre(p.date, ouverture)} j` : p.date <= cloture ? `⏱ ${joursEntre(p.date, cloture)} j restants` : "inscriptions closes";
+  let corps: string;
+  if (equipe) {
+    corps = equipe.capitaine === "joueur"
+      ? `<p>Ton équipe : <b>toi</b> (capitaine) avec ${equipe.coequipiers.map(nom).join(", ")}.</p>`
+      : `<p>Équipe de <b>${nom(equipe.capitaine)}</b> (capitaine) avec toi${equipe.coequipiers.filter(id => id !== equipe.capitaine).map(id => `, ${nom(id)}`).join("")}. C'est ${nom(equipe.capitaine)} qui fera la composition.</p>`;
+    if (equipe.capitaine === "joueur" && p.date <= t.date) {
+      const joueurs = joueursDeLEquipe(p, t.id);
+      const compo = equipe.composition ?? composerAuto(format, joueurs);
+      corps += `<p class="discret">${equipe.composition ? "Ta composition pour la journée :" : "Composition proposée (la meilleure d'après les cotes), à toi de décider :"} deux matchs par joueur au plus, pas deux fois la même paire.</p>
+        ${editeurComposition(info.places, joueurs, compo, t.id)}
+        <div class="lt-actions"><button data-action="composer-equipe" data-tournoi="${t.id}">Valider la composition</button></div>`;
+    }
+    corps += ouvert ? `<div class="lt-actions"><span class="pastille ok">Inscrit</span><button data-action="quitter-equipe" data-tournoi="${t.id}">${equipe.capitaine === "joueur" ? "Retirer l'équipe" : "Quitter l'équipe"}</button></div>` : `<div class="lt-actions"><span class="pastille ok">Inscrit</span></div>`;
+  } else if (!ouvert) {
+    corps = `<p class="discret">${p.date < ouverture ? `Les inscriptions ouvrent le ${dateCourte(ouverture)}.` : "Inscriptions closes."}</p>`;
+  } else {
+    const possibles = coequipiersPossibles(p, t);
+    const places = info.max - 1, requis = info.min - 1;
+    corps = possibles.length
+      ? `<p class="discret">Tu es capitaine : choisis ${places === 1 ? "ton coéquipier" : requis === places ? "tes deux coéquipiers" : `de ${requis} à ${places} coéquipiers`} parmi les membres qui veulent bien jouer avec toi (affinité suffisante).</p>
+        <div class="ligne-partenaire">${Array.from({ length: places }, (_, k) => `<select class="choix-coequipier" data-tournoi="${t.id}" data-place="${k}">
+          <option value="">Coéquipier ${places > 1 ? k + 1 : ""}${k >= requis ? " (facultatif)" : ""}</option>
+          ${possibles.map(m => `<option value="${m.id}">${esc(nomComplet(m.nom))} · ${m.genre === "homme" ? "H" : "F"} · ${formatClassementsMembre(m)} · affinité ${Math.round(p.relations[m.id]?.affinite ?? 0)}</option>`).join("")}
+        </select>`).join("")}</div>
+        <div class="lt-actions"><button data-action="monter-equipe" data-tournoi="${t.id}">Inscrire l'équipe</button></div>`
+      : `<p class="discret">Personne au club n'est encore assez proche de toi pour faire équipe ici. Un ami pourra peut-être t'inviter dans la sienne.</p>`;
+  }
+  return `<div class="ligne-tournoi ${equipe ? "inscrit" : ""}" id="tournoi-${t.id}">
+    <div class="lt-nom"><b>${esc(t.nom)}</b> <span class="pastille neutre" title="${esc(info.description)}">Par équipes</span>
+      <div><b>${esc(t.ville)}</b> <span class="discret">${t.distance} km</span></div></div>
+    <div class="lt-date"><b>${JOURS[jourDe(t.date).getUTCDay()]} ${jourDe(t.date).getUTCDate()} ${MOIS_COURTS[jourDe(t.date).getUTCMonth()]}</b><div class="discret">${delai}</div></div>
+    <div class="lt-tableaux">
+      <div class="lt-series"><span class="discret">séries</span> ${plageSeries(t)}</div>
+      <div>${esc(info.libelle)} · ${esc(info.description)} · ${equipes} équipes, poules puis tableau final</div>
+      ${corps}
+    </div>
+  </div>`;
+}
+
+const formatClassementsMembre = (m: MembreClub) => { const c = classementsMembre(m); return `${c.simple}/${c.double}/${c.mixte}`; };
+
 function ligneTournoi(p: Partie, t: Tournoi): string {
+  if (t.parEquipes) return ligneTournoiEquipes(p, t);
   const ins = inscriptionA(p, t.id);
   const inscrit = !!ins;
   const ouvertAModif = modifiable(p, t);
@@ -939,8 +1013,9 @@ function niveauxActifs(p: Partie): Set<Niveau> {
 function tournoisFiltres(p: Partie): Tournoi[] {
   const niveaux = niveauxActifs(p);
   return tournoisAVenir(p).filter(t => {
-    if (filtres.inscrits) return !!inscriptionA(p, t.id);
-    if (!t.disciplines.some(d => filtres.disciplines.has(d))) return false;
+    if (filtres.inscrits) return !!inscriptionA(p, t.id) || !!equipeAuTournoi(p, t.id);
+    // un tournoi par équipes n'a pas de tableau individuel : il reste visible (filtre de disciplines sans objet)
+    if (!t.parEquipes && !t.disciplines.some(d => filtres.disciplines.has(d))) return false;
     if (!t.series.some(c => niveaux.has(niveauDe(c)))) return false;
     if (t.distance > filtres.rayon) return false;
     if (filtres.mois && t.date.slice(0, 7) !== filtres.mois) return false;
@@ -951,8 +1026,8 @@ function tournoisFiltres(p: Partie): Tournoi[] {
     }
     const ouvertAuj = p.date >= ouvertureInscriptions(t) && p.date <= clotureInscriptions(t);
     const bientot = p.date < ouvertureInscriptions(t);
-    if ((filtres.ouvert || filtres.bientot) && !((filtres.ouvert && ouvertAuj) || (filtres.bientot && bientot)) && !inscriptionA(p, t.id)) return false;
-    if (filtres.places && !t.disciplines.some(d => remplissage(t, d, p.date) < (t.capacite[d] ?? 0))) return false;
+    if ((filtres.ouvert || filtres.bientot) && !((filtres.ouvert && ouvertAuj) || (filtres.bientot && bientot)) && !inscriptionA(p, t.id) && !equipeAuTournoi(p, t.id)) return false;
+    if (filtres.places && !t.parEquipes && !t.disciplines.some(d => remplissage(t, d, p.date) < (t.capacite[d] ?? 0))) return false;
     return true;
   });
 }
@@ -1218,6 +1293,7 @@ function ongletInterclubsClub(p: Partie): string {
         ${poule.barrage ? `<p><b>Barrages de mai</b> : ${esc(issueBarrage(poule))}</p>` : ""}
         ${poule.finale?.issue && poule.finale.issue !== "non qualifié" ? `<p><b>Phase finale du Top 12</b> : ${poule.finale.issue === "champion" ? "champion de France !" : poule.finale.issue}.</p>` : ""}
       </section>
+      ${p.capitanat === equipeIC ? carteCompositionCapitaine(p) : ""}
       <section class="carte">
         <h2>Effectif de l'équipe ${equipeIC}</h2>
         <table class="table-tournois">
@@ -1257,6 +1333,24 @@ function ongletInterclubsClub(p: Partie): string {
       }).join("")}
     </section>
   </div>`;
+}
+
+/** capitaine : la composition de la prochaine rencontre de son équipe */
+function carteCompositionCapitaine(p: Partie): string {
+  const prochaine = prochaineRencontreCapitaine(p);
+  if (!prochaine) return `<section class="carte"><h2>Capitaine de l'équipe ${p.capitanat}</h2><p class="discret">Plus de rencontre à composer cette saison.</p></section>`;
+  const { poule, rencontre: r } = prochaine;
+  const candidats = candidatsIC(p, r.id);
+  const compo = compositionProposeeIC(p, r.id);
+  const adversaire = nomEquipe(poule, r.domicile === `gab-${p.capitanat}` ? r.exterieur : r.domicile);
+  const fixee = !!p.compositionsIC?.[r.id];
+  return `<section class="carte">
+    <h2>Capitaine · composition ${r.phase === "barrage" ? "du barrage" : `de la J${r.journee}`}</h2>
+    <div class="discret">${dateCourte(r.date)} · ${r.domicile === `gab-${p.capitanat}` ? "contre" : "chez"} ${esc(adversaire)}${r.libelle ? ` · ${esc(r.libelle)}` : ""}</div>
+    <p class="discret">${fixee ? "Ta composition est enregistrée." : "Composition proposée d'après les cotes : à toi de décider."} Deux matchs au plus par joueur, jamais deux dans la même discipline, le n°1 devant le n°2 ; un match laissé vide est perdu par forfait. Seuls les présents (ni blessés ni absents) sont proposés.</p>
+    ${editeurComposition(placesIC(poule.codes ?? CODES_IC), candidats, compo as Composition, `ic-${r.id}`)}
+    <div class="lt-actions"><button data-action="composer-ic" data-rencontre="${r.id}">Valider la composition</button></div>
+  </section>`;
 }
 
 /** la phase en cours d'une division en deux phases */
@@ -2027,6 +2121,16 @@ function surClic(ev: Event) {
       return agir(() => inscrire(p, t, choix, partenaires));
     }
     case "desinscrire": coches.delete(t); return agir(() => desinscrire(p, t));
+    case "monter-equipe": {
+      const ids = [...document.querySelectorAll<HTMLSelectElement>(`select.choix-coequipier[data-tournoi="${t}"]`)].map(s => s.value).filter(Boolean);
+      return agir(() => monterEquipe(p, t, ids));
+    }
+    case "quitter-equipe": return agir(() => quitterEquipe(p, t));
+    case "composer-equipe": return agir(() => definirCompositionEquipe(p, t, lireComposition(t)));
+    case "composer-ic": {
+      const rid = el.dataset.rencontre!;
+      return agir(() => definirCompositionIC(p, rid, lireComposition(`ic-${rid}`) as CompositionIC));
+    }
     case "retirer-perso": {
       const i = Number(el.dataset.i);
       return agir(() => modifierProgramme(p, el.dataset.cible!, (c, perso) => [c, perso.filter((_, k) => k !== i)]));
