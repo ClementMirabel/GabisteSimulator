@@ -4,6 +4,7 @@
  * en tournoi par les joueurs du club et les tournois réels de la saison.
  */
 import club from "../donnees/club.json" with { type: "json" };
+import regional from "../donnees/calendrier-regional.json" with { type: "json" };
 import type { Classement } from "./classements.ts";
 import type { Genre } from "./club.ts";
 import type { Discipline } from "./niveau.ts";
@@ -58,7 +59,48 @@ export interface TournoiReel {
   /** joueurs du club suivis qui y ont joué */
   joueursClub: number;
   disciplines: Discipline[];
+  /** séries admises (sinon tirées au hasard) */
+  series?: Classement[];
+  /** tournoi d'une journée : tous les tableaux le samedi (0) ou le dimanche (1) */
+  unJour?: 0 | 1;
 }
+
+/** un vrai tournoi de la région (base régionale) : il revient chaque saison à sa semaine */
+export interface TournoiRegional {
+  nom: string;
+  ville: string;
+  lat: number;
+  lon: number;
+  club: string | null;
+  /** distance de Grenoble, en km */
+  distance: number;
+  /** semaine ISO habituelle */
+  semaine: number;
+  jours: 1 | 2;
+  /** tournoi d'une journée joué le dimanche */
+  dimanche: boolean;
+  disciplines: Discipline[];
+  /** niveaux des joueurs qu'on y croise (premier et dernier décile) */
+  niveaux: [Classement, Classement];
+  veterans: boolean;
+  saisons: number;
+}
+
+/** un vrai tournoi par équipes de la région */
+export interface TournoiEquipesRegional {
+  nom: string;
+  ville: string;
+  lat: number;
+  lon: number;
+  club: string | null;
+  distance: number;
+  semaine: number;
+  format: "duo" | "duo-mixte" | "trio-mixte" | "quatuor-doubles" | "quatuor-simples";
+  niveaux: [Classement, Classement];
+}
+
+/** le calendrier réel de la région (export de la base régionale) */
+export const CALENDRIER_REGIONAL = regional as unknown as { tournois: TournoiRegional[]; equipes: TournoiEquipesRegional[] };
 
 export interface DonneesClub {
   source: string;

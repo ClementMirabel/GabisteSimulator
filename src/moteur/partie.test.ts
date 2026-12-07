@@ -3,7 +3,7 @@ import { ATTRIBUTS } from "./attributs";
 import { clotureInscriptions, dateDuTableau, jourDuTableau, libelleTournoi, ouvertureInscriptions, plusJours, samedisDeLaSaison, type Tournoi } from "./calendrier";
 import {
   CHARGE_JOURNEE_TOURNOI, avancerJour, avancerJusquAuTournoi, avancerSemaine, projeterForme, definirJour, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirProgramme, desinscrire, etatInscription, inscriptionA, inscriptionConseillee, inscrire,
-  lectureForme, nouvellePartie, planDuJour, seancesDuJour, tournoisAVenir, type Partie, type Programme,
+  lectureForme, nouvellePartie, partenairesPossibles, planDuJour, seancesDuJour, tournoisAVenir, type Partie, type Programme,
 } from "./partie";
 import { PROFIL_D7 } from "./scenarios";
 
@@ -11,9 +11,15 @@ const partie = (graine = 1) => nouvellePartie({ nom: "Moi", genre: "homme", attr
 const programme = (creneaux: string[], perso: Programme["perso"] = {}): Programme => ({ creneaux, perso, exceptions: {} });
 /** avance la partie jusqu'à la date donnée (un lundi au plus tard après elle) */
 const avancerJusqua = (p: Partie, date: string) => { while (p.date < date) p = avancerSemaine(p); return p; };
+/** un partenaire de double du club pour ce tournoi (il apprécie assez le joueur pour s'inscrire avec lui) */
+const avecPartenaire = (p: Partie, t: Tournoi): [Partie, string] => {
+  const tous = Object.fromEntries(p.effectif.filter(m => !m.jeune).map(m => [m.id, { affinite: 80, seances: 10, matchs: 0 }]));
+  const q = { ...p, relations: { ...p.relations, ...tous } };
+  return [q, partenairesPossibles(q, t, "double")[0].id];
+};
 /** un tournoi ouvert aux D7 qui n'est pas un gros tournoi, avec simple et double */
 const tournoiOrdinaire = (p: Partie, apres = "2026-09-20"): Tournoi =>
-  tournoisAVenir(p).find(t => t.date > apres && !t.gros && t.series.includes("D7") && t.disciplines.includes("simple") && t.disciplines.includes("double"))!;
+  tournoisAVenir(p).find(t => t.date > apres && !t.gros && t.unJour == null && t.distance < 100 && t.series.includes("D7") && t.disciplines.includes("simple") && t.disciplines.includes("double"))!;
 
 describe("nouvelle partie", () => {
   it("le D7 générique arrive classé D7 partout, le 1er septembre, avec le seul mardi au programme", () => {
@@ -153,7 +159,8 @@ describe("tirage et tournoi", () => {
   it("la semaine du tournoi, le tirage donne le tableau et la place de tête de série ; le résultat suit le tirage", () => {
     let p = partie();
     const t = tournoiOrdinaire(p);
-    p = inscrire(p, t.id, ["simple", "double"]);
+    const [q, partenaire] = avecPartenaire(p, t);
+    p = inscrire(q, t.id, ["simple", "double"], { double: partenaire });
     p = avancerJusqua(p, plusJours(t.date, -5));  // lundi de la semaine du tournoi
     const tirages = inscriptionA(p, t.id)!.tirages!;
     expect(tirages.simple!.teteDeSerie).toBeGreaterThanOrEqual(1);
@@ -174,7 +181,8 @@ describe("tirage et tournoi", () => {
     let p = partie();
     const t = tournoiOrdinaire(p);
     const base = avancerJusqua(p, plusJours(t.date, -5));
-    const avec = avancerSemaine(avancerJusqua(inscrire(p, t.id, ["simple", "double"]), plusJours(t.date, -5)));
+    const [q, partenaire] = avecPartenaire(p, t);
+    const avec = avancerSemaine(avancerJusqua(inscrire(q, t.id, ["simple", "double"], { double: partenaire }), plusJours(t.date, -5)));
     const sans = avancerSemaine(base);
     expect(lectureForme(avec).fatigue).toBeGreaterThan(lectureForme(sans).fatigue);
     const r = avec.resultats.filter(x => x.tournoi === libelleTournoi(t));

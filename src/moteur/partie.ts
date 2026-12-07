@@ -39,7 +39,7 @@ import { ECART_TALENT, POINTS_PAR_NIVEAU, avancerJourJoueur, nouveauJoueur, plac
 import { complementarite, styleDeNom, styleProche, talentsDuStyle, type StyleJeu } from "./styles.ts";
 import { MOTIVATION, MOTIVATION_BASSE, MOTIVATION_DEPART, MOTIVATION_HABITUELLE, MOTIVATION_HAUTE, RETOUR_PAR_JOUR, SEUIL_ROUTINE, borneMotivation, effetMatch, multiplicateurXp } from "./motivation.ts";
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
-import { DONNEES_CLUB } from "./donnees.ts";
+import { CALENDRIER_REGIONAL, DONNEES_CLUB } from "./donnees.ts";
 import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
@@ -558,7 +558,7 @@ const formatClassements = (c: Record<Discipline, Classement>) => `${c.simple}/${
 export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
   if (options.profil) options = { ...options, attributs: attributsDuProfil(options.attributs, options.profil) };
   const h = creerHasard(graine);
-  const calendrier = genererCalendrier(h, DONNEES_CLUB.tournois, 0, DONNEES_CLUB.tournoisRecurrents);
+  const calendrier = genererCalendrier(h, DONNEES_CLUB.tournois, 0, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL);
   const effectif = completerPartenairesHabituels(affecterCreneaux(effectifReel(h), graine), cle => aleaDeCle(`${graine}|${cle}`));
   const interclubs = genererInterclubs(h);
   const niveau = niveauJoueur(options.attributs, options.genre);
@@ -2736,7 +2736,7 @@ export function saisonSuivante(p: Partie): Partie {
   // les équipes restent les mêmes, à un échange près entre équipes voisines
   const effectif = affecterCreneaux(ajusterEquipes(evoluerEffectif(h, p.effectif)), p.graine + saison);
   const interclubs = genererInterclubs(h, niveaux, saison);
-  const calendrier = genererCalendrier(h, [], saison, DONNEES_CLUB.tournoisRecurrents);
+  const calendrier = genererCalendrier(h, [], saison, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL);
   // l'été estompe un peu les relations et la confiance de l'entraîneur
   let relations = p.relations ?? {};
   for (let i = 0; i < 8; i++) relations = estomper(relations);
@@ -3275,7 +3275,7 @@ export function completerCalendrier(p: Partie): Partie {
   // un calendrier complet a des tournois jusqu'aux dernières semaines de la saison
   if (dernier >= plusJours(fin, -21)) return p;
   const debut = [dernier, p.date].sort().at(-1)!;
-  const ajouts = genererCalendrier(creerHasard(p.graine ^ (0x7ca1 + saison)), [], saison, DONNEES_CLUB.tournoisRecurrents)
+  const ajouts = genererCalendrier(creerHasard(p.graine ^ (0x7ca1 + saison)), [], saison, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL)
     .filter(t => t.date > debut && t.date <= fin)
     .map(t => ({ ...t, id: `complement-${t.id}` }));
   return ajouts.length ? { ...p, calendrier: [...p.calendrier, ...ajouts].sort((a, b) => a.date.localeCompare(b.date)) } : p;

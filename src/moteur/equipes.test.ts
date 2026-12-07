@@ -82,11 +82,13 @@ describe("tournois par équipes dans une partie", () => {
 
   it("le joueur monte son équipe avec des amis, joue la journée : résultats, points en attente, coéquipiers plus proches", () => {
     let p = partie();
-    const t = p.calendrier.find(x => x.parEquipes && x.date > "2026-10-20")!;
+    const t = p.calendrier.find(x => x.parEquipes && x.date > "2026-10-20" && x.series.includes("D7") && x.distance < 60)!;
     p = jusquA(p, ouvertureInscriptions(t));
     // des membres très proches, juste ce qu'il faut pour une équipe conforme
     const genres = genresManquants(t.parEquipes!.format, "homme")[0];
-    const libres = p.effectif.filter(m => !m.jeune && m.equipe != null);
+    // des coéquipiers que le jeu propose pour ce tournoi (disponibles, admis dans les séries), une fois qu'ils l'apprécient
+    const tous = Object.fromEntries(p.effectif.filter(m => !m.jeune).map(m => [m.id, { affinite: 80, seances: 10, matchs: 0 }]));
+    const libres = coequipiersPossibles({ ...p, relations: { ...p.relations, ...tous } }, t);
     const amis = genres.reduce<typeof libres>((acc, g) => [...acc, libres.find(m => m.genre === g && !acc.includes(m))!], []);
     const a = amis[0];
     p = { ...p, relations: { ...p.relations, ...Object.fromEntries(amis.map(m => [m.id, { affinite: 80, seances: 10, matchs: 0 }])) } };
@@ -115,10 +117,12 @@ describe("tournois par équipes dans une partie", () => {
 
   it("le jour J, rencontre par rencontre : le capitaine compose selon l'adversaire, les rencontres jouées ne changent plus", () => {
     let p = partie();
-    const t = p.calendrier.find(x => x.parEquipes && x.date > "2026-10-20")!;
+    const t = p.calendrier.find(x => x.parEquipes && x.date > "2026-10-20" && x.series.includes("D7") && x.distance < 60)!;
     p = jusquA(p, ouvertureInscriptions(t));
     const genres = genresManquants(t.parEquipes!.format, "homme")[0];
-    const libres = p.effectif.filter(m => !m.jeune && m.equipe != null);
+    // des coéquipiers que le jeu propose pour ce tournoi (disponibles, admis dans les séries), une fois qu'ils l'apprécient
+    const tous = Object.fromEntries(p.effectif.filter(m => !m.jeune).map(m => [m.id, { affinite: 80, seances: 10, matchs: 0 }]));
+    const libres = coequipiersPossibles({ ...p, relations: { ...p.relations, ...tous } }, t);
     const amis = genres.reduce<typeof libres>((acc, g) => [...acc, libres.find(m => m.genre === g && !acc.includes(m))!], []);
     p = { ...p, relations: { ...p.relations, ...Object.fromEntries(amis.map(m => [m.id, { affinite: 80, seances: 10, matchs: 0 }])) } };
     p = monterEquipe(p, t.id, amis.map(m => m.id));
