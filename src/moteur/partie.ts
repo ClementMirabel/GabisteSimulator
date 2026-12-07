@@ -40,7 +40,7 @@ import { complementarite, styleDeNom, styleProche, talentsDuStyle, type StyleJeu
 import { MOTIVATION, MOTIVATION_BASSE, MOTIVATION_DEPART, MOTIVATION_HABITUELLE, MOTIVATION_HAUTE, RETOUR_PAR_JOUR, SEUIL_ROUTINE, borneMotivation, effetMatch, multiplicateurXp } from "./motivation.ts";
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
 import { CALENDRIER_REGIONAL, DONNEES_CLUB } from "./donnees.ts";
-import { reservoirAvecLeClub } from "./regional.ts";
+import { PROFILS_REGIONAUX, profilRegional, reservoirAvecLeClub, type ProfilRegional } from "./regional.ts";
 import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
@@ -3328,7 +3328,7 @@ export function completerCalendrier(p: Partie): Partie {
  * son poids dans les tableaux où le joueur est trop fort ou trop faible
  * (un spécialiste du simple a le physique et le fond de court qui vont avec)
  */
-function attributsPourCotes(cotes: Cotes, genre: Genre): Attributs {
+function attributsPourCotes(cotes: Cotes, genre: Genre, ecarts: Partial<Record<Attribut, number>> = {}): Attributs {
   // la note visée dans chaque tableau : coteDeNote est croissante, on l'inverse par dichotomie
   const noteVisee = (d: Discipline) => {
     let bas = 0, haut = 110;
@@ -3337,7 +3337,9 @@ function attributsPourCotes(cotes: Cotes, genre: Genre): Attributs {
   };
   const visees = Object.fromEntries(DISCIPLINES.map(d => [d, noteVisee(d)])) as Record<Discipline, number>;
   const depart = DISCIPLINES.reduce((s, d) => s + visees[d], 0) / DISCIPLINES.length;
+  // ses vrais points forts et faibles (base régionale) d'abord ; les corrections gardent ces écarts
   const a = attributsUniformes(depart);
+  for (const x of ATTRIBUTS) a[x] += ecarts[x] ?? 0;
   for (let iteration = 0; iteration < 200; iteration++) {
     const ecarts = Object.fromEntries(DISCIPLINES.map(d => [d, visees[d] - noteDiscipline(a, d)])) as Record<Discipline, number>;
     for (const x of ATTRIBUTS) {
@@ -3360,6 +3362,30 @@ function ageDeCategorie(categorie: string): number {
   return 26;
 }
 
+/**
+ * qui connaît déjà le membre incarné : ses partenaires de tournoi au club (base régionale, d'autant plus
+ * proches qu'ils ont joué ensemble), son partenaire habituel, ses coéquipiers d'interclubs, et ceux de ses
+ * créneaux (sa cohorte d'entraînement), un peu
+ */
+function relationsDeDepart(membre: MembreClub, effectif: readonly MembreClub[], regional?: ProfilRegional): Partie["relations"] {
+  const relations: Partie["relations"] = {};
+  const lier = (id: string, affinite: number, seances: number, matchs: number) => {
+    const r = relations[id];
+    if (!r || r.affinite < affinite) relations[id] = { affinite, seances: Math.max(seances, r?.seances ?? 0), matchs: Math.max(matchs, r?.matchs ?? 0) };
+  };
+  for (const m of effectif) {
+    if (membre.creneaux?.some(c => !c.startsWith("midi-") && m.creneaux?.includes(c))) lier(m.id, 20, 6, 0);
+    if (membre.equipe != null && m.equipe === membre.equipe) lier(m.id, 45, 10, 4);
+  }
+  if (membre.partenaireHabituel) lier(membre.partenaireHabituel, 70, 20, 15);
+  for (const q of regional?.partenaires ?? []) {
+    const nom = PROFILS_REGIONAUX[q.index]?.nom;
+    const m = nom && effectif.find(x => x.nom === nom);
+    if (m) lier(m.id, Math.min(85, Math.round(35 + 1.5 * q.matchs)), 10, q.matchs);
+  }
+  return relations;
+}
+
 /** les membres du club qu'on peut incarner (profils publics) */
 export const membresIncarnables = () => DONNEES_CLUB.membres.flatMap(m => (m.anonyme ? [] : [m])).sort((a, b) => a.nom.localeCompare(b.nom));
 
@@ -3373,7 +3399,9 @@ export function incarnerMembre(nomMembre: string, graine: number): Partie {
   const reel = membresIncarnables().find(m => m.nom === nomMembre);
   if (!reel) throw new Error("Membre inconnu ou au profil privé.");
   const cotesReelles = Object.fromEntries(DISCIPLINES.map((d, i) => [d, Math.max(400, reel.cotes[i] || 0)])) as Cotes;
-  const attributsReels = attributsPourCotes(cotesReelles, reel.genre);
+  // son profil dans la région : ses points forts et faibles, ses partenaires de tournoi, ce qu'on dit de son jeu
+  const regional = profilRegional(reel.nom);
+  const attributsReels = attributsPourCotes(cotesReelles, reel.genre, regional?.ecarts);
   // son style : celui qui ressemble le plus à son jeu (ses points forts et faible en découlent)
   const base = nouvellePartie({ nom: reel.nom, genre: reel.genre, attributs: attributsReels, style: styleProche(attributsReels) }, graine);
   const membre = base.effectif.find(m => m.nom === reel.nom)!;
@@ -3389,12 +3417,11 @@ export function incarnerMembre(nomMembre: string, graine: number): Partie {
     equipe: membre.equipe, effectif, selection: SELECTION_INITIALE,
     blessuresMembres: (base.blessuresMembres ?? []).filter(b => b.id !== membre.id),
     messages: [],
-    journal: [{ date: base.date, type: "saison", texte: `Tu reprends la saison de ${reel.nom}, classé${reel.genre === "femme" ? "e" : ""} ${formatClassements(classements)}${membre.equipe ? `, en équipe ${membre.equipe}` : ""}.` }],
-    // son partenaire habituel et ses coéquipiers le connaissent déjà
-    relations: Object.fromEntries([
-      ...effectif.filter(m => membre.equipe != null && m.equipe === membre.equipe).map(m => [m.id, { affinite: 45, seances: 10, matchs: 4 }] as const),
-      ...(membre.partenaireHabituel ? [[membre.partenaireHabituel, { affinite: 70, seances: 20, matchs: 15 }] as const] : []),
-    ]),
+    journal: [
+      { date: base.date, type: "saison", texte: `Tu reprends la saison de ${reel.nom}, classé${reel.genre === "femme" ? "e" : ""} ${formatClassements(classements)}${membre.equipe ? `, en équipe ${membre.equipe}` : ""}.` },
+      ...(regional?.etiquettes.length ? [{ date: base.date, type: "info" as const, texte: `Ce qu'on dit de ton jeu dans la région : ${regional.etiquettes.join(", ").toLowerCase()}.` }] : []),
+    ],
+    relations: relationsDeDepart(membre, effectif, regional),
   };
   // ses créneaux habituels (trois séances encadrées au plus)
   const ouverts = creneauxOuverts(p0).map(c => c.id);

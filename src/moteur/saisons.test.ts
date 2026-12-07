@@ -92,3 +92,31 @@ describe("incarner un spécialiste", () => {
     for (const d of DISCIPLINES) expect(Math.abs(n[d].cote - p.cotes[d])).toBeLessThan(80);
   });
 });
+
+describe("incarner un membre avec son profil régional", () => {
+  it("ses vrais points forts et faibles, ses partenaires de tournoi au club, son profil dans le journal", async () => {
+    const { incarnerMembre, membresIncarnables } = await import("./partie");
+    const { DISCIPLINES, niveauJoueur } = await import("./niveau");
+    const { PROFILS_REGIONAUX, profilRegional } = await import("./regional");
+    const noms = new Set(membresIncarnables().map(m => m.nom));
+    // un membre dont un partenaire de tournoi est aussi au club, et qui a un point fort marqué
+    const membre = membresIncarnables().find(m => {
+      const r = profilRegional(m.nom);
+      return r && m.cotes.every(c => c > 0) && Object.values(r.ecarts).some(v => Math.abs(v ?? 0) >= 6)
+        && r.partenaires.some(q => noms.has(PROFILS_REGIONAUX[q.index]?.nom) && q.matchs >= 10);
+    })!;
+    const r = profilRegional(membre.nom)!;
+    const p = incarnerMembre(membre.nom, 2);
+    // le point le plus marqué se retrouve dans ses attributs, et ses tableaux restent à leur niveau
+    const [attribut, ecart] = Object.entries(r.ecarts).sort((a, b) => Math.abs(b[1] ?? 0) - Math.abs(a[1] ?? 0))[0] as [keyof typeof p.etat.attributs, number];
+    const moyenne = Object.values(p.etat.attributs).reduce((s, v) => s + v, 0) / 14;
+    expect(Math.sign(p.etat.attributs[attribut] - moyenne)).toBe(Math.sign(ecart));
+    const n = niveauJoueur(p.etat.attributs, p.joueur.genre);
+    for (const d of DISCIPLINES) expect(Math.abs(n[d].cote - p.cotes[d])).toBeLessThan(120);
+    // son partenaire de tournoi le plus fidèle au club le connaît bien
+    const q = r.partenaires.filter(x => noms.has(PROFILS_REGIONAUX[x.index]?.nom)).sort((a, b) => b.matchs - a.matchs)[0];
+    const ami = p.effectif.find(m => m.nom === PROFILS_REGIONAUX[q.index].nom)!;
+    expect(p.relations[ami.id].affinite).toBeGreaterThanOrEqual(50);
+    expect(p.journal.some(e => e.texte.startsWith("Ce qu'on dit de ton jeu"))).toBe(true);
+  });
+});
