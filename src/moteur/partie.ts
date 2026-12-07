@@ -79,7 +79,7 @@ import { QUALIFIES_FINALE, pointsDesConcurrents, rangAuCircuit } from "./circuit
 import { ageDeDepart, attributsDuProfil, enPartiels, parametresDuJoueur, periodesPartiels, type Profil } from "./profils.ts";
 import {
   CODES_IC, ID_JOUEUR, alignerComposition, bilanInterclubs, erreurCompositionIC, suiteDuCalendrier, type CompositionIC, composer, composerPourGagner, pointsDuMatch, sansMutesEnTrop, tempsDeJeuDansLaPoule, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type MatchIC, type BilanEquipeIC, type CodeMatch, type CodeMatchIC, type Interclubs,
-  type PouleIC, type RencontreIC,
+  type PouleIC, type RencontreIC, weekendsInterclubsRegionaux,
 } from "./interclubs.ts";
 import { DEPARTEMENTS_AURA, TAILLES_SOIREE, composerTableau, genererInscrit, simulerTableau, tirerSet, type ConfigTableau, type Inscrit, type JoueurInscrit, type MatchJoue, type ResultatTournoi } from "./tournoi.ts";
 
@@ -559,7 +559,7 @@ const formatClassements = (c: Record<Discipline, Classement>) => `${c.simple}/${
 export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
   if (options.profil) options = { ...options, attributs: attributsDuProfil(options.attributs, options.profil) };
   const h = creerHasard(graine);
-  const calendrier = genererCalendrier(h, DONNEES_CLUB.tournois, 0, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL);
+  const calendrier = genererCalendrier(h, DONNEES_CLUB.tournois, 0, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL, weekendsInterclubsRegionaux(0));
   const effectif = completerPartenairesHabituels(affecterCreneaux(effectifReel(h), graine), cle => aleaDeCle(`${graine}|${cle}`));
   const interclubs = genererInterclubs(h);
   const niveau = niveauJoueur(options.attributs, options.genre);
@@ -692,7 +692,10 @@ export const inscriptionsDuWeekEnd = (p: Partie, samedi = samediDeLaSemaine(p)):
 
 const seriesDe = (t: Tournoi) => `${t.series[0]} à ${t.series[t.series.length - 1]}`;
 
-export type EtatInscription = "ouverte" | "pas-ouverte" | "complet" | "close" | "hors-serie" | "absente" | "jeunes" | "selection";
+export type EtatInscription = "ouverte" | "pas-ouverte" | "complet" | "close" | "hors-serie" | "absente" | "jeunes" | "selection" | "veterans";
+
+/** âge à partir duquel on joue en catégorie vétéran (FFBaD) */
+export const AGE_VETERAN = 35;
 
 /** catégorie d'âge FFBaD d'un jeune joueur (âge au début de la saison), null pour un adulte */
 export function categorieJeune(p: Partie): "minime" | "cadet" | "junior" | null {
@@ -729,6 +732,7 @@ export function etatInscription(p: Partie, t: Tournoi, d: Discipline): EtatInscr
   if (!t.disciplines.includes(d)) return "absente";
   const jeunes = accesJeunes(p, t);
   if (jeunes) return jeunes;
+  if (t.veterans && (p.joueur.age ?? 0) < AGE_VETERAN) return "veterans";
   if (!peutSInscrire(p.classements[d], t)) return "hors-serie";
   if (p.date < ouvertureInscriptions(t)) return "pas-ouverte";
   if (p.date > clotureInscriptions(t)) return "close";
@@ -758,6 +762,7 @@ export function inscrire(p: Partie, tournoiId: string, disciplines: Discipline[]
     if (etat === "hors-serie") throw new Error(`classé ${p.classements[d]} en ${NOMS_DISCIPLINES[d]}, ce tournoi est réservé aux séries ${seriesDe(t)}`);
     if (etat === "pas-ouverte") throw new Error(`les inscriptions ouvrent le ${ouvertureInscriptions(t)}`);
     if (etat === "jeunes") throw new Error("tournoi réservé aux jeunes de cette catégorie d'âge");
+    if (etat === "veterans") throw new Error(`tournoi réservé aux vétérans (${AGE_VETERAN} ans et plus)`);
     if (etat === "selection" && !inscriptionA(p, tournoiId)) throw new Error("circuit national : sur sélection de l'entraîneur");
     // tableau complet : inscription possible en liste d'attente
   }
@@ -850,7 +855,7 @@ export function partenairesPossibles(p: Partie, t: Tournoi, d: Discipline): Memb
   if (d === "simple") return [];
   const genre = d === "mixte" ? (p.joueur.genre === "homme" ? "femme" : "homme") : p.joueur.genre;
   return disponibles(p, dateDuTableau(t, d))
-    .filter(m => m.genre === genre && (!t.jeunes || m.jeune) && (p.relations?.[m.id]?.affinite ?? 0) >= SEUIL_PARTENAIRE
+    .filter(m => m.genre === genre && (!t.jeunes || m.jeune) && (!t.veterans || /^vet/i.test(m.categorie)) && (p.relations?.[m.id]?.affinite ?? 0) >= SEUIL_PARTENAIRE
       && !refusPaire(t, { classement: p.classements[d], cote: p.cotes[d] }, { classement: classementsMembre(m)[d], cote: m.cotes[d] }))
     .sort((a, b) => (p.relations[b.id]?.affinite ?? 0) - (p.relations[a.id]?.affinite ?? 0));
 }
@@ -1173,7 +1178,7 @@ function membresAuTournoi(h: Hasard, p: Partie, t: Tournoi, d: Discipline, parte
   if (t.parEquipes || !t.joueursClub) return [];
   const date = dateDuTableau(t, d);
   const genre = d === "mixte" ? null : p.joueur.genre;
-  const admis = (m: MembreClub) => (t.jeunes ? m.jeune : !m.jeune) && t.series.includes(classementsMembre(m)[d]);
+  const admis = (m: MembreClub) => (t.jeunes ? m.jeune : !m.jeune) && (!t.veterans || /^vet/i.test(m.categorie)) && t.series.includes(classementsMembre(m)[d]);
   const libres = disponibles(p, date).filter(m => m.id !== partenaireDuJoueur && admis(m) && (!genre || m.genre === genre));
   // le nombre de membres dans cette discipline : la part du tournoi qui revient à ce tableau
   const nombre = Math.min(libres.length, Math.round(t.joueursClub / Math.max(1, t.disciplines.length) / (d === "simple" ? 1 : 2) * (0.6 + 0.8 * h.suivant())));
@@ -2775,7 +2780,7 @@ export function saisonSuivante(p: Partie): Partie {
   // les équipes restent les mêmes, à un échange près entre équipes voisines
   const effectif = affecterCreneaux(ajusterEquipes(evoluerEffectif(h, p.effectif)), p.graine + saison);
   const interclubs = genererInterclubs(h, niveaux, saison);
-  const calendrier = genererCalendrier(h, [], saison, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL);
+  const calendrier = genererCalendrier(h, [], saison, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL, weekendsInterclubsRegionaux(saison));
   // l'été estompe un peu les relations et la confiance de l'entraîneur
   let relations = p.relations ?? {};
   for (let i = 0; i < 8; i++) relations = estomper(relations);
@@ -3314,7 +3319,7 @@ export function completerCalendrier(p: Partie): Partie {
   // un calendrier complet a des tournois jusqu'aux dernières semaines de la saison
   if (dernier >= plusJours(fin, -21)) return p;
   const debut = [dernier, p.date].sort().at(-1)!;
-  const ajouts = genererCalendrier(creerHasard(p.graine ^ (0x7ca1 + saison)), [], saison, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL)
+  const ajouts = genererCalendrier(creerHasard(p.graine ^ (0x7ca1 + saison)), [], saison, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL, weekendsInterclubsRegionaux(saison))
     .filter(t => t.date > debut && t.date <= fin)
     .map(t => ({ ...t, id: `complement-${t.id}` }));
   return ajouts.length ? { ...p, calendrier: [...p.calendrier, ...ajouts].sort((a, b) => a.date.localeCompare(b.date)) } : p;

@@ -813,7 +813,7 @@ const LIBELLES_CIRCUIT: Record<NonNullable<Tournoi["jeunes"]>, string> = {
 
 const LIBELLES_ETAT: Record<EtatInscription, string> = {
   "ouverte": "", "pas-ouverte": "pas encore ouvert", "complet": "complet · liste d'attente", "close": "clos", "hors-serie": "hors de mes séries", "absente": "",
-  "jeunes": "réservé aux jeunes", "selection": "sur sélection de l'entraîneur",
+  "jeunes": "réservé aux jeunes", "selection": "sur sélection de l'entraîneur", "veterans": "réservé aux vétérans",
 };
 
 const BADGES_STATUT: Record<StatutInscription, [string, string]> = {
@@ -946,7 +946,7 @@ function ligneTournoi(p: Partie, t: Tournoi): string {
     : p.date <= cloture ? (() => { const n = joursEntre(p.date, cloture); return `⏱ ${n} jour${n > 1 ? "s" : ""} restant${n > 1 ? "s" : ""}`; })() : "inscriptions closes";
   return `<div class="ligne-tournoi ${inscrit ? "inscrit" : ""} ${accessible ? "" : "ferme"}" id="tournoi-${t.id}">
     <div class="lt-nom">
-      <b>${esc(t.nom)}</b>${t.gros ? ` <span class="pastille gros" title="Les tableaux affichent complet avant la clôture">Gros tournoi</span>` : ""}${t.gab ? ` <span class="pastille gab" title="Organisé par le GAB : tu joues à domicile, devant le public du club">🏠 GAB</span>` : ""}${t.jeunes ? ` <span class="pastille jeunes" title="${esc(LIBELLES_CIRCUIT[t.jeunes])}">${t.jeunes === "autre" ? "Jeunes" : t.jeunes}</span>` : ""}${t.ecartMaxPaire != null ? ` <span class="pastille neutre" title="Règlement particulier : en double et en mixte, ${t.ecartMaxPaire} classements d'écart au plus entre les deux partenaires">Paires ±${t.ecartMaxPaire}</span>` : ""}
+      <b>${esc(t.nom)}</b>${t.gros ? ` <span class="pastille gros" title="Les tableaux affichent complet avant la clôture">Gros tournoi</span>` : ""}${t.gab ? ` <span class="pastille gab" title="Organisé par le GAB : tu joues à domicile, devant le public du club">🏠 GAB</span>` : ""}${t.jeunes ? ` <span class="pastille jeunes" title="${esc(LIBELLES_CIRCUIT[t.jeunes])}">${t.jeunes === "autre" ? "Jeunes" : t.jeunes}</span>` : ""}${t.veterans ? ` <span class="pastille neutre" title="Réservé aux vétérans (35 ans et plus)">Vétérans</span>` : ""}${t.ecartMaxPaire != null ? ` <span class="pastille neutre" title="Règlement particulier : en double et en mixte, ${t.ecartMaxPaire} classements d'écart au plus entre les deux partenaires">Paires ±${t.ecartMaxPaire}</span>` : ""}
       <div><b>${esc(t.ville)}</b> <span class="discret">${t.distance} km</span></div>
     </div>
     <div class="lt-date"><b>${datesTournoi(t)}</b><div class="discret">${delai}</div></div>

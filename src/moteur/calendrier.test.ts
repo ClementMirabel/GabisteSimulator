@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   DEBUT_SAISON, FIN_SAISON, GRENOBLE, VILLES, clotureInscriptions, dateDuTableau, distanceKm, enTreve, genererCalendrier, jourSemaine, libelleTournoi,
-  memeTournoi, ouvertureInscriptions, plusJours, remplissage, samediDeLaSemaine, seriesDesNiveaux,
+  memeTournoi, ouvertureInscriptions, plusJours, remplissage, samediDeLaSemaine, seriesDesNiveaux, type Tournoi,
 } from "./calendrier";
 import { CALENDRIER_REGIONAL } from "./donnees";
+import { weekendsInterclubsRegionaux } from "./interclubs";
 import { creerHasard } from "./hasard";
 
 const calendrier = genererCalendrier(creerHasard(3));
@@ -69,5 +70,30 @@ describe("calendrier réel de la région", () => {
     const equipes = cal.filter(t => t.parEquipes);
     expect(equipes.length).toBeGreaterThan(5);
     expect(equipes.every(t => t.series[0] === "NC")).toBe(true);
+  });
+});
+
+describe("règles d'organisation du calendrier réel", () => {
+  const ic = weekendsInterclubsRegionaux(0);
+  const cal = genererCalendrier(creerHasard(5), [], 0, [], CALENDRIER_REGIONAL, ic).filter(t => t.id.startsWith("reg-"));
+  const regional = (t: Tournoi) => CALENDRIER_REGIONAL.tournois.find(r => r.nom === t.nom && r.ville === t.ville)!;
+
+  it("un week-end d'interclubs régionaux, seulement des tournois jusqu'à D7", () => {
+    const pendantIC = cal.filter(t => ic.includes(t.date));
+    expect(pendantIC.every(t => t.series.every(c => ["NC", "P12", "P11", "P10", "D9", "D8", "D7"].includes(c)))).toBe(true);
+    // les autres ont glissé au week-end libre le plus proche, ils ne disparaissent pas
+    expect(cal.length).toBeGreaterThan(200);
+  });
+
+  it("jamais deux tournois du même public à moins de 30 km le même week-end, hors métropole lyonnaise", () => {
+    const lyon = { lat: 45.764, lon: 4.836 };
+    for (const a of cal) for (const b of cal) {
+      if (a === b || a.date !== b.date || distanceKm(a as { lat: number; lon: number }, b as { lat: number; lon: number }) >= 30) continue;
+      if (distanceKm(lyon, a as { lat: number; lon: number }) < 25 && distanceKm(lyon, b as { lat: number; lon: number }) < 25) continue;
+      const ra = regional(a), rb = regional(b);
+      const communes = a.series.filter(c => b.series.includes(c)).length;
+      const meme = ra.veterans === rb.veterans && ra.disciplines.some(d => rb.disciplines.includes(d)) && communes >= Math.min(a.series.length, b.series.length) / 2;
+      expect(meme, `${a.nom} / ${b.nom} le ${a.date}`).toBe(false);
+    }
   });
 });

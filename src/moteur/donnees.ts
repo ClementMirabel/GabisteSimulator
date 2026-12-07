@@ -63,6 +63,8 @@ export interface TournoiReel {
   series?: Classement[];
   /** tournoi d'une journée : tous les tableaux le samedi (0) ou le dimanche (1) */
   unJour?: 0 | 1;
+  /** réservé aux vétérans (35 ans et plus) */
+  veterans?: boolean;
 }
 
 /** un vrai tournoi de la région (base régionale) : il revient chaque saison à sa semaine */

@@ -52,6 +52,8 @@ export interface Tournoi {
   gab?: boolean;
   /** tournoi d'une journée : tous les tableaux le samedi (0) ou le dimanche (1) */
   unJour?: 0 | 1;
+  /** réservé aux vétérans (35 ans et plus) */
+  veterans?: boolean;
   /** tournoi par équipes (une journée, le samedi) : format des équipes et nombre d'équipes ; pas de tableau individuel */
   parEquipes?: { format: FormatEquipe; equipes: number };
 }
@@ -229,7 +231,7 @@ function genererTournoi(h: Hasard, date: string, n: number, reel?: TournoiReel):
   return {
     id: `${date}-${n}`, nom: reel?.nom ?? nomDuTournoi(h, ville, date), ville, distance: Math.round(distanceKm(GRENOBLE, lieu)),
     lat: lieu.lat, lon: lieu.lon,
-    date, competition: "tournoi", series, disciplines, inscrits, capacite, gros, complet, ...(reel?.unJour != null ? { unJour: reel.unJour } : {}),
+    date, competition: "tournoi", series, disciplines, inscrits, capacite, gros, complet, ...(reel?.unJour != null ? { unJour: reel.unJour } : {}), ...(reel?.veterans ? { veterans: true } : {}),
     // les joueurs du club vont surtout aux tournois proches
     joueursClub: reel?.joueursClub
       ?? (distanceKm(GRENOBLE, lieu) < 25 ? entier(h, 3, 25) : distanceKm(GRENOBLE, lieu) < 70 ? entier(h, 0, 8) : entier(h, 0, 3)),
@@ -243,11 +245,13 @@ function genererTournoi(h: Hasard, date: string, n: number, reel?: TournoiReel):
 export function genererCalendrier(
   h: Hasard, reels: readonly TournoiReel[] = [], saison = 0, recurrents: readonly TournoiRecurrent[] = [],
   regional: { tournois: readonly TournoiRegional[]; equipes: readonly TournoiEquipesRegional[] } = { tournois: [], equipes: [] },
+  /** samedis des week-ends d'interclubs régionaux : pas de tournoi au-dessus de D7 */
+  weekendsIC: readonly string[] = [],
 ): Tournoi[] {
   const tournois: Tournoi[] = [];
   if (regional.tournois.length) {
     // le vrai calendrier de la région : chaque tournoi revient à sa semaine habituelle
-    tournois.push(...placerRegionaux(h, regional.tournois, saison));
+    tournois.push(...placerRegionaux(h, regional.tournois, saison, weekendsIC));
     reels.forEach((r, i) => { if (!tournois.some(t => t.date === r.date && memeTournoi(t.nom, r.nom))) tournois.push(genererTournoi(h, r.date, 1000 + i, r)); });
   } else {
     for (const samedi of samedisDeLaSaison(saison)) {
@@ -282,21 +286,63 @@ export function samediDeLaSemaine(semaine: number, saison: number): string {
   return plusJours(lundi1, (semaine - 1) * 7 + 5);
 }
 
-/** les séries d'un tableau d'après les niveaux qu'on y croise : les groupes habituels qui couvrent la fourchette */
+/**
+ * les séries d'un tableau d'après les niveaux qu'on y croise : les groupes habituels qui couvrent la
+ * fourchette, sauf en haut dans les séries nationales, où l'on s'arrête au meilleur niveau croisé (un
+ * tournoi où l'on croise au mieux des N3 n'ouvre pas ses tableaux aux N1)
+ */
 export function seriesDesNiveaux(niveaux: readonly [Classement, Classement]): Classement[] {
   const [bas, haut] = niveaux.map(c => CLASSEMENTS.indexOf(c as never));
+  const n3 = CLASSEMENTS.indexOf("N3");
   return GROUPES_SERIES.filter(g => g.some(c => { const i = CLASSEMENTS.indexOf(c as never); return i >= bas && i <= haut; }))
-    .flat().sort((a, b) => rangClassement(a) - rangClassement(b));
+    .flat().filter(c => CLASSEMENTS.indexOf(c as never) < n3 || CLASSEMENTS.indexOf(c as never) <= haut)
+    .sort((a, b) => rangClassement(a) - rangClassement(b));
+}
+
+/** la métropole lyonnaise : assez de joueurs pour deux tournois du même public le même week-end */
+const LYON = { lat: 45.764, lon: 4.836 };
+const enMetropoleLyonnaise = (x: { lat: number; lon: number }) => distanceKm(LYON, x) < 25;
+
+/** deux tournois visent le même public : séries communes pour l'essentiel, une discipline commune, même catégorie vétérans */
+function memePublic(a: TournoiRegional, b: TournoiRegional): boolean {
+  const sa = seriesDesNiveaux(a.niveaux), sb = seriesDesNiveaux(b.niveaux);
+  const communes = sa.filter(c => sb.includes(c)).length;
+  return a.veterans === b.veterans && a.disciplines.some(d => b.disciplines.includes(d)) && communes >= Math.min(sa.length, sb.length) / 2;
+}
+
+/**
+ * le week-end de chaque vrai tournoi, avec deux règles d'organisation :
+ * pas de tournoi au-dessus de D7 un week-end d'interclubs régionaux, et pas deux
+ * tournois du même public à moins de 30 km le même week-end (sauf métropole
+ * lyonnaise) ; le tournoi qui gêne glisse au week-end libre le plus proche, le
+ * plus ancien garde sa date
+ */
+function weekendsDesRegionaux(regionaux: readonly TournoiRegional[], saison: number, weekendsIC: readonly string[]): Map<TournoiRegional, string> {
+  const valable = (d: string) => d >= debutSaison(saison) && d <= finSaison(saison) && !enTreve(d) && !enTreve(plusJours(d, 1));
+  const ic = new Set(weekendsIC);
+  const auDessusD7 = (r: TournoiRegional) => seriesDesNiveaux(r.niveaux).some(c => rangClassement(c) > rangClassement("D7"));
+  const places = new Map<TournoiRegional, string>();
+  const ordre = [...regionaux].sort((a, b) => b.saisons - a.saisons);
+  for (const r of ordre) {
+    const habituel = samediDeLaSemaine(r.semaine, saison);
+    if (!valable(habituel)) continue;
+    const libre = (d: string) => valable(d) && !(ic.has(d) && auDessusD7(r))
+      && ![...places].some(([x, dx]) => dx === d && memePublic(r, x) && distanceKm(r, x) < 30 && !(enMetropoleLyonnaise(r) && enMetropoleLyonnaise(x)));
+    const date = [0, 7, -7, 14, -14].map(k => plusJours(habituel, k)).find(libre);
+    if (date) places.set(r, date);
+  }
+  return places;
 }
 
 /** les vrais tournois de la région, à leur semaine de la saison (pas pendant la trêve) */
-function placerRegionaux(h: Hasard, regionaux: readonly TournoiRegional[], saison: number): Tournoi[] {
+function placerRegionaux(h: Hasard, regionaux: readonly TournoiRegional[], saison: number, weekendsIC: readonly string[] = []): Tournoi[] {
+  const weekends = weekendsDesRegionaux(regionaux, saison, weekendsIC);
   return regionaux.flatMap((r, i): Tournoi[] => {
-    const date = samediDeLaSemaine(r.semaine, saison);
-    if (date < debutSaison(saison) || date > finSaison(saison) || enTreve(date) || enTreve(plusJours(date, 1))) return [];
+    const date = weekends.get(r);
+    if (!date) return [];
     const reel: TournoiReel = {
       nom: r.nom, date, ville: r.ville, lat: r.lat, lon: r.lon, joueursClub: 0, disciplines: r.disciplines.length ? r.disciplines : ["simple", "double"],
-      series: seriesDesNiveaux(r.niveaux), ...(r.jours === 1 ? { unJour: r.dimanche ? 1 : 0 } : {}),
+      series: seriesDesNiveaux(r.niveaux), ...(r.jours === 1 ? { unJour: r.dimanche ? 1 : 0 } : {}), ...(r.veterans ? { veterans: true } : {}),
     };
     const t = genererTournoi(h, date, i, reel);
     // les joueurs du club vont surtout aux tournois proches

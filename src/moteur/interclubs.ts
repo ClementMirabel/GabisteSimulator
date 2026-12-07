@@ -206,6 +206,9 @@ const FINALE_TOP12: [string, string] = ["2027-05-07", "2027-05-08"];
 const SAMEDIS_N2 = ["2026-09-19", "2026-10-03", "2026-11-07", "2026-11-28", "2026-12-19", "2027-01-16", "2027-01-30", "2027-03-20", "2027-04-03", "2027-04-17"];
 const DIMANCHES_REGION = ["2026-10-04", "2026-11-08", "2026-11-29", "2026-12-20", "2027-01-31", "2027-03-21", "2027-04-04"];
 
+/** les samedis des week-ends d'interclubs régionaux d'une saison (les rencontres se jouent le dimanche) */
+export const weekendsInterclubsRegionaux = (saison: number): string[] => DIMANCHES_REGION.map(d => plusJours(d, 364 * saison - 1));
+
 /** divisions et calendriers réels des équipes du GAB (saison 2026-2027) */
 export const DIVISIONS: readonly Division[] = [
   { equipe: 1, division: "N2", libelle: "Interclubs nationaux N2 · poule 4", nombre: 6, dates: SAMEDIS_N2, series: ["N2", "N3", "N3", "R4"], villes: VILLES_NATIONALES, barrages: WEEKEND_BARRAGES },
