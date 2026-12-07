@@ -68,6 +68,8 @@ export interface Participant {
   clubs: string[];
   /** numéro de tête de série, pour les mieux classés du tableau */
   tete?: number;
+  /** tête de série au tableau final : celle de sa poule, que le premier de la poule reprend (le second la perd) */
+  teteTableau?: number;
 }
 
 export interface JoueurInscrit {
@@ -276,9 +278,33 @@ const TAILLE_TABLEAU = 12;
 const TAILLE_MIN_TABLEAU = 8;
 /** écart de cote au-delà duquel l'organisateur scinde un tableau trop hétérogène */
 const ECART_MAX_TABLEAU = 450;
+/** classements voisins au plus d'écart dans un tableau (D9/D7 passe, D9/R6 non), et la taille minimale pour y arriver */
+const ETENDUE_MAX_TABLEAU = 2;
+const TAILLE_MIN_RESSERREE = 4;
 
 /** bornes de tableaux de tailles équilibrées pour `n` inscrits rangés par cote */
 const bornesTableaux = (n: number, k: number) => Array.from({ length: k + 1 }, (_, i) => Math.round((i * n) / k));
+
+/**
+ * décale chaque limite entre deux tableaux de 3 places au plus, vers l'endroit où les classements
+ * décrochent (`rangs` : rang de classement de chaque inscrit, du plus fort au plus faible), sans
+ * descendre sous `taille` inscrits : l'organisateur coupe entre deux niveaux, pas au milieu d'un
+ */
+function bornesAuxDecrochages(bornes: number[], rangs: readonly number[], taille: number): number[] {
+  const b = [...bornes];
+  const etendue = (debut: number, fin: number) => rangs[debut] - rangs[fin - 1];
+  for (let i = 1; i < b.length - 1; i++) {
+    let meilleure = b[i], score = Infinity;
+    for (let d = -3; d <= 3; d++) {
+      const x = bornes[i] + d;
+      if (x - b[i - 1] < taille || b[i + 1] - x < taille) continue;
+      const s = Math.max(etendue(b[i - 1], x), etendue(x, b[i + 1])) * 10 + Math.abs(d);
+      if (s < score) { score = s; meilleure = x; }
+    }
+    b[i] = meilleure;
+  }
+  return b;
+}
 
 /**
  * nombre de tableaux : une douzaine d'inscrits par tableau, mais l'organisateur
@@ -320,13 +346,19 @@ export function composerTableau(
   const tous: (Inscrit | null)[] = [...autres, null];  // null = le joueur
   const cote = (x: Inscrit | null) => moyenneCotes(x ? x.cotes : cotesJoueur);
   tous.sort((a, b) => cote(b) - cote(a));
-  const nombreTableaux = nombreDeTableaux(tous.map(cote), tailles);
+  const classementDe = (x: Inscrit | null) => classementDeCote(cote(x), discipline === "mixte" ? "homme" : genre, discipline);
+  // l'organisateur ne mélange pas plus de trois classements voisins dans un tableau (pas de « R4/P10 ») :
+  // il ouvre des tableaux plus petits, jusqu'à une poule unique de 4
+  const rangs = tous.map(x => CLASSEMENTS.indexOf(classementDe(x)));
+  const etendue = (b: number[]) => Math.max(...b.slice(0, -1).map((debut, i) => rangs[debut] - rangs[b[i + 1] - 1]));
+  const decoupe = (k: number) => bornesAuxDecrochages(bornesTableaux(inscrits, k), rangs, Math.min(TAILLE_MIN_RESSERREE, tailles?.min ?? TAILLE_MIN_RESSERREE));
+  let nombreTableaux = nombreDeTableaux(tous.map(cote), tailles);
+  while (etendue(decoupe(nombreTableaux)) > ETENDUE_MAX_TABLEAU && Math.floor(inscrits / (nombreTableaux + 1)) >= TAILLE_MIN_RESSERREE) nombreTableaux++;
   const rang = tous.indexOf(null);
-  // tableaux de tailles équilibrées, du plus fort au plus faible
-  const bornes = bornesTableaux(inscrits, nombreTableaux);
+  // tableaux de tailles à peu près équilibrées, du plus fort au plus faible, coupés là où le niveau décroche
+  const bornes = decoupe(nombreTableaux);
   const numero = bornes.findIndex((b, i) => rang >= b && rang < bornes[i + 1]);
   const membres = tous.slice(bornes[numero], bornes[numero + 1]);
-  const classementDe = (x: Inscrit | null) => classementDeCote(cote(x), discipline === "mixte" ? "homme" : genre, discipline);
   const fort = classementDe(membres[0]), faible = classementDe(membres[membres.length - 1]);
   return {
     nom: fort === faible ? fort : `${faible}/${fort}`,
@@ -518,6 +550,18 @@ function elimination(ctx: Contexte, tetes: Participant[], placement?: (Participa
 }
 
 /**
+ * la tête de série telle qu'on l'affiche : 1, 2, puis par groupes 3/4, 5/8…
+ * un groupe incomplet (3 poules : pas de « 3/4 ») n'est pas affiché
+ */
+export function libelleTete(n: number | undefined, nombre: number): string {
+  if (!n || nombre < 2) return "";
+  if (n <= 2) return String(n);
+  let bas = 3, haut = 4;
+  while (n > haut) { bas = haut + 1; haut *= 2; }
+  return nombre >= haut ? `${bas}/${haut}` : "";
+}
+
+/**
  * placement des sortants de poule : les premiers dans l'ordre des têtes de
  * série, les deuxièmes ensuite, en évitant que deux joueurs d'une même poule
  * se retrouvent au premier tour
@@ -610,6 +654,8 @@ export function simulerTableau(h: Hasard, cfg: ConfigTableau, joueur: JoueurInsc
       passerAuJour(ctx, cfg.jours - 1);
       const pouleDe = new Map(poules.flatMap((p, i) => p.map(x => [x.id, i] as const)));
       const premiers = classements.map(c => c[0]), seconds = classements.map(c => c[1]);
+      // la tête de série d'une poule passe à son vainqueur pour le tableau final
+      premiers.forEach((x, i) => { const tete = poules[i].find(y => y.tete)?.tete; if (tete) x.teteTableau = tete; });
       const qualifie = [...premiers, ...seconds].includes(moi);
       const r = elimination(ctx, [], placementSortants(premiers, seconds, pouleDe));
       vainqueur = r.vainqueur;

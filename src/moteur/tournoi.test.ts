@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { attributsUniformes, type Attributs } from "./attributs";
+import { CLASSEMENTS } from "./classements";
 import { ETAT_FORME_REPOS, avancerJour } from "./forme";
 import { creerHasard } from "./hasard";
 import { coteDeNote } from "./niveau";
 import { PROFIL_D7 } from "./scenarios";
-import { composerTableau, nombreDeTableaux, nombrePoules, simulerTableau, verifierFormat, type ConfigTableau, type JoueurInscrit, type ResultatTournoi } from "./tournoi";
+import { composerTableau, libelleTete, nombreDeTableaux, nombrePoules, simulerTableau, verifierFormat, type ConfigTableau, type JoueurInscrit, type ResultatTournoi } from "./tournoi";
 
 const SIMPLE_D7_D8: ConfigTableau = {
   nom: "Simple D7/D8", discipline: "simple", genre: "homme", series: ["D7", "D8"],
@@ -69,7 +70,19 @@ describe("composition des tableaux", () => {
     for (let g = 0; g < 30; g++) {
       const t = composerTableau(creerHasard(g), "simple", "homme", ["D9", "D8", "D7", "R6", "R5", "R4", "N3", "N2", "N1"], 50, [1450]);
       expect(Math.max(...t.adversaires.map(x => x.cotes[0]))).toBeLessThan(1450 + 600);
-      expect(t.adversaires.length + 1).toBeGreaterThanOrEqual(8);
+      // un tableau resserré peut descendre à une poule de 4 pour ne pas mélanger les niveaux
+      expect(t.adversaires.length + 1).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it("un tableau ne mélange pas plus de trois classements voisins (pas de « R4/P10 »)", () => {
+    const etendue = (nom: string) => { const [bas, haut = bas] = nom.split("/"); return CLASSEMENTS.indexOf(haut as never) - CLASSEMENTS.indexOf(bas as never); };
+    for (let g = 0; g < 40; g++) {
+      // en haut de l'échelle, les quelques N peuvent finir dans un même tableau ouvert (R4/N1) : seul le bas est vérifié
+      for (const [d, cotes] of [["double", [700, 900]], ["mixte", [1300, 1500]], ["simple", [1500]]] as const) {
+        const t = composerTableau(creerHasard(g), d, "homme", ["D9", "D8", "D7", "R6", "R5", "R4", "N3", "N2", "N1"], 34 + (g % 10), [...cotes]);
+        expect(etendue(t.nom), `${d} : tableau ${t.nom}`).toBeLessThanOrEqual(2);
+      }
     }
   });
 });
@@ -90,6 +103,23 @@ describe("déroulé d'un tableau", () => {
     expect(r.matchs.filter(m => m.tour === "quart de finale")).toHaveLength(2);
     expect(r.matchs.filter(m => m.tour === "demi-finale")).toHaveLength(2);
     expect(r.matchs.filter(m => m.tour === "finale")).toHaveLength(1);
+  });
+
+  it("têtes de série : le vainqueur de chaque poule reprend celle de sa poule ; affichage 1, 2, 3/4, rien pour un groupe incomplet", () => {
+    for (let g = 0; g < 8; g++) {
+      const r = simulerTableau(creerHasard(40 + g), SIMPLE_D7_D8, joueur(PROFIL_D7));
+      r.poules.forEach(poule => {
+        const tete = poule.find(x => x.tete)!.tete;
+        const avecTete = poule.filter(x => x.teteTableau);
+        // un seul joueur de la poule la porte au tableau final : le premier, que ce soit la tête de série ou non
+        expect(avecTete).toHaveLength(1);
+        expect(avecTete[0].teteTableau).toBe(tete);
+      });
+    }
+    expect([1, 2, 3, 4].map(n => libelleTete(n, 4))).toEqual(["1", "2", "3/4", "3/4"]);
+    expect([1, 2, 3].map(n => libelleTete(n, 3))).toEqual(["1", "2", ""]);
+    expect([5, 8].map(n => libelleTete(n, 8))).toEqual(["5/8", "5/8"]);
+    expect(libelleTete(5, 6)).toBe("");
   });
 
   it("les poules se jouent tour par tour : personne ne joue deux fois dans le même tour", () => {

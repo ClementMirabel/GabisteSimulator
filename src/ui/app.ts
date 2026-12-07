@@ -26,7 +26,7 @@ import {
   AU_CHOIX, bilanJourneeEquipes, jouerRencontreDuJourEquipes, prochaineRencontreEquipes, terminerJourneeEquipes, enJournee, partenairesPossibles, projeterForme, type RencontreDuJour, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau, type RencontreAffichee,
 } from "../moteur/partie.ts";
 import { EXERCICES_PERSO, MAX_SEANCES_PERSO_SEMAINE, chargeDe, typeSeance, type SeanceProgrammee } from "../moteur/seances.ts";
-import type { MatchJoue, Participant } from "../moteur/tournoi.ts";
+import { libelleTete, type MatchJoue, type Participant } from "../moteur/tournoi.ts";
 import { SUCCES } from "../moteur/succes.ts";
 import { CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, libelleCreneau, synergie } from "../moteur/relations.ts";
 import { classementsMembre, type MembreClub } from "../moteur/effectif.ts";
@@ -1549,13 +1549,19 @@ function classementPoule(poule: Participant[], joues: MatchJoue[]) {
   return [...st.values()].sort((x, y) => y.m - x.m || y.s - x.s || y.pts - x.pts || coteMoyenne(y.x) - coteMoyenne(x.x));
 }
 
+/** la tête de série d'un participant dans une phase du tableau : en poule la sienne, au tableau final celle reprise de sa poule */
+function teteDe(x: Participant, j: JourneeTournoi, enTableau: boolean): string {
+  const nombre = j.resultat.participants.filter(y => y.tete).length;
+  return libelleTete(enTableau ? x.teteTableau : x.tete, nombre);
+}
+
 /** un camp d'un match : une ligne par joueur (classement, nom, tête de série, club), et ses points par set */
-function campMatch(x: Participant, sets: number[], adverses: number[], gagnant: boolean, joue: boolean, j: JourneeTournoi, genre: Genre): string {
+function campMatch(x: Participant, sets: number[], adverses: number[], gagnant: boolean, joue: boolean, j: JourneeTournoi, genre: Genre, tete = ""): string {
   return `<div class="camp ${joue && gagnant ? "gagnant" : ""} ${x.joueur ? "moi" : ""}">
     <div class="camp-noms">${x.noms.map((nom, k) => `<div class="camp-joueur">
       <span class="mini-classement">${classementDeCote(x.cotes[k], genre, j.discipline)}</span>
       ${x.joueur && k === 0 ? `<span class="pastille-moi" title="Toi"></span>` : ""}
-      <span class="nom">${esc(nomTableau(nom))}</span>${x.tete && k === 0 ? `<span class="tete">[${x.tete}]</span>` : ""}
+      <span class="nom">${esc(nomTableau(nom))}</span>${tete && k === 0 ? `<span class="tete">[${tete}]</span>` : ""}
       <span class="club">${esc(x.clubs[k] ?? "")}</span>
     </div>`).join("")}</div>
     <div class="camp-scores">${joue ? sets.map((v, k) => `<span class="${v > adverses[k] ? "set-gagne" : ""}">${v}</span>`).join("") : ""}</div>
@@ -1563,12 +1569,14 @@ function campMatch(x: Participant, sets: number[], adverses: number[], gagnant: 
 }
 
 function carteMatch(m: MatchJoue, joue: boolean, j: JourneeTournoi, genre: Genre): string {
+  // un tableau à élimination directe n'a pas de poules : ses têtes de série restent les siennes
+  const enTableau = !m.tour.startsWith("poule") && j.resultat.poules.length > 1;
   const setsA = m.sets.map(x => x.a), setsB = m.sets.map(x => x.b);
   return `<div class="carte-match ${m.a.joueur || m.b.joueur ? "du-joueur" : ""} ${joue ? "" : "a-jouer"}">
     <div class="duree">${joue ? `${Math.round(m.duree)} min` : "à jouer"}</div>
     <div class="camps">
-      ${campMatch(m.a, setsA, setsB, m.vainqueur === "a", joue, j, genre)}
-      ${campMatch(m.b, setsB, setsA, m.vainqueur === "b", joue, j, genre)}
+      ${campMatch(m.a, setsA, setsB, m.vainqueur === "a", joue, j, genre, teteDe(m.a, j, enTableau))}
+      ${campMatch(m.b, setsB, setsA, m.vainqueur === "b", joue, j, genre, teteDe(m.b, j, enTableau))}
     </div>
   </div>`;
 }
@@ -1700,7 +1708,7 @@ function ecranJournee(p: Partie, j: JourneeTournoi): string {
       <table class="classement-ebad">
         <tr><th>Clt</th><th>Joueurs</th><th class="num">M</th><th class="num">S</th><th class="num">P</th></tr>
         ${lignes.map((l, k) => `<tr class="${l.x.joueur ? "moi" : ""}"><td>${k + 1}</td>
-          <td>${l.x.noms.map((nom, n) => `<div class="ligne-joueur"><span>${l.x.joueur && n === 0 ? `<span class="pastille-moi"></span>` : ""}${esc(nomComplet(nom))}${l.x.tete && n === 0 ? ` <span class="tete">[${l.x.tete}]</span>` : ""}</span><span class="club">${esc(l.x.clubs[n] ?? "")}</span><span class="mini-classement">${classementDeCote(l.x.cotes[n], genre, j.discipline)}</span></div>`).join("")}</td>
+          <td>${l.x.noms.map((nom, n) => `<div class="ligne-joueur"><span>${l.x.joueur && n === 0 ? `<span class="pastille-moi"></span>` : ""}${esc(nomComplet(nom))}${teteDe(l.x, j, false) && n === 0 ? ` <span class="tete">[${teteDe(l.x, j, false)}]</span>` : ""}</span><span class="club">${esc(l.x.clubs[n] ?? "")}</span><span class="mini-classement">${classementDeCote(l.x.cotes[n], genre, j.discipline)}</span></div>`).join("")}</td>
           <td class="num">${l.m}</td><td class="num">${l.s}</td><td class="num">${l.pts}</td></tr>`).join("")}
       </table>`;
   })();
@@ -1709,10 +1717,12 @@ function ecranJournee(p: Partie, j: JourneeTournoi): string {
     const jeSuisA = prochain.a.joueur, adv = jeSuisA ? prochain.b : prochain.a;
     const chances = Math.round(100 * (jeSuisA ? prochain.probaA : 1 - prochain.probaA));
     const moi = jeSuisA ? prochain.a : prochain.b;
+    const enTableau = !prochain.tour.startsWith("poule") && r.poules.length > 1;
+    const tete = (x: Participant) => { const t = teteDe(x, j, enTableau); return t ? `tête de série ${t}` : ""; };
     const camp = (x: Participant, detail?: string): CampFace => ({ noms: x.noms, classements: x.cotes.map(c => classementDeCote(c, genre, j.discipline)), cotes: x.cotes, clubs: x.clubs, detail });
     return `<div class="prochain-match">
       ${faceAFace(`Prochain match · ${esc(prochain.ronde != null ? `${prochain.tour}, tour ${prochain.ronde}` : prochain.tour)}`,
-        { ...camp(moi, `forme du jour ${Math.round(lectureForme(p).forme)}${moi.tete ? ` · tête de série n°${moi.tete}` : ""}`), moi: 0 }, camp(adv, adv.tete ? `tête de série n°${adv.tete}` : undefined), chances)}
+        { ...camp(moi, `forme du jour ${Math.round(lectureForme(p).forme)}${tete(moi) ? ` · ${tete(moi)}` : ""}`), moi: 0 }, camp(adv, tete(adv) || undefined), chances)}
       ${lignePression(p)}
       <div class="fiches-reperage">${(adversairesDuProchainMatch(p) ?? []).map(a => ficheReperage(ficheAdversaireIC(p, a.nom, a.cote, a.genre, j.discipline))).join("")}</div>
       ${panneauPlan(p.planDeJeu ?? PLAN_NEUTRE, j.discipline === "simple" ? [] : adv.noms)}
