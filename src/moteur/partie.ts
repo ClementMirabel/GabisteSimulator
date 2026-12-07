@@ -30,7 +30,7 @@ import {
 import { ajusterCotes, pointsMatchDouble, pointsMatchSimple, type Cotes } from "./cote.ts";
 import { ETAT_FORME_REPOS, avancerJour as avancerJourForme, chargeSeance, lireForme, type LectureForme } from "./forme.ts";
 import {
-  FORMATS_EQUIPE, composerAuto, compositionConforme, equipeAdverse as equipeAdverseEquipes, erreurComposition, genresManquants, simulerTournoiEquipes,
+  FORMATS_EQUIPE, composerAuto, compositionConforme, equipeAdverse as equipeAdverseEquipes, equipeReelle, erreurComposition, genresManquants, simulerTournoiEquipes,
   type BilanTournoiEquipes, type Composition, type EquipeTournoi, type FormatEquipe, type RencontreTournoiEquipes,
 } from "./equipes.ts";
 import { creerHasard, entier, gaussienne, type Hasard } from "./hasard.ts";
@@ -1032,7 +1032,12 @@ function preparerJourneeEquipes(p: Partie): { partie: Partie; seances: SeancePro
   const equipes: EquipeTournoi[] = [
     { id: "nous", nom: `Équipe ${[p.joueur.nom, ...coequipiers.map(m => m.nom)].map(n => n.split(" ").filter(x => x === x.toUpperCase()).join(" ") || n).join(" / ")}`, joueurs: nous, ...(choisie ? { composition: choisie } : {}) },
     ...duClub,
-    ...Array.from({ length: Math.max(0, t.parEquipes.equipes - 1 - duClub.length) }, (_, k) => equipeAdverseEquipes(h, format, t.series, k)),
+    // les autres : de vraies équipes de la région (des amis qui jouent ensemble), sinon générées
+    ...(() => {
+      const pris = new Set([...p.effectif.map(m => m.nom), ...duClub.flatMap(e => e.joueurs.map(j => j.nom))]);
+      return Array.from({ length: Math.max(0, t.parEquipes!.equipes - 1 - duClub.length) }, (_, k) =>
+        equipeReelle(h, format, t.series, k, pris, t.distance < 100) ?? equipeAdverseEquipes(h, format, t.series, k));
+    })(),
   ];
   return { partie: { ...p, hasard: h.etat(), journeeEquipes: { date: p.date, tournoiId: t.id, hasard: h.etat(), equipes, compositions: [], revele: 0 } } };
 }
@@ -1131,7 +1136,7 @@ function appliquerTournoiEquipes(p: Partie, t: Tournoi, format: FormatEquipe, bi
   let suite: Partie = {
     ...p, resultats: [...p.resultats, ...resultats],
     journal: [...p.journal,
-      ...rencontres.map(r => ({ date: p.date, type: "tournoi" as const, texte: `${libelleTournoi(t)}, ${r.tour.toLowerCase()} contre ${r.adversaire} : ${r.victoire ? "gagnée" : "perdue"} ${r.score[0]}-${r.score[1]} (${r.matchs.map(m => `${m.libelle} ${m.victoire ? "V" : "D"}`).join(", ")}).` })),
+      ...rencontres.map(r => ({ date: p.date, type: "tournoi" as const, texte: `${libelleTournoi(t)}, ${r.tour.toLowerCase()} contre ${r.adversaire} : ${r.victoire ? "gagnée" : "perdue"} ${r.score[0]}-${r.score[1]}${r.score[0] === r.score[1] ? " aux sets" : ""} (${r.matchs.map(m => `${m.libelle} ${m.victoire ? "V" : "D"}`).join(", ")}).` })),
       { date: p.date, type: "tournoi", texte }],
     pointsEnAttente: Object.fromEntries(DISCIPLINES.map(d => [d, p.pointsEnAttente[d] + (points[d] ?? 0)])) as Cotes,
     matchsSaison: Object.fromEntries(DISCIPLINES.map(d => [d, p.matchsSaison[d] + lignes.filter(l => l.d === d).length])) as Record<Discipline, number>,

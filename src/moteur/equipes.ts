@@ -22,7 +22,8 @@ import type { Genre } from "./club.ts";
 import type { Cotes } from "./cote.ts";
 import { choisir, entier, gaussienne, type Hasard } from "./hasard.ts";
 import { bonusPaire, type Aligne } from "./interclubs.ts";
-import { DISCIPLINES, probaVictoire, type Discipline } from "./niveau.ts";
+import { DISCIPLINES, classementDeCote, probaVictoire, type Discipline } from "./niveau.ts";
+import { PROFILS_REGIONAUX, type ProfilRegional } from "./regional.ts";
 import { complementarite, styleDeNom } from "./styles.ts";
 import { coteDansSerie, nomAleatoire, sigleClub, tirerMatch, type SetJoue } from "./tournoi.ts";
 
@@ -257,6 +258,47 @@ export function equipeAdverse(h: Hasard, format: FormatEquipe, series: readonly 
   });
   const joueurs = [groupe(0), groupe(1), groupe(2)].sort((a, b) => affiniteDeJeu(b) - affiniteDeJeu(a))[0];
   return { id: `eq${k}`, nom: `${club} · ${joueurs.slice(0, 2).map(j => j.nom.split(" ").filter(x => x === x.toUpperCase()).join(" ") || j.nom).join(" / ")}`, joueurs };
+}
+
+/** départements proches de Grenoble : leurs équipes viennent aux tournois par équipes du coin */
+const PROCHES_EQUIPES = new Set(["38", "73", "74", "26", "69"]);
+
+/**
+ * une vraie équipe de la région : un joueur qui fait des tournois, ses partenaires habituels (on monte
+ * son équipe entre amis), complétée par des joueurs de son club d'un niveau voisin ; tous admis dans les
+ * séries, jamais deux fois le même joueur (`pris`) ; null si le club n'a pas de quoi former l'équipe
+ */
+export function equipeReelle(h: Hasard, format: FormatEquipe, series: readonly Classement[], k: number, pris: Set<string>, local: boolean): EquipeTournoi | null {
+  const genres = genresAdverses(h, format);
+  const admis = (p: ProfilRegional) => p.club && p.club !== "GAB38" && !pris.has(p.nom)
+    && DISCIPLINES.some(d => series.includes(classementDeCote(p.cotes[d], p.genre, d)));
+  const graines = PROFILS_REGIONAUX.filter(p => admis(p) && (!local || PROCHES_EQUIPES.has(p.departement ?? "")));
+  if (!graines.length) return null;
+  // plus on fait de tournois, plus on monte des équipes
+  let x = h.suivant() * graines.reduce((s, p) => s + p.tournoisParSaison, 0);
+  const graine = graines.find(p => (x -= p.tournoisParSaison) < 0) ?? graines[graines.length - 1];
+  const manque = (g: Genre, equipe: ProfilRegional[]) => genres.filter(y => y === g).length - equipe.filter(p => p.genre === g).length;
+  const equipe: ProfilRegional[] = [graine];
+  // les partenaires habituels de l'équipe, de proche en proche
+  for (let i = 0; i < equipe.length && equipe.length < genres.length; i++) {
+    for (const q of equipe[i].partenaires) {
+      const ami = PROFILS_REGIONAUX[q.index];
+      if (ami && admis(ami) && !equipe.includes(ami) && manque(ami.genre, equipe) > 0) equipe.push(ami);
+    }
+  }
+  // puis des joueurs du même club, du niveau le plus proche
+  const niveau = (p: ProfilRegional) => Math.max(p.cotes.simple, p.cotes.double, p.cotes.mixte);
+  const duClub = PROFILS_REGIONAUX.filter(p => p.club === graine.club && admis(p) && !equipe.includes(p))
+    .sort((a, b) => Math.abs(niveau(a) - niveau(graine)) - Math.abs(niveau(b) - niveau(graine)));
+  for (const p of duClub) if (manque(p.genre, equipe) > 0) equipe.push(p);
+  if (equipe.length < genres.length) return null;
+  for (const p of equipe) pris.add(p.nom);
+  const joueurs = equipe.map((p, i): Aligne => {
+    const niv = {} as Cotes;
+    for (const d of DISCIPLINES) niv[d] = Math.max(400, Math.round(p.cotes[d] + gaussienne(h, 0, 100)));
+    return { id: `eq${k}-r${i}`, nom: p.nom, genre: p.genre, cotes: { ...p.cotes }, niveau: niv };
+  });
+  return { id: `eq${k}`, nom: `${graine.club} · ${joueurs.slice(0, 2).map(j => j.nom.split(" ").filter(m => m === m.toUpperCase()).join(" ") || j.nom).join(" / ")}`, joueurs };
 }
 
 export interface RencontreTournoiEquipes {

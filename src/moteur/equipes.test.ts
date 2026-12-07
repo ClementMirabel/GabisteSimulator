@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ouvertureInscriptions, plusJours } from "./calendrier";
-import { FORMATS_EQUIPE, composerAuto, compositionConforme, equipeAdverse, erreurComposition, genresManquants, jouerRencontreEquipes, simulerTournoiEquipes, type FormatEquipe } from "./equipes";
+import { FORMATS_EQUIPE, composerAuto, compositionConforme, equipeAdverse, equipeReelle, erreurComposition, genresManquants, jouerRencontreEquipes, simulerTournoiEquipes, type FormatEquipe } from "./equipes";
 import { creerHasard } from "./hasard";
+import { profilRegional } from "./regional";
 import { avancerJour, avancerJourAuto, bilanJourneeEquipes, coequipiersPossibles, definirCompositionEquipe, equipeAuTournoi, jouerRencontreDuJourEquipes, joueursDeLEquipe, monterEquipe, nouvellePartie, prochaineRencontreEquipes, repondre, type Partie } from "./partie";
 import { PROFIL_D7 } from "./scenarios";
 
@@ -172,4 +173,17 @@ describe("tournois par équipes dans une partie", () => {
     const a = invitation!.action as { tournoiId: string; capitaine: string };
     expect(equipeAuTournoi(p, a.tournoiId)?.capitaine).toBe(a.capitaine);
   }, 90000);
+});
+
+describe("vraies équipes de la région", () => {
+  it("des amis qui jouent ensemble, d'un même club, admis dans les séries, aux bons genres, jamais deux fois", () => {
+    const h = creerHasard(4);
+    const pris = new Set<string>();
+    const equipes = Array.from({ length: 12 }, (_, k) => equipeReelle(h, "quatuor-doubles", ["D9", "D8", "D7", "R6", "R5", "R4"], k, pris, true)).filter(Boolean);
+    expect(equipes.length).toBeGreaterThan(8);
+    for (const e of equipes) expect(compositionConforme("quatuor-doubles", e!.joueurs.map(j => j.genre))).toBe(true);
+    const noms = equipes.flatMap(e => e!.joueurs.map(j => j.nom));
+    expect(new Set(noms).size).toBe(noms.length);
+    expect(equipes.every(e => e!.joueurs.every(j => profilRegional(j.nom)?.club !== "GAB38"))).toBe(true);
+  });
 });

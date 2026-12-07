@@ -992,7 +992,7 @@ function tableMatchs(r: ResultatTableau): string {
 /** les rencontres d'un tournoi par équipes : score de chaque rencontre, puis ses matchs (les tiens en gras) */
 function tableRencontres(rs: RencontreAffichee[]): string {
   return rs.map(r => `<div class="rencontre-equipe ${r.victoire ? "gagnee" : "perdue"}">
-    <div><b>${esc(r.tour)}</b> contre ${esc(r.adversaire)} : <b>${r.victoire ? "gagnée" : "perdue"} ${r.score[0]}-${r.score[1]}</b></div>
+    <div><b>${esc(r.tour)}</b> contre ${esc(r.adversaire)} : <b>${r.victoire ? "gagnée" : "perdue"} ${r.score[0]}-${r.score[1]}${r.score[0] === r.score[1] ? " aux sets" : ""}</b></div>
     <table class="matchs">${r.matchs.map(m => `<tr class="${m.victoire ? "v" : "d"} ${m.moi ? "moi" : ""}"><td>${esc(m.libelle)}</td><td>${esc(m.nous)}</td><td class="discret">contre ${esc(m.eux)}</td><td>${m.victoire ? "V" : "D"} ${m.score}</td></tr>`).join("")}</table>
   </div>`).join("");
 }
