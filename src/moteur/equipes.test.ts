@@ -38,10 +38,18 @@ describe("formats d'équipe", () => {
     const e = equipeAdverse(h, "quatuor-doubles", ["D8"], 0);
     const [h1, h2] = e.joueurs.filter(j => j.genre === "homme"), [f1, f2] = e.joueurs.filter(j => j.genre === "femme");
     const bonne = { DH: [h1.id, h2.id], DD: [f1.id, f2.id], DX1: [h1.id, f1.id], DX2: [h2.id, f2.id] };
-    expect(erreurComposition("quatuor-doubles", e.joueurs, bonne)).toBeNull();
+    expect(erreurComposition("quatuor-doubles", e.joueurs, { ...bonne, DX1: bonne.DX1, DX2: bonne.DX2 }) === null
+      || erreurComposition("quatuor-doubles", e.joueurs, { ...bonne, DX1: bonne.DX2, DX2: bonne.DX1 }) === null).toBe(true);
     expect(erreurComposition("quatuor-doubles", e.joueurs, { ...bonne, DX2: [h1.id, f1.id] })).toMatch(/même paire|deux au plus/);
     expect(erreurComposition("quatuor-doubles", e.joueurs, { ...bonne, DD: [f1.id, h2.id] })).toMatch(/une femme/);
     expect(erreurComposition("quatuor-doubles", e.joueurs, { ...bonne, DX1: [h1.id] })).toMatch(/incomplète/);
+    // la hiérarchie : le mixte le plus fort joue en DX1 ; inverser les deux mixtes est refusé
+    const force = (ids: string[]) => ids.reduce((s, id) => s + e.joueurs.find(j => j.id === id)!.cotes.mixte, 0);
+    const [fort, faible] = force(bonne.DX1) >= force(bonne.DX2) ? [bonne.DX1, bonne.DX2] : [bonne.DX2, bonne.DX1];
+    if (force(fort) > force(faible)) {
+      expect(erreurComposition("quatuor-doubles", e.joueurs, { ...bonne, DX1: fort, DX2: faible })).toBeNull();
+      expect(erreurComposition("quatuor-doubles", e.joueurs, { ...bonne, DX1: faible, DX2: fort })).toMatch(/hiérarchie/);
+    }
     // sur de nombreuses rencontres, il y a des 2-2, toujours départagés
     const adv = equipeAdverse(h, "quatuor-doubles", ["D8"], 1);
     let egalites = 0;

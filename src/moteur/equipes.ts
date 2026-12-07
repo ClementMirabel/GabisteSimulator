@@ -79,12 +79,27 @@ export function genresManquants(format: FormatEquipe, genre: Genre): Genre[][] {
   return [[autre, genre, autre]];
 }
 
+/** les places numérotées d'un format (S1/S2, DX1/DX2) : le n°1 doit être au moins aussi fort que le n°2 */
+function placesHierarchisees(format: FormatEquipe): [string, string, Discipline][] {
+  const places = FORMATS_EQUIPE[format].places;
+  return places.flatMap(p => {
+    const m = /^(.*)1$/.exec(p.code);
+    const deux = m && places.find(q => q.code === `${m[1]}2`);
+    return deux ? [[p.code, deux.code, p.discipline] as [string, string, Discipline]] : [];
+  });
+}
+
+/** la cote moyenne des joueurs d'une place (comme en interclubs) */
+const coteDeLaPlace = (joueurs: readonly { id: string; cotes?: Cotes }[], ids: readonly string[], d: Discipline) =>
+  moyenne(ids.map(id => joueurs.find(j => j.id === id)?.cotes?.[d] ?? 0));
+
 /**
  * pourquoi une composition n'est pas valable (null si elle l'est) : chaque
  * match rempli, joueurs de l'équipe aux bons genres (les deux d'un double du
- * même genre), deux matchs au plus par joueur, pas deux fois la même paire
+ * même genre), deux matchs au plus par joueur, pas deux fois la même paire,
+ * et la hiérarchie : le n°1 (S1, DX1) au moins aussi fort que le n°2
  */
-export function erreurComposition(format: FormatEquipe, joueurs: readonly { id: string; genre: Genre }[], compo: Composition): string | null {
+export function erreurComposition(format: FormatEquipe, joueurs: readonly { id: string; genre: Genre; cotes?: Cotes }[], compo: Composition): string | null {
   const genreDe = new Map(joueurs.map(j => [j.id, j.genre]));
   const nb = new Map<string, number>();
   const paires = new Set<string>();
@@ -104,7 +119,21 @@ export function erreurComposition(format: FormatEquipe, joueurs: readonly { id: 
     paires.add(cle);
   }
   for (const [id, n] of nb) if (n > 2) return `${joueurs.find(j => j.id === id) ? "un joueur" : id} joue ${n} matchs (deux au plus)`;
+  if (joueurs.every(j => j.cotes)) {
+    for (const [un, deux, d] of placesHierarchisees(format)) {
+      if (coteDeLaPlace(joueurs, compo[deux] ?? [], d) > coteDeLaPlace(joueurs, compo[un] ?? [], d)) return `${deux} devant ${un} : le n°1 doit avoir la meilleure cote (hiérarchie)`;
+    }
+  }
   return null;
+}
+
+/** remet les places numérotées dans l'ordre de la hiérarchie (le plus fort en n°1) */
+export function ordonnerHierarchie(format: FormatEquipe, joueurs: readonly { id: string; cotes?: Cotes }[], compo: Composition): Composition {
+  const res = { ...compo };
+  for (const [un, deux, d] of placesHierarchisees(format)) {
+    if (coteDeLaPlace(joueurs, res[deux] ?? [], d) > coteDeLaPlace(joueurs, res[un] ?? [], d)) [res[un], res[deux]] = [res[deux], res[un]];
+  }
+  return res;
 }
 
 const moyenne = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
@@ -150,7 +179,8 @@ export function composerAuto(format: FormatEquipe, joueurs: readonly Aligne[]): 
     }
   };
   essayer(0, {}, 0);
-  return (meilleure as { compo: Composition } | null)?.compo ?? {};
+  // échanger deux places de même discipline ne change pas la force de l'équipe : le plus fort en n°1
+  return ordonnerHierarchie(format, joueurs, (meilleure as { compo: Composition } | null)?.compo ?? {});
 }
 
 export interface MatchEquipe {
