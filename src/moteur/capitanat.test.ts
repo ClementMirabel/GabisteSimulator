@@ -74,3 +74,19 @@ describe("capitanat dans une partie", () => {
     expect(fin(85, (p.equipe ?? 1) + 1).messages!.some(m => m.action?.type === "capitanat")).toBe(false);
   }, 60000);
 });
+
+describe("brûlage dans une partie", () => {
+  it("chaque rencontre jouée compte, même quand l'équipe en joue deux dans la journée", () => {
+    let p = partie();
+    const poule = p.interclubs.poules.find(po => po.equipeGab === p.equipe)!;
+    const gab = `gab-${p.equipe}`;
+    const parJour = new Map<string, number>();
+    for (const r of poule.rencontres) if ([r.domicile, r.exterieur].includes(gab)) parJour.set(r.date, (parJour.get(r.date) ?? 0) + 1);
+    const jour = [...parJour].filter(([d, n]) => n >= 2 && d > p.date).map(([d]) => d).sort()[0];
+    expect(jour).toBeDefined();
+    p = jusquA(p, plusJours(jour, 1));
+    const jouees = p.interclubs.poules.find(po => po.equipeGab === poule.equipeGab)!.rencontres
+      .filter(r => r.jouee && r.matchs?.some(m => m.joueurs.some(c => c.includes("joueur"))));
+    expect(p.compteurIC?.rencontres[poule.equipeGab] ?? 0).toBe(jouees.length);
+  }, 60000);
+});

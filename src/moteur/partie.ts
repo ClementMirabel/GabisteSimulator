@@ -1460,8 +1460,11 @@ function appliquerInterclubs(
     });
   });
   // les rencontres jouées comptent pour le brûlage
+  // chaque rencontre où il a joué compte, même quand l'équipe en joue deux dans la journée
   const equipeJouee = equipeDuJour(p, date);
-  const compteurIC = mesMatchs.length && equipeJouee != null ? compterRencontre(p.compteurIC ?? COMPTEUR_VIDE, equipeJouee, date) : p.compteurIC;
+  const jouePour = jouees.filter(({ rencontre }) => (rencontre.matchs ?? []).some(m => m.joueurs.some(c => c.includes(ID_JOUEUR)))).length;
+  const compteurIC = jouePour && equipeJouee != null
+    ? Array.from({ length: jouePour }).reduce<CompteurIC>(c => compterRencontre(c, equipeJouee, date), p.compteurIC ?? COMPTEUR_VIDE) : p.compteurIC;
   const parDiscipline = (d: Discipline) => mesMatchs.filter(m => (m.code.startsWith("S") ? "simple" : m.code.startsWith("DX") || m.code === "MO" ? "mixte" : "double") === d).length;
   return {
     ...p, hasard, interclubs, effectif, journal: [...p.journal, ...journal], selection, depannage, ...(compteurIC ? { compteurIC } : {}),
