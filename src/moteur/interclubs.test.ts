@@ -295,6 +295,9 @@ describe("équipes réelles des clubs de la région", () => {
     const noms = reelles.flatMap(e => e.joueurs.map(j => j.nom));
     expect(new Set(noms).size).toBe(noms.length);
     // en départementale, des clubs de l'Isère
+    // en nationale, la moitié de la poule au plus vient de vrais clubs de la ligue
+    const n2 = ic.poules.find(po => po.division === "N2")!;
+    expect(n2.equipes.filter(e => e.gab == null && e.joueurs.every(j => profilRegional(j.nom))).length).toBeLessThanOrEqual(3);
     const pr = ic.poules.find(po => po.division.startsWith("PR"))!;
     expect(pr.equipes.filter(e => e.gab == null && e.joueurs.every(j => profilRegional(j.nom))).every(e => e.sigle.endsWith("38"))).toBe(true);
   });

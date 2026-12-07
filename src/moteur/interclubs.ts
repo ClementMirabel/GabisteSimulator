@@ -378,14 +378,15 @@ function equipeAdverse(h: Hasard, div: Division, ville: string, n: number): Equi
 const rangMeilleur = (p: ProfilRegional) => Math.max(...DISCIPLINES.map(d => CLASSEMENTS.indexOf(classementDeCote(p.cotes[d], p.genre, d) as never)));
 
 /**
- * de vraies équipes de clubs de la région pour une division régionale ou
- * départementale : celles dont les quatre meilleurs hommes ont le classement
- * moyen de la division, un club par division au plus, jamais deux fois les
- * mêmes joueurs dans la saison (`prises`) ; en départementale, des clubs de l'Isère
+ * de vraies équipes de clubs de la région : celles dont les quatre meilleurs
+ * hommes ont le classement moyen de la division, un club par division au plus,
+ * jamais deux fois les mêmes joueurs dans la saison (`prises`) ; en
+ * départementale, des clubs de l'Isère ; en nationale, la moitié de la poule au
+ * plus (les autres clubs viennent d'autres régions, hors des données)
  */
 function equipesReelles(h: Hasard, div: Division, nombre: number, prises: Set<string>): EquipeIC[] {
   const niveau = niveauDivision(div.division);
-  if (niveau === "national") return [];
+  if (niveau === "national") nombre = Math.min(nombre, Math.floor(div.nombre / 2));
   const cible = div.series.reduce((s, c) => s + CLASSEMENTS.indexOf(c as never), 0) / div.series.length;
   const force = (e: EquipeDeClub) => e.hommes.slice(0, 4).reduce((s, p) => s + rangMeilleur(p), 0) / 4;
   const possibles = equipesDesClubs()

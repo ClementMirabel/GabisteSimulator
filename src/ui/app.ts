@@ -1418,9 +1418,10 @@ function detailRencontre(poule: PouleIC, r: PouleIC["rencontres"][number]): stri
   return `<table class="matchs detail-rencontre">${[...CODES_IC, "MO" as const].map(code => {
     const m = r.matchs!.find(x => x.code === code);
     if (!m) return "";
-    if (code === "MO") return `<tr><td><b>Mixte en or</b></td><td><span class="${m.vainqueur === 0 ? "gagnant" : ""}">${m.noms[0].map(n => esc(nomTableau(n))).join(" / ")}</span></td><td class="num">${m.sets.map(x => `${x.a}-${x.b}`).join(" ") || "forfait"}</td><td><span class="${m.vainqueur === 1 ? "gagnant" : ""}">${m.noms[1].map(n => esc(nomTableau(n))).join(" / ")}</span></td></tr>`;
-    const camp = (k: 0 | 1) => `<span class="${m.vainqueur === k ? "gagnant" : ""}">${m.noms[k].map(n => esc(nomTableau(n))).join(" / ")}</span>`;
-    return `<tr><td><b>${code}</b></td><td>${camp(0)}</td><td class="num">${m.sets.length ? m.sets.map(x => `${x.a}-${x.b}`).join(" ") : "forfait"}</td><td>${camp(1)}</td></tr>`;
+    // même structure que l'écran de la journée : code, nos joueurs, score, leurs joueurs, et une colonne vide qui fait pendant au code
+    const camp = (k: 0 | 1) => `<span class="${m.vainqueur === k ? "gagnant" : ""}">${m.noms[k].map(n => esc(nomTableau(n))).join(" / ") || "—"}</span>`;
+    const score = m.sets.length ? m.sets.map(x => `${x.a}-${x.b}`).join(" ") : "forfait";
+    return `<tr><td><b>${code === "MO" ? "MO" : code}</b></td><td>${camp(0)}</td><td class="score-match">${score}</td><td>${camp(1)}</td><td></td></tr>`;
   }).join("")}</table>
   <div class="discret">${esc(nomEquipe(poule, r.domicile))} reçoit ${esc(nomEquipe(poule, r.exterieur))}.</div>`;
 }
