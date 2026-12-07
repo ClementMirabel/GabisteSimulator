@@ -252,7 +252,8 @@ function blocSuivi(p: Partie): string {
   const Y = (c: number) => h + ((H - h - b) * (haut - c)) / (haut - bas);
   const lignesSeuils = (Object.entries(seuils) as [Exclude<Classement, "NC">, number][])
     .filter(([, v]) => v >= bas && v <= haut)
-    .map(([c, v]) => `<g class="seuil"><line x1="${g}" x2="${L - dr}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"></line><text x="${L - dr + 6}" y="${(Y(v) + 3.5).toFixed(1)}">${c} · ${v}</text></g>`).join("");
+    // au-dessus de la cote actuelle, le classement à aller chercher (vert) ; en dessous, celui à ne pas perdre (rouge)
+    .map(([c, v]) => `<g class="seuil ${v > p.cotes[d] ? "superieur" : "inferieur"}"><line x1="${g}" x2="${L - dr}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"></line><text x="${L - dr + 6}" y="${(Y(v) + 3.5).toFixed(1)}">${c} · ${v}</text></g>`).join("");
   const moisReperes: string[] = [];
   for (let m = 7; m < 18; m++) {
     const a = 2026 + (p.saison ?? 0) + Math.floor(m / 12), mm = (m % 12) + 1;
@@ -308,7 +309,8 @@ function blocResultatsSaison(p: Partie): string {
 /** succès débloqués et à débloquer */
 function blocSucces(p: Partie): string {
   const obtenus = new Map((p.succes ?? []).map(x => [x.id, x.date]));
-  const liste = [...SUCCES].sort((a, b) => Number(obtenus.has(b.id)) - Number(obtenus.has(a.id)));
+  // ceux qui restent à débloquer d'abord, les obtenus en bas de liste
+  const liste = [...SUCCES].sort((a, b) => Number(obtenus.has(a.id)) - Number(obtenus.has(b.id)));
   return `<section class="carte succes">
     <div class="titre-bloc"><h2>Succès</h2><span class="discret">${obtenus.size} / ${SUCCES.length}</span></div>
     <ul>${liste.map(s => `<li class="${obtenus.has(s.id) ? "obtenu" : ""}" title="${esc(s.description)}">
@@ -1511,9 +1513,18 @@ function fenetreBilan(): string {
         <div class="pied-resultat">${r.rencontres ? "Tes matchs : " : ""}${r.victoires} victoire${r.victoires > 1 ? "s" : ""}, ${r.defaites} défaite${r.defaites > 1 ? "s" : ""} · <b class="${r.points >= 0 ? "plus" : "moins"}">${signe(r.points)} pts</b> <span class="discret">(comptés mercredi soir)</span></div>
       </div>`).join("")}
       ${evenements.length ? `<ul class="evenements">${evenements.map(e => `<li class="ev-${e.type} ${estMajeur(e) ? "majeur" : ""}">${esc(e.texte)}</li>`).join("")}</ul>` : ""}
-      ${messages.length ? `<div class="messages-bilan">${messages.map(m => `<button class="notification" data-action="tel-ouvrir" data-canal="${m.canal}" data-fil="${esc(m.fil)}">
-        <span class="tel-resume"><span class="tel-ligne"><b>${esc(m.titreFil)}</b><span class="tel-quand">à répondre</span></span>
-        <span class="tel-apercu">${esc(m.texte)}</span></span></button>`).join("")}</div>` : ""}
+      ${messages.length ? `<div class="messages-bilan">${messages.map(m => {
+        // la réponse se donne ici, sans ouvrir le téléphone ; le fil reste accessible
+        const actuel = partie?.messages?.find(x => x.id === m.id) ?? m;
+        const repondu = actuel.reponse ? actuel.choix?.find(c => c.id === actuel.reponse)?.libelle : undefined;
+        return `<div class="message-bilan">
+        <button class="notification" data-action="tel-ouvrir" data-canal="${m.canal}" data-fil="${esc(m.fil)}">
+        <span class="tel-resume"><span class="tel-ligne"><b>${esc(m.titreFil)}</b><span class="tel-quand">${repondu ? "répondu" : m.choix?.length ? "à répondre" : "ouvrir"}</span></span>
+        <span class="tel-apercu">${esc(m.texte)}</span></span></button>
+        ${repondu ? `<div class="choix-bilan discret">Ta réponse : ${esc(repondu)}</div>`
+          : m.choix?.length ? `<div class="choix-bilan">${m.choix.map(c => `<button data-action="bilan-repondre" data-id="${esc(m.id)}" data-choix="${esc(c.id)}">${esc(c.libelle)}</button>`).join("")}</div>` : ""}
+      </div>`;
+      }).join("")}</div>` : ""}
       <button class="principal" data-action="fermer-bilan">Continuer</button>
     </div>
   </div>`;

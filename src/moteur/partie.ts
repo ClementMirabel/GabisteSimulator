@@ -2163,7 +2163,8 @@ export function repondre(p: Partie, id: string, choixId: string): Partie {
       } else suite.push(reponseDe(base, m.de, "Pas de souci, une prochaine fois !", p.date, apres, `${id}|reponse`));
       break;
   }
-  return recevoir(q, suite);
+  // le joueur a la conversation sous les yeux : la réponse qu'on lui fait dans ce fil est lue aussitôt
+  return recevoir(q, suite.map(x => (x.fil === m.fil && !x.choix ? { ...x, lu: true } : x)));
 }
 
 /** ce soir, le joueur va à une séance du club et n'a pas encore proposé de verre */
@@ -2905,7 +2906,8 @@ export function jouerMatchAvecPlan(p: Partie, plan: PlanDeJeu): Partie {
   const rang = j.resultat.matchs.filter(estMatchDuJoueur).indexOf(m);
   const joueur = { ...j.rejeu.joueur, bonusMatchs: { ...(j.rejeu.joueur.bonusMatchs ?? {}), [rang]: effetDuPlan(p, plan, adv, j.discipline) } };
   const resultat = simulerTableau(creerHasard(j.rejeu.hasard), j.rejeu.cfg, joueur, j.tirage.adversaires);
-  return jouerProchainMatch({ ...p, planDeJeu: { ...plan }, journee: { ...j, resultat, rejeu: { ...j.rejeu, joueur } } });
+  // le match joué, les curseurs reviennent au centre pour le suivant
+  return jouerProchainMatch({ ...p, planDeJeu: undefined, journee: { ...j, resultat, rejeu: { ...j.rejeu, joueur } } });
 }
 
 // ---------------------------------------------------------------- agenda du club
@@ -3094,8 +3096,28 @@ function adversairesIC(x: NonNullable<ReturnType<typeof matchICDuJoueur>>, genre
  * qu'en savent ses coéquipiers (adversaire que le club croise souvent en
  * tournoi, ou déjà affronté en interclubs cette saison)
  */
+/**
+ * matchs déjà joués contre lui dans la journée en cours (poule avant le tableau final, rencontre du matin
+ * en interclubs) : le repérage de fin de journée ne les compte pas encore
+ */
+function affrontesAujourdhui(p: Partie, nom: string): number {
+  if (p.journee) {
+    return p.journee.resultat.matchs.slice(0, p.journee.revele)
+      .filter(m => (m.a.joueur || m.b.joueur) && (m.a.joueur ? m.b : m.a).noms.includes(nom)).length;
+  }
+  const j = p.journeeIC;
+  if (!j) return 0;
+  const rencontres = j.interclubs.poules.flatMap(po => po.rencontres);
+  return j.ordre.slice(0, j.revele).filter(o => o.joueur).filter(o => {
+    const m = rencontres.find(r => r.id === o.rencontre)?.matchs?.find(x => x.code === o.code);
+    const k = m?.joueurs[0].includes(ID_JOUEUR) ? 0 : 1;
+    return !!m && m.noms[1 - k].includes(nom);
+  }).length;
+}
+
 export function connaissanceDe(p: Partie, nom: string): number {
-  const propre = p.reperage?.[nom]?.matchs ?? 0;
+  // un match joué contre lui aujourd'hui est tout frais : il en apprend autant que deux matchs anciens
+  const propre = (p.reperage?.[nom]?.matchs ?? 0) + 2 * affrontesAujourdhui(p, nom);
   const reservoir = Object.values(DONNEES_CLUB.adversaires).flat().some(a => a.noms.includes(nom) && a.rencontres >= 3) ? 1 : 0;
   const deja = (p.interclubs?.poules ?? []).flatMap(po => po.rencontres).filter(r => r.jouee && (r.matchs ?? []).some(m => m.noms.some(c => c.includes(nom)))).length;
   return propre + Math.min(2, reservoir + Math.min(1, deja));
@@ -3172,7 +3194,8 @@ function finirMatchIC(p: Partie, j: JourneeIC, mc: MatchEnCoursIC, x: NonNullabl
     }),
   };
   const index = j.ordre.findIndex(o => o.rencontre === mc.rencontre && o.code === mc.code);
-  return { ...p, journeeIC: { ...j, interclubs, points: [...totaux.entries()], revele: Math.max(j.revele, index + 1), matchEnCours: undefined } };
+  // le match terminé, les curseurs reviennent au centre pour le suivant (entre deux sets, ils restent)
+  return { ...p, planDeJeu: undefined, journeeIC: { ...j, interclubs, points: [...totaux.entries()], revele: Math.max(j.revele, index + 1), matchEnCours: undefined } };
 }
 
 /** le joueur entre sur le terrain pour son prochain match, avec son plan de jeu */

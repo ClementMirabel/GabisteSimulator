@@ -308,6 +308,8 @@ table.matchs tr.d td:nth-child(3) { color: var(--ko); }
 /* journal de suivi */
 .courbe { width: 100%; height: auto; display: block; }
 .courbe .seuil line { stroke: var(--bordure); stroke-dasharray: 3 4; }
+.courbe .seuil.superieur line { stroke: var(--ok); opacity: 0.8; }
+.courbe .seuil.inferieur line { stroke: var(--ko); opacity: 0.8; }
 .courbe .seuil text, .courbe .mois { font-size: 10px; fill: var(--discret); }
 .courbe .mois { text-anchor: middle; }
 .courbe .axe { stroke: var(--bordure); }

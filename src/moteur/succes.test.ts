@@ -45,6 +45,15 @@ describe("succès", () => {
     expect(ids).not.toContain("battre-R5");
   });
 
+  it("Intouchable : un tableau gagné en au moins 5 matchs, tous en deux sets", () => {
+    const net = Array.from({ length: 5 }, () => match({}));
+    const ids = (c: Partial<ContexteSucces>) => succesDebloques([], contexte(c)).map(s => s.id);
+    expect(ids({ stade: "vainqueur", matchsDuJour: net })).toContain("sans-set-perdu");
+    expect(ids({ stade: "vainqueur", matchsDuJour: net.slice(1) })).not.toContain("sans-set-perdu");
+    expect(ids({ stade: "vainqueur", matchsDuJour: [...net.slice(1), match({ sets: [[13, 15], [15, 10], [15, 9]] })] })).not.toContain("sans-set-perdu");
+    expect(ids({ stade: "finale", matchsDuJour: net })).not.toContain("sans-set-perdu");
+  });
+
   it("un succès déjà obtenu ne revient pas", () => {
     const ids = succesDebloques(["premiere-victoire"], contexte({ matchsDuJour: [match({})] })).map(s => s.id);
     expect(ids).not.toContain("premiere-victoire");

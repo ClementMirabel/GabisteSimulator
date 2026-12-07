@@ -21,7 +21,7 @@ function journeeDeTournoi(): Partie | null {
 }
 
 describe("plan de jeu en tournoi", () => {
-  it("le match se joue avec un plan : ce qui précède reste identique, le plan est retenu pour le match suivant", () => {
+  it("le match se joue avec un plan : ce qui précède reste identique, les curseurs reviennent au centre ensuite", () => {
     const p = journeeDeTournoi();
     expect(p).not.toBeNull();
     const j = p!.journee!;
@@ -30,7 +30,8 @@ describe("plan de jeu en tournoi", () => {
     const q = jouerMatchAvecPlan(p!, plan);
     expect(q.journee!.resultat.matchs.slice(0, j.revele)).toEqual(avant);
     expect(q.journee!.revele).toBeGreaterThan(j.revele);
-    expect(q.planDeJeu).toEqual(plan);
+    // le match joué, les curseurs reviennent au centre pour le suivant
+    expect(q.planDeJeu).toBeUndefined();
     // au neutre, le match se joue comme sans plan
     expect(jouerMatchAvecPlan(p!, { rythme: 0, zone: 0, risque: 0, cible: 0 }).journee!.resultat.matchs).toEqual(jouerProchainMatch(p!).journee!.resultat.matchs);
   });
