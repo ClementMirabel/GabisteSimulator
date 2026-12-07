@@ -23,15 +23,15 @@ import {
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
   conflitsInterclubs, pressionDuProchainMatch, categorieJeune, placerPointJoueur, incarnerMembre, membresIncarnables, classementCircuitJeunes, commencerMatchIC, jouerSetIC, finirMatchEnCoursIC, ficheAdversaireIC, tableauxDeTournoi, rencontreAVenir,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
-  AU_CHOIX, partenairesPossibles, projeterForme, type RencontreDuJour, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau,
+  AU_CHOIX, bilanJourneeEquipes, jouerRencontreDuJourEquipes, prochaineRencontreEquipes, terminerJourneeEquipes, enJournee, partenairesPossibles, projeterForme, type RencontreDuJour, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau, type RencontreAffichee,
 } from "../moteur/partie.ts";
 import { EXERCICES_PERSO, MAX_SEANCES_PERSO_SEMAINE, chargeDe, typeSeance, type SeanceProgrammee } from "../moteur/seances.ts";
 import type { MatchJoue, Participant } from "../moteur/tournoi.ts";
 import { SUCCES } from "../moteur/succes.ts";
 import { CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, libelleCreneau, synergie } from "../moteur/relations.ts";
 import { classementsMembre, type MembreClub } from "../moteur/effectif.ts";
-import { FORMATS_EQUIPE, composerAuto, type Composition, type PlaceCompo } from "../moteur/equipes.ts";
-import { CODES_IC, DIVISIONS, placesIC, pointsDuMatch, type CompositionIC, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
+import { FORMATS_EQUIPE, composerAuto, type Composition, type PlaceCompo, type RencontreTournoiEquipes } from "../moteur/equipes.ts";
+import { CODES_IC, DIVISIONS, placesIC, pointsDuMatch, type Aligne, type CompositionIC, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
 import { charger, effacer, enregistrer, exporter, importer } from "./sauvegarde.ts";
 import { PROFILS, parametresDuJoueur, type Profil } from "../moteur/profils.ts";
 import { STYLES, STYLES_JEU, styleDeNom, type StyleJeu } from "../moteur/styles.ts";
@@ -403,7 +403,7 @@ function blocAttributs(p: Partie): string {
       const marque = talent > 0 ? `<span class="talent fort" title="Point fort : ton plafond y est plus haut">★</span>` : talent < 0 ? `<span class="talent faible" title="Point faible : ton plafond y est plus bas">▼</span>` : "";
       const cout = coutPoint(p.etat, a, parametresDuJoueur(p.joueur.profil, p.joueur.age));
       const plus = !(p.etat.points ?? 0) ? `<span></span>` : cout == null ? `<span class="plafond" title="Plafond atteint">max</span>`
-        : `<button class="placer" data-action="placer-point" data-attribut="${a}" ${cout > (p.etat.points ?? 0) || p.journee || p.journeeIC ? "disabled" : ""} title="+1 pour ${cout} points">+${cout > COUT_POINT ? `<small>${cout}</small>` : ""}</button>`;
+        : `<button class="placer" data-action="placer-point" data-attribut="${a}" ${cout > (p.etat.points ?? 0) || enJournee(p) ? "disabled" : ""} title="+1 pour ${cout} points">+${cout > COUT_POINT ? `<small>${cout}</small>` : ""}</button>`;
       const tendance = gain >= 0.5 ? `<span class="tendance plus" title="+${gain.toFixed(1)} depuis le début de la saison">▲</span>` : gain <= -0.5 ? `<span class="tendance moins" title="${gain.toFixed(1)} depuis le début de la saison">▼</span>` : `<span class="tendance"></span>`;
       return `<div class="attribut ${(p.etat.points ?? 0) ? "avec-points" : ""}" title="${esc(`${INFOS_ATTRIBUTS[a].nom} : ${INFOS_ATTRIBUTS[a].description}`)}">
         <span class="tri">${TRIGRAMMES[a]}</span><span class="nom-attr">${INFOS_ATTRIBUTS[a].nom}${marque}</span>${tendance}<span class="val nv-${niveauAttribut(v)}">${Math.round(v)}</span>${plus}</div>`;
@@ -987,16 +987,34 @@ function tableMatchs(r: ResultatTableau): string {
   ${r.effets?.length ? `<ul class="effets">${r.effets.map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}`;
 }
 
+/** les rencontres d'un tournoi par équipes : score de chaque rencontre, puis ses matchs (les tiens en gras) */
+function tableRencontres(rs: RencontreAffichee[]): string {
+  return rs.map(r => `<div class="rencontre-equipe ${r.victoire ? "gagnee" : "perdue"}">
+    <div><b>${esc(r.tour)}</b> contre ${esc(r.adversaire)} : <b>${r.victoire ? "gagnée" : "perdue"} ${r.score[0]}-${r.score[1]}</b></div>
+    <table class="matchs">${r.matchs.map(m => `<tr class="${m.victoire ? "v" : "d"} ${m.moi ? "moi" : ""}"><td>${esc(m.libelle)}</td><td>${esc(m.nous)}</td><td class="discret">contre ${esc(m.eux)}</td><td>${m.victoire ? "V" : "D"} ${m.score}</td></tr>`).join("")}</table>
+  </div>`).join("");
+}
+
+/** un tournoi par équipes compte une seule ligne : la première de son groupe, avec les matchs et points de toute la journée */
+function regrouperEquipes(resultats: readonly ResultatTableau[]): ResultatTableau[] {
+  return resultats.filter(r => !r.groupe || r.rencontres).map(r => {
+    if (!r.groupe) return r;
+    const g = resultats.filter(x => x.groupe === r.groupe);
+    const somme = (f: (x: ResultatTableau) => number) => g.reduce((s, x) => s + f(x), 0);
+    return { ...r, points: somme(x => x.points), victoires: somme(x => x.victoires), defaites: somme(x => x.defaites), matchs: g.flatMap(x => x.matchs) };
+  });
+}
+
 function blocResultats(p: Partie, nombre = 15): string {
-  const derniers = p.resultats.slice(-nombre).reverse();
+  const derniers = regrouperEquipes(p.resultats).slice(-nombre).reverse();
   if (!derniers.length) return `<section class="carte resultats"><h2>Derniers résultats</h2><p class="discret">Pas encore de tournoi joué.</p></section>`;
   return `<section class="carte resultats">
     <h2>Derniers résultats</h2>
     <div class="entete-resultats tous"><span>Date</span><span>Événement</span><span>Tableau</span><span>Résultat</span><span class="num">Points</span></div>
     ${derniers.map(r => `<details class="ligne-resultat tous">
       <summary><span>${dateCourte(r.date)}</span><span class="ellipse" title="${esc(r.tournoi)}">${esc(r.tournoi)}</span><span>${esc(r.tableau)}</span><span>${stadeLisible(r.stade)}</span><span class="num ${r.points >= 0 ? "plus" : "moins"}">${signe(r.points)}</span></summary>
-      ${r.interclubs ? "" : `<div class="discret">Tête de série n°${r.teteDeSerie} sur ${r.inscrits} · tableau ${r.numeroTableau} sur ${r.nombreTableaux}</div>`}
-      ${tableMatchs(r)}
+      ${r.rencontres ? tableRencontres(r.rencontres) : `${r.interclubs ? "" : `<div class="discret">Tête de série n°${r.teteDeSerie} sur ${r.inscrits} · tableau ${r.numeroTableau} sur ${r.nombreTableaux}</div>`}
+      ${tableMatchs(r)}`}
     </details>`).join("")}
   </section>`;
 }
@@ -1484,13 +1502,13 @@ function fenetreBilan(): string {
   return `<div class="voile" data-action="fermer-bilan">
     <div class="fenetre" role="dialog" aria-modal="true" aria-labelledby="titre-bilan" data-stop>
       <h2 id="titre-bilan">${titre}</h2>
-      ${resultats.map(r => `<div class="resultat-tableau">
+      ${regrouperEquipes(resultats).map(r => `<div class="resultat-tableau">
         <div class="tete-resultat">
-          <div><b>${esc(r.tableau)}</b> <span class="discret">· ${dateCourte(r.date)}${resultats.some(x => x.tournoi !== r.tournoi) ? ` · ${esc(r.tournoi)}` : ""}</span>${r.interclubs ? `<div class="discret">${esc(r.tournoi)}</div>` : `<div class="discret">Tête de série n°${r.teteDeSerie} sur ${r.inscrits} · tableau ${r.numeroTableau} sur ${r.nombreTableaux}</div>`}</div>
+          <div><b>${esc(r.tableau)}</b> <span class="discret">· ${dateCourte(r.date)}${resultats.some(x => x.tournoi !== r.tournoi) ? ` · ${esc(r.tournoi)}` : ""}</span>${r.interclubs ? `<div class="discret">${esc(r.tournoi)}</div>` : r.rencontres ? `<div class="discret">${r.inscrits} équipes</div>` : `<div class="discret">Tête de série n°${r.teteDeSerie} sur ${r.inscrits} · tableau ${r.numeroTableau} sur ${r.nombreTableaux}</div>`}</div>
           <div class="stade-grand">${stadeLisible(r.stade)}</div>
         </div>
-        ${tableMatchs(r)}
-        <div class="pied-resultat">${r.victoires} victoire${r.victoires > 1 ? "s" : ""}, ${r.defaites} défaite${r.defaites > 1 ? "s" : ""} · <b class="${r.points >= 0 ? "plus" : "moins"}">${signe(r.points)} pts</b> <span class="discret">(comptés mercredi soir)</span></div>
+        ${r.rencontres ? tableRencontres(r.rencontres) : tableMatchs(r)}
+        <div class="pied-resultat">${r.rencontres ? "Tes matchs : " : ""}${r.victoires} victoire${r.victoires > 1 ? "s" : ""}, ${r.defaites} défaite${r.defaites > 1 ? "s" : ""} · <b class="${r.points >= 0 ? "plus" : "moins"}">${signe(r.points)} pts</b> <span class="discret">(comptés mercredi soir)</span></div>
       </div>`).join("")}
       ${evenements.length ? `<ul class="evenements">${evenements.map(e => `<li class="ev-${e.type} ${estMajeur(e) ? "majeur" : ""}">${esc(e.texte)}</li>`).join("")}</ul>` : ""}
       ${messages.length ? `<div class="messages-bilan">${messages.map(m => `<button class="notification" data-action="tel-ouvrir" data-canal="${m.canal}" data-fil="${esc(m.fil)}">
@@ -1743,6 +1761,52 @@ function ecranJournee(p: Partie, j: JourneeTournoi): string {
 // ---------------------------------------------------------------- journée d'interclubs
 
 /** la journée d'interclubs du joueur : ses rencontres, dévoilées match par match */
+/** une rencontre d'un tournoi par équipes, telle qu'on la raconte (le joueur sous son nom) */
+const versRencontreAffichee = (p: Partie, r: RencontreTournoiEquipes): RencontreAffichee => ({
+  tour: r.tour, adversaire: r.adversaire, score: r.score, victoire: r.victoire,
+  matchs: r.matchs.map(m => ({
+    libelle: m.libelle, nous: m.joueurs[0].map(j => (j.id === "joueur" ? p.joueur.nom : j.nom)).join(" / "), eux: m.joueurs[1].map(j => j.nom).join(" / "),
+    score: m.sets.map(x => `${x.a}-${x.b}`).join(" "), victoire: m.vainqueur === 0, moi: m.joueurs[0].some(j => j.id === "joueur"),
+  })),
+});
+
+/** une équipe d'un tournoi par équipes : ses joueurs et leurs classements dans les trois disciplines */
+function tableEquipe(joueurs: readonly Aligne[], p: Partie): string {
+  return `<table class="matchs equipe-du-jour"><tr><th>Joueur</th>${DISCIPLINES.map(d => `<th>${NOMS_DISCIPLINES[d]}</th>`).join("")}</tr>
+    ${joueurs.map(j => `<tr><td>${j.id === "joueur" ? `<b>${esc(p.joueur.nom)}</b>` : esc(nomComplet(j.nom))} <span class="discret">${j.genre === "homme" ? "H" : "F"}</span></td>
+      ${DISCIPLINES.map(d => `<td>${classementDeCote(j.cotes[d], j.genre, d)} <span class="discret">${j.cotes[d]}</span></td>`).join("")}</tr>`).join("")}</table>`;
+}
+
+/** le jour d'un tournoi par équipes : les rencontres jouées, puis la suivante, l'équipe adverse et la composition */
+function ecranJourneeEquipes(p: Partie): string {
+  const j = p.journeeEquipes!, t = tournoiDe(p, j.tournoiId)!, format = t.parEquipes!.format;
+  const bilan = bilanJourneeEquipes(p)!;
+  const jouees = bilan.rencontres.slice(0, j.revele);
+  const prochaine = prochaineRencontreEquipes(p);
+  const carte = prochaine ? `<section class="carte prochaine-rencontre">
+      <h2>${esc(prochaine.rencontre.tour)} · contre ${esc(prochaine.rencontre.adversaire)}</h2>
+      <h3 class="titre-section">L'équipe adverse</h3>
+      ${tableEquipe(prochaine.rencontre.adversaireJoueurs, p)}
+      <h3 class="titre-section">Ton équipe</h3>
+      ${tableEquipe(prochaine.nous, p)}
+      ${prochaine.capitaine
+        ? `<h3 class="titre-section">Ta composition pour cette rencontre</h3>
+           <p class="discret">Deux matchs au plus par joueur, jamais la même paire deux fois. Adapte-la à l'équipe d'en face.</p>
+           ${editeurComposition(FORMATS_EQUIPE[format].places, prochaine.nous, prochaine.composition, "equipes-jour")}`
+        : `<p class="discret">Ton capitaine a fait la composition : ${FORMATS_EQUIPE[format].places.map(pl => `${pl.code} ${(prochaine.composition[pl.code] ?? []).map(id => (id === "joueur" ? "toi" : esc(nomComplet(prochaine.nous.find(x => x.id === id)?.nom ?? "?")))).join(" / ")}`).join(" · ")}.</p>`}
+      <div class="boutons"><button class="principal" data-action="rencontre-equipes">Jouer la rencontre</button>
+        <button data-action="terminer-equipes" title="Les rencontres restantes se jouent avec la composition actuelle">Jouer toute la journée</button></div>
+    </section>` : "";
+  return `<div class="pile">
+    <section class="carte">
+      <h2>${esc(libelleTournoi(t))}</h2>
+      <p class="discret">Par équipes · ${esc(FORMATS_EQUIPE[format].libelle)} · ${bilan.equipes} équipes. Trois rencontres de poule, puis le tableau final pour les deux premiers.</p>
+      ${jouees.length ? tableRencontres(jouees.map(r => versRencontreAffichee(p, r))) : `<p class="discret">Première rencontre ci-dessous.</p>`}
+    </section>
+    ${carte}
+  </div>`;
+}
+
 function ecranJourneeIC(p: Partie, j: JourneeIC): string {
   // l'équipe du jour : la sienne, ou celle du dessus en dépannage
   const poule = j.interclubs.poules.find(x => x.equipeGab === j.equipe)!;
@@ -1859,7 +1923,7 @@ function prochainRendezVous(p: Partie): string {
 function ecranPartie(p: Partie): string {
   const fin = p.terminee;
   const l = lectureForme(p);
-  const contenu = p.journee ? ecranJournee(p, p.journee) : p.journeeIC ? ecranJourneeIC(p, p.journeeIC)
+  const contenu = p.journee ? ecranJournee(p, p.journee) : p.journeeIC ? ecranJourneeIC(p, p.journeeIC) : p.journeeEquipes ? ecranJourneeEquipes(p)
     : onglet === "entrainement" && !fin ? ongletEntrainement(p) : onglet === "tournois" && !fin ? ongletTournois(p)
     : onglet === "club" ? ongletClub(p) : onglet === "joueur" ? ongletJoueur(p) : ongletAccueil(p);
   // repère rapide (calculé à chaque affichage) : un tournoi inscrit ou une rencontre de son équipe à venir
@@ -1867,6 +1931,7 @@ function ecranPartie(p: Partie): string {
   const invitation = invitationEnAttente(p);
   // le bouton Continuer, façon jeu de gestion : il avance jusqu'au prochain événement ; les autres pas dans son menu
   const continuer = fin ? "" : p.journee ? `<span class="etat-jour">Jour de tournoi</span>` : p.journeeIC ? `<span class="etat-jour">Jour d'interclubs</span>`
+    : p.journeeEquipes ? `<span class="etat-jour">Tournoi par équipes</span>`
     : invitation ? `<button class="continuer" data-action="tel-ouvrir" data-canal="${invitation.canal}" data-fil="${esc(invitation.fil)}"
         title="Une réponse est attendue avant de continuer">Répondre à ${esc(invitation.titreFil.split(" · ")[0])}</button>` : `<div class="groupe-continuer">
       <button class="continuer" data-action="suivante" title="Avancer jusqu'à lundi prochain (arrêt le matin d'un jour de match ou sur un événement important)">Continuer</button>
@@ -1877,7 +1942,7 @@ function ecranPartie(p: Partie): string {
       </div></details>
     </div>`;
   const nav = (actif: boolean, action: string, attrs: string, libelle: string, icone: string) =>
-    `<button class="${actif ? "actif" : ""}" data-action="${action}" ${attrs} ${p.journee || p.journeeIC ? "disabled" : ""}><span class="icone" aria-hidden="true">${icone}</span>${libelle}</button>`;
+    `<button class="${actif ? "actif" : ""}" data-action="${action}" ${attrs} ${enJournee(p) ? "disabled" : ""}><span class="icone" aria-hidden="true">${icone}</span>${libelle}</button>`;
   return `
   <div class="cadre">
   <aside class="barre-laterale">
@@ -1924,7 +1989,7 @@ function ecranPartie(p: Partie): string {
 /** ce que le joueur peut écrire de lui-même dans son téléphone */
 function actionsTelephone(p: Partie) {
   const suivi = p.entraineur ?? SUIVI_INITIAL;
-  const possible = !p.terminee && !p.journee && !p.journeeIC && peutDemanderPlan(suivi, p.date);
+  const possible = !p.terminee && !enJournee(p) && peutDemanderPlan(suivi, p.date);
   const raison = suivi.confiance < SEUIL_PLAN
     ? `Jordan te connaît encore peu : viens aux séances et donne-lui des retours.`
     : `Dernier plan le ${dateCourte(suivi.dernierPlan!)} : un nouveau plan est possible ${DELAI_PLAN} jours après.`;
@@ -1935,7 +2000,7 @@ function actionsTelephone(p: Partie) {
     ouverts: (aChanger ? ouverts : []).map(c => ({ id: c.id, libelle: `${c.nom} · ${c.debut.replace(":", "h")} · ${c.entraineur!.split(" ")[0]}`, coche: attribues.includes(c.id) })),
     max: MAX_CRENEAUX_ENCADRES,
     enCours: enCours ? (enCours.reponse === "acceptee" ? `Changement de créneaux accepté, effectif le ${dateCourte(enCours.effet!).replace(/\.$/, "")}.` : "Sondage envoyé, Jordan répond demain.") : null,
-    possible: !p.terminee && !p.journee && !p.journeeIC,
+    possible: !p.terminee && !enJournee(p),
   };
   return { verre: peutProposerVerre(p), plan: { possible, raison }, creneaux, expiree: (m: Message) => reponseExpiree(m, p.date) };
 }
@@ -2124,6 +2189,14 @@ function surClic(ev: Event) {
       return agir(() => lireFil(p, el.dataset.fil!));
     case "notif-fermer": nouveauxMessages = []; return rendre();
     case "tel-repondre": return agir(() => repondre(p, el.dataset.id!, el.dataset.choix!));
+    case "rencontre-equipes": {
+      const prochaine = prochaineRencontreEquipes(p);
+      const compo = prochaine?.capitaine ? lireComposition("equipes-jour") : undefined;
+      return avancer(p, q => jouerRencontreDuJourEquipes(q, compo));
+    }
+    case "terminer-equipes": return avancer(p, terminerJourneeEquipes);
+    // depuis la fenêtre de pause : on répond sans la fermer
+    case "bilan-repondre": return agir(() => repondre(p, el.dataset.id!, el.dataset.choix!));
     case "tel-verre": return agir(() => proposerVerre(p));
     case "tel-plan":
       Object.assign(telephone, { ouvert: true, app: "whatsapp", fil: "coach-jordan" }); nouveauxMessages = [];

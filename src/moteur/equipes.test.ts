@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ouvertureInscriptions, plusJours } from "./calendrier";
 import { FORMATS_EQUIPE, composerAuto, compositionConforme, equipeAdverse, erreurComposition, genresManquants, jouerRencontreEquipes, simulerTournoiEquipes, type FormatEquipe } from "./equipes";
 import { creerHasard } from "./hasard";
-import { avancerJourAuto, coequipiersPossibles, definirCompositionEquipe, equipeAuTournoi, joueursDeLEquipe, monterEquipe, nouvellePartie, repondre, type Partie } from "./partie";
+import { avancerJour, avancerJourAuto, bilanJourneeEquipes, coequipiersPossibles, definirCompositionEquipe, equipeAuTournoi, jouerRencontreDuJourEquipes, joueursDeLEquipe, monterEquipe, nouvellePartie, prochaineRencontreEquipes, repondre, type Partie } from "./partie";
 import { PROFIL_D7 } from "./scenarios";
 
 const jusquA = (p: Partie, date: string) => { while (p.date < date && !p.terminee) p = avancerJourAuto(p); return p; };
@@ -112,6 +112,38 @@ describe("tournois par équipes dans une partie", () => {
     expect(p.journal.some(e => e.date === t.date && e.texte.startsWith(t.nom))).toBe(true);
     for (const m of amis) expect(p.relations[m.id].affinite).toBeGreaterThan(avant[m.id] - 1);
   }, 60000);
+
+  it("le jour J, rencontre par rencontre : le capitaine compose selon l'adversaire, les rencontres jouées ne changent plus", () => {
+    let p = partie();
+    const t = p.calendrier.find(x => x.parEquipes && x.date > "2026-10-20")!;
+    p = jusquA(p, ouvertureInscriptions(t));
+    const genres = genresManquants(t.parEquipes!.format, "homme")[0];
+    const libres = p.effectif.filter(m => !m.jeune && m.equipe != null);
+    const amis = genres.reduce<typeof libres>((acc, g) => [...acc, libres.find(m => m.genre === g && !acc.includes(m))!], []);
+    p = { ...p, relations: { ...p.relations, ...Object.fromEntries(amis.map(m => [m.id, { affinite: 80, seances: 10, matchs: 0 }])) } };
+    p = monterEquipe(p, t.id, amis.map(m => m.id));
+    p = jusquA(p, t.date);
+    p = avancerJour(p);
+    expect(p.journeeEquipes).toBeTruthy();
+    const premiere = prochaineRencontreEquipes(p)!;
+    expect(premiere.capitaine).toBe(true);
+    expect(premiere.rencontre.adversaireJoueurs.length).toBeGreaterThan(1);
+    // une composition fautive est refusée
+    const [code] = Object.keys(premiere.composition);
+    expect(() => jouerRencontreDuJourEquipes(p, { ...premiere.composition, [code]: [] })).toThrow();
+    p = jouerRencontreDuJourEquipes(p, premiere.composition);
+    const jouee = bilanJourneeEquipes(p)!.rencontres[0];
+    expect(jouee.matchs.map(m => m.joueurs[0].map(x => x.id).join())).toEqual(FORMATS_EQUIPE[t.parEquipes!.format].places.map(pl => premiere.composition[pl.code].join()));
+    // la suivante, avec une autre composition (le joueur se met sur le moins de matchs) : la première ne bouge pas
+    const seconde = prochaineRencontreEquipes(p)!;
+    const autre = composerAuto(t.parEquipes!.format, seconde.nous.filter(x => x.id !== "joueur").concat(seconde.nous.filter(x => x.id === "joueur")));
+    p = jouerRencontreDuJourEquipes(p, erreurComposition(t.parEquipes!.format, seconde.nous, autre) ? seconde.composition : autre);
+    if (p.journeeEquipes) expect(bilanJourneeEquipes(p)!.rencontres[0]).toEqual(jouee);
+    // finir la journée : résultats et retour au calendrier
+    while (p.journeeEquipes) p = jouerRencontreDuJourEquipes(p);
+    expect(p.resultats.some(r => r.date === t.date && r.rencontres?.length)).toBe(true);
+    expect(p.date > t.date).toBe(true);
+  }, 90000);
 
   it("un ami monte son équipe et invite le joueur ; accepter l'inscrit dans l'équipe de l'ami", () => {
     let p = partie();

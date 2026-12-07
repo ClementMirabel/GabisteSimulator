@@ -919,3 +919,15 @@ button.placer:disabled { background: var(--surface-2); color: var(--discret); }
 .editeur-compo { border-collapse: collapse; margin: 0.4rem 0; }
 .editeur-compo td { padding: 0.15rem 0.5rem 0.15rem 0; vertical-align: middle; }
 .editeur-compo select { min-width: 11rem; }
+
+/* tournoi par équipes : rencontre par rencontre */
+.rencontre-equipe { margin: 0.4rem 0 0.6rem; padding-left: 0.6rem; border-left: 3px solid var(--bordure); }
+.rencontre-equipe.gagnee { border-left-color: var(--ok); }
+.rencontre-equipe.perdue { border-left-color: var(--ko); }
+.rencontre-equipe table.matchs tr.v td:nth-child(4) { color: var(--ok); }
+.rencontre-equipe table.matchs tr.moi td:nth-child(2) { font-weight: 700; }
+
+/* réponse rapide depuis la fenêtre de pause */
+.message-bilan { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.5rem; }
+.choix-bilan { display: flex; flex-wrap: wrap; gap: 0.4rem; padding-left: 0.4rem; }
+.choix-bilan button { font-size: 0.85rem; padding: 0.25rem 0.6rem; }

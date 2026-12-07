@@ -232,6 +232,8 @@ export function equipeAdverse(h: Hasard, format: FormatEquipe, series: readonly 
 export interface RencontreTournoiEquipes {
   tour: string;
   adversaire: string;
+  /** l'équipe adverse (pour composer en fonction d'elle) */
+  adversaireJoueurs: Aligne[];
   matchs: MatchEquipe[];
   score: [number, number];
   victoire: boolean;
@@ -249,9 +251,13 @@ export interface BilanTournoiEquipes {
 
 /**
  * le tournoi, de la première poule à la finale : l'équipe du joueur est
- * `equipes[0]` ; les autres rencontres se jouent aussi (classements de poule)
+ * `equipes[0]` ; les autres rencontres se jouent aussi (classements de poule).
+ * `compoNous(k)` : la composition choisie pour la k-ième rencontre de l'équipe
+ * du joueur (sinon celle de la journée). Les tirages ne dépendent que de ce qui
+ * précède : rejouer avec une composition de plus ne change pas les rencontres
+ * déjà jouées.
  */
-export function simulerTournoiEquipes(h: Hasard, equipes: readonly EquipeTournoi[], format: FormatEquipe): BilanTournoiEquipes {
+export function simulerTournoiEquipes(h: Hasard, equipes: readonly EquipeTournoi[], format: FormatEquipe, compoNous?: (k: number) => Composition | undefined): BilanTournoiEquipes {
   // un nombre de poules en puissance de 2, pour un tableau final complet (deux qualifiés par poule)
   let nPoules = 2;
   while (nPoules * 2 * 4 <= equipes.length) nPoules *= 2;
@@ -260,12 +266,13 @@ export function simulerTournoiEquipes(h: Hasard, equipes: readonly EquipeTournoi
   equipes.forEach((e, i) => poules[Math.floor(i / nPoules) % 2 === 0 ? i % nPoules : nPoules - 1 - (i % nPoules)].push(e));
   // chaque capitaine compose une fois pour la journée
   const compos = new Map(equipes.map(e => [e.id, e.composition ?? composerAuto(format, e.joueurs)]));
-  const jouer = (a: EquipeTournoi, b: EquipeTournoi) => jouerRencontreEquipes(h, a.joueurs, b.joueurs, format, compos.get(a.id), compos.get(b.id));
   const miennes: RencontreTournoiEquipes[] = [];
+  const compoDe = (e: EquipeTournoi) => (e.id === equipes[0].id ? compoNous?.(miennes.length) : undefined) ?? compos.get(e.id);
+  const jouer = (a: EquipeTournoi, b: EquipeTournoi) => jouerRencontreEquipes(h, a.joueurs, b.joueurs, format, compoDe(a), compoDe(b));
   const noter = (tour: string, a: EquipeTournoi, b: EquipeTournoi, r: ReturnType<typeof jouerRencontreEquipes>) => {
-    if (a.id === equipes[0].id) miennes.push({ tour, adversaire: b.nom, matchs: r.matchs, score: r.score, victoire: r.vainqueur === 0 });
+    if (a.id === equipes[0].id) miennes.push({ tour, adversaire: b.nom, adversaireJoueurs: b.joueurs, matchs: r.matchs, score: r.score, victoire: r.vainqueur === 0 });
     else if (b.id === equipes[0].id) miennes.push({
-      tour, adversaire: a.nom, score: [r.score[1], r.score[0]], victoire: r.vainqueur === 1,
+      tour, adversaire: a.nom, adversaireJoueurs: a.joueurs, score: [r.score[1], r.score[0]], victoire: r.vainqueur === 1,
       matchs: r.matchs.map(m => ({ ...m, joueurs: [m.joueurs[1], m.joueurs[0]], sets: m.sets.map(s => ({ a: s.b, b: s.a })), vainqueur: (1 - m.vainqueur) as 0 | 1 })),
     });
   };
