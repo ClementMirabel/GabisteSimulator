@@ -1,0 +1,146 @@
+/**
+ * Les joueurs de la région (base régionale, export compact) : leurs cotes,
+ * leurs étiquettes publiques (« Simpleur pur », « Solide dans les moments
+ * chauds »…), leurs écarts d'attributs (révélés par le repérage) et leurs
+ * partenaires habituels. Ils peuplent les tableaux de tournoi : en simple
+ * chacun, en double et en mixte leurs vraies paires.
+ */
+import type { Attribut } from "./attributs.ts";
+import type { Genre } from "./club.ts";
+import type { Cotes } from "./cote.ts";
+import type { AdversaireConnu } from "./donnees.ts";
+import type { Discipline } from "./niveau.ts";
+import donnees from "../donnees/joueurs-regionaux.json" with { type: "json" };
+
+interface JoueurCompact {
+  i: string; n: string; g: "H" | "F"; c: string | null; d: string | null;
+  k: [number, number, number]; e: number[]; a: number[]; t: number | null;
+  p: [number, "D" | "M", number][];
+}
+
+export interface ProfilRegional {
+  id: string;
+  nom: string;
+  genre: Genre;
+  club: string | null;
+  departement: string | null;
+  cotes: Cotes;
+  /** étiquettes publiques : ce que tout le monde sait de son jeu */
+  etiquettes: string[];
+  /** écarts d'attributs par rapport à son niveau (cachés, révélés par le repérage) */
+  ecarts: Partial<Record<Attribut, number>>;
+  tournoisParSaison: number;
+  partenaires: { index: number; tableau: "double" | "mixte"; matchs: number }[];
+}
+
+const brut = donnees as unknown as { attributs: Attribut[]; etiquettes: string[]; joueurs: JoueurCompact[]; clubs?: Record<string, [string, string]> };
+
+/** les clubs de la région : sigle -> nom complet et ville */
+export const CLUBS_REGIONAUX: Readonly<Record<string, { nom: string; ville: string }>> =
+  Object.fromEntries(Object.entries(brut.clubs ?? {}).map(([sigle, [nom, ville]]) => [sigle, { nom, ville }]));
+
+export const PROFILS_REGIONAUX: readonly ProfilRegional[] = brut.joueurs.map(j => ({
+  id: j.i, nom: j.n, genre: j.g === "F" ? "femme" : "homme", club: j.c, departement: j.d,
+  cotes: { simple: j.k[0], double: j.k[1], mixte: j.k[2] },
+  etiquettes: j.e.map(n => brut.etiquettes[n]),
+  ecarts: Object.fromEntries(brut.attributs.map((a, n) => [a, j.a[n]]).filter(([, v]) => v)),
+  tournoisParSaison: j.t ?? 3,
+  partenaires: j.p.map(([index, t, matchs]) => ({ index, tableau: t === "M" ? "mixte" : "double", matchs })),
+}));
+
+const PAR_NOM = new Map<string, ProfilRegional>();
+for (const p of PROFILS_REGIONAUX) if (!PAR_NOM.has(p.nom)) PAR_NOM.set(p.nom, p);
+
+/** le profil d'un joueur de la région d'après son nom (tel qu'il apparaît sur myffbad) */
+export const profilRegional = (nom: string): ProfilRegional | undefined => PAR_NOM.get(nom);
+
+/** les joueurs du club du joueur sont ses coéquipiers, pas des adversaires de tournoi */
+const CLUB = "GAB38";
+
+/** matchs ensemble à partir desquels deux joueurs forment une vraie paire */
+const MATCHS_PAIRE = 3;
+
+let reservoir: Record<Discipline, AdversaireConnu[]> | null = null;
+
+/**
+ * les adversaires de tournoi tirés de la région : en simple chaque joueur, en
+ * double et en mixte les paires qui jouent vraiment ensemble ; plus un joueur
+ * fait de tournois, plus on le croise
+ */
+export function reservoirRegional(): Record<Discipline, AdversaireConnu[]> {
+  if (reservoir) return reservoir;
+  const hors = PROFILS_REGIONAUX.filter(p => p.club !== CLUB);
+  const poids = (p: ProfilRegional) => Math.max(1, Math.round(p.tournoisParSaison));
+  const simple = hors.map((p): AdversaireConnu => ({ noms: [p.nom], genres: [p.genre], cotes: [p.cotes.simple], rencontres: poids(p), clubs: [p.club ?? ""] }));
+  const paires = (d: "double" | "mixte") => {
+    const vues = new Set<string>();
+    const res: AdversaireConnu[] = [];
+    PROFILS_REGIONAUX.forEach((a, ia) => {
+      if (a.club === CLUB) return;
+      for (const q of a.partenaires) {
+        const b = PROFILS_REGIONAUX[q.index];
+        if (!b || q.tableau !== d || q.matchs < MATCHS_PAIRE || b.club === CLUB) continue;
+        if ((d === "mixte") === (a.genre === b.genre)) continue;
+        const cle = [ia, q.index].sort((x, y) => x - y).join("|");
+        if (vues.has(cle)) continue;
+        vues.add(cle);
+        // en mixte, l'homme d'abord
+        const [x, y] = d === "mixte" && a.genre === "femme" ? [b, a] : [a, b];
+        res.push({ noms: [x.nom, y.nom], genres: [x.genre, y.genre], cotes: [x.cotes[d], y.cotes[d]], rencontres: Math.max(1, Math.round(q.matchs / 3)), clubs: [x.club ?? "", y.club ?? ""] });
+      }
+    });
+    return res;
+  };
+  reservoir = { simple, double: paires("double"), mixte: paires("mixte") };
+  return reservoir;
+}
+
+/** la réserve de la région complétée par les adversaires que le club croise (historique), sans doublon */
+const FUSIONS = new WeakMap<object, Record<Discipline, AdversaireConnu[]>>();
+export function reservoirAvecLeClub(club: Partial<Record<Discipline, AdversaireConnu[]>>): Record<Discipline, AdversaireConnu[]> {
+  // toujours la même réserve pour les mêmes données du club : les tirages la rangent une fois pour toutes
+  const deja = FUSIONS.get(club);
+  if (deja) return deja;
+  const r = reservoirRegional();
+  const avec = (d: Discipline) => {
+    const connus = new Set(r[d].map(a => a.noms.join("|")));
+    return [...r[d], ...(club[d] ?? []).filter(a => !connus.has(a.noms.join("|")))];
+  };
+  const fusion = { simple: avec("simple"), double: avec("double"), mixte: avec("mixte") };
+  FUSIONS.set(club, fusion);
+  return fusion;
+}
+
+/** un effectif de club tel qu'il peut s'aligner en interclubs : ses équipes, des plus fortes aux plus faibles */
+export interface EquipeDeClub {
+  club: string;
+  /** numéro de l'équipe dans le club (1 : la première) */
+  numero: number;
+  hommes: ProfilRegional[];
+  femmes: ProfilRegional[];
+}
+
+let equipesDeClubs: EquipeDeClub[] | null = null;
+
+/**
+ * les équipes d'interclubs possibles des clubs de la région : l'effectif rangé
+ * par meilleure cote, la 1re équipe prend les meilleurs (6 hommes, 5 femmes),
+ * la 2e les suivants, sans recouvrement (un joueur ne joue que dans une équipe), etc.
+ */
+export function equipesDesClubs(): EquipeDeClub[] {
+  if (equipesDeClubs) return equipesDeClubs;
+  const parClub = new Map<string, ProfilRegional[]>();
+  for (const p of PROFILS_REGIONAUX) if (p.club && p.club !== CLUB) parClub.set(p.club, [...(parClub.get(p.club) ?? []), p]);
+  const meilleure = (p: ProfilRegional) => Math.max(p.cotes.simple, p.cotes.double, p.cotes.mixte * (p.genre === "femme" ? 0.85 : 1));
+  equipesDeClubs = [];
+  for (const [club, joueurs] of parClub) {
+    const hommes = joueurs.filter(p => p.genre === "homme").sort((a, b) => meilleure(b) - meilleure(a));
+    const femmes = joueurs.filter(p => p.genre === "femme").sort((a, b) => meilleure(b) - meilleure(a));
+    for (let k = 0; k < 4; k++) {
+      const h = hommes.slice(k * 6, k * 6 + 6), f = femmes.slice(k * 5, k * 5 + 5);
+      if (h.length < 4 || f.length < 3) break;
+      equipesDeClubs.push({ club, numero: k + 1, hommes: h, femmes: f });
+    }
+  }
+  return equipesDeClubs;
+}

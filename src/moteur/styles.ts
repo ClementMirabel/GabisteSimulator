@@ -5,6 +5,7 @@
 import { ATTRIBUTS, type Attribut, type Attributs } from "./attributs.ts";
 import { aleaDeCle } from "./club.ts";
 import { ECART_TALENT } from "./progression.ts";
+import { profilRegional } from "./regional.ts";
 
 export type StyleJeu = "attaquant" | "defenseur" | "filet" | "technicien" | "stratege" | "athlete";
 
@@ -29,7 +30,15 @@ export function talentsDuStyle(style: StyleJeu): Partial<Record<Attribut, number
 const STYLES_PAR_NOM = new Map<string, StyleJeu>();
 export function styleDeNom(nom: string): StyleJeu {
   let s = STYLES_PAR_NOM.get(nom);
-  if (!s) STYLES_PAR_NOM.set(nom, (s = STYLES_JEU[Math.floor(aleaDeCle(`style-jeu|${nom}`) * STYLES_JEU.length)]));
+  if (!s) {
+    // un joueur de la région : le style qui ressemble le plus à ses vrais points forts et faibles
+    const profil = profilRegional(nom);
+    const ecarts = profil ? ATTRIBUTS.map(a => profil.ecarts[a] ?? 0) : [];
+    s = profil && ecarts.some(v => v !== 0)
+      ? styleProche(Object.fromEntries(ATTRIBUTS.map((a, i) => [a, 50 + ecarts[i]])) as Attributs)
+      : STYLES_JEU[Math.floor(aleaDeCle(`style-jeu|${nom}`) * STYLES_JEU.length)];
+    STYLES_PAR_NOM.set(nom, s);
+  }
   return s;
 }
 

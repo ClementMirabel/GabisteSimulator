@@ -5,6 +5,7 @@ import { CODES_IC, DIVISIONS, avancerBarrages, bilanInterclubs, classementPoule,
 import { DISCIPLINES } from "./niveau";
 import { avancerSemaine, nouvellePartie } from "./partie";
 import { PROFIL_D7 } from "./scenarios";
+import { profilRegional } from "./regional";
 
 const effectif = composerEquipes(genererEffectif(creerHasard(1)));
 
@@ -281,5 +282,20 @@ describe("réforme des ICN (2027-2028) et règles d'effectif", () => {
     const j = (id: string, jiff: boolean, c: number) => ({ id, jiff, cotes: { simple: c, double: c, mixte: c } });
     const gardes = limiterNonJiff([j("a", true, 1000), j("b", false, 1500), j("c", false, 1400), j("d", false, 1300)]);
     expect(gardes.map(x => x.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("équipes réelles des clubs de la région", () => {
+  it("en régionale et départementale, la plupart des adversaires sont de vrais clubs, jamais deux fois les mêmes joueurs", () => {
+    const ic = genererInterclubs(creerHasard(11));
+    const regionales = ic.poules.filter(po => ["R1", "R2", "R3", "PN", "PR1", "PR2"].includes(po.division));
+    const adverses = regionales.flatMap(po => po.equipes.filter(e => e.gab == null && e.groupe !== "1B"));
+    const reelles = adverses.filter(e => e.joueurs.every(j => profilRegional(j.nom)));
+    expect(reelles.length / adverses.length).toBeGreaterThan(0.5);
+    const noms = reelles.flatMap(e => e.joueurs.map(j => j.nom));
+    expect(new Set(noms).size).toBe(noms.length);
+    // en départementale, des clubs de l'Isère
+    const pr = ic.poules.find(po => po.division.startsWith("PR"))!;
+    expect(pr.equipes.filter(e => e.gab == null && e.joueurs.every(j => profilRegional(j.nom))).every(e => e.sigle.endsWith("38"))).toBe(true);
   });
 });

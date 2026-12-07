@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   allerAMonMatchIC, avancerJour, avancerJourAuto, matchsICDuJoueur, avancerJusquAuLundi, definirProgramme, evenementsMajeurs, inscriptionConseillee, jouerMatchSuivantIC, nouvellePartie,
-  prochainMatchICDuJoueur, terminerJournee, terminerJourneeIC, type Partie,
+  enJournee, invitationEnAttente, prochainMatchICDuJoueur, terminerJournee, terminerJourneeEquipes, terminerJourneeIC, type Partie,
 } from "./partie";
 import { jourSemaine } from "./calendrier";
 import { PROFIL_D7 } from "./scenarios";
@@ -21,12 +21,14 @@ describe("avancer sans rien manquer", () => {
     while (!p.terminee && arrets < 400) {
       if (jourSemaine(p.date) === 1 && semaine++ % 2 === 0) p = inscriptionConseillee(p);
       const avant = p;
-      p = p.journee ? terminerJournee(p) : p.journeeIC ? terminerJourneeIC(p) : avancerJusquAuLundi(p);
+      // une invitation attend une réponse (l'entraîneur propose un créneau…) : on répond comme l'avance automatique
+      p = p.journee ? terminerJournee(p) : p.journeeIC ? terminerJourneeIC(p) : p.journeeEquipes ? terminerJourneeEquipes(p)
+        : invitationEnAttente(p) ? avancerJourAuto(p) : avancerJusquAuLundi(p);
       arrets++;
       const lundi = jourSemaine(p.date) === 1;
       const majeur = evenementsMajeurs(avant, p);
       // un arrêt hors lundi : un jour de match ou un événement majeur
-      if (!lundi && !p.terminee && !avant.journee && !avant.journeeIC) expect(!!p.journee || !!p.journeeIC || majeur.journal.length + majeur.messages.length > 0).toBe(true);
+      if (!lundi && !p.terminee && !enJournee(avant) && !invitationEnAttente(avant)) expect(enJournee(p) || majeur.journal.length + majeur.messages.length > 0).toBe(true);
     }
     expect(arrets).toBeGreaterThan(43);
     expect(arrets).toBeLessThan(200);

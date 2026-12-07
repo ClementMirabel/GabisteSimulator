@@ -50,13 +50,14 @@
  * dans le cas ordinaire (autant de promus en N3 que de relégués).
  */
 import { MAX_MUTES, limiterMutes, niveauDivision } from "./reglement.ts";
-import type { Classement } from "./classements.ts";
+import { CLASSEMENTS, type Classement } from "./classements.ts";
+import { CLUBS_REGIONAUX, equipesDesClubs, type EquipeDeClub, type ProfilRegional } from "./regional.ts";
 import type { Genre } from "./club.ts";
 import { pointsMatchDouble, pointsMatchSimple, type Cotes } from "./cote.ts";
 import type { MembreClub } from "./effectif.ts";
 import { choisir, entier, gaussienne, type Hasard } from "./hasard.ts";
 import { plusJours } from "./calendrier.ts";
-import { DISCIPLINES, probaVictoire, type Discipline } from "./niveau.ts";
+import { DISCIPLINES, classementDeCote, probaVictoire, type Discipline } from "./niveau.ts";
 import { coteDansSerie, nomAleatoire, sigleClub, tirerMatch, type SetJoue } from "./tournoi.ts";
 import { complementarite, styleDeNom, type StyleJeu } from "./styles.ts";
 
@@ -370,6 +371,43 @@ function equipeAdverse(h: Hasard, div: Division, ville: string, n: number): Equi
   return { id: `e${div.equipe}-${n}`, nom: forme.replace("{v}", ville), sigle: sigleClub(h, DEPARTEMENTS[ville]), gab: null, joueurs };
 }
 
+/** le meilleur classement d'un joueur de la région, en rang (0 = NC … N1) */
+const rangMeilleur = (p: ProfilRegional) => Math.max(...DISCIPLINES.map(d => CLASSEMENTS.indexOf(classementDeCote(p.cotes[d], p.genre, d) as never)));
+
+/**
+ * de vraies équipes de clubs de la région pour une division régionale ou
+ * départementale : celles dont les quatre meilleurs hommes ont le classement
+ * moyen de la division, un club par division au plus, jamais deux fois les
+ * mêmes joueurs dans la saison (`prises`) ; en départementale, des clubs de l'Isère
+ */
+function equipesReelles(h: Hasard, div: Division, nombre: number, prises: Set<string>): EquipeIC[] {
+  const niveau = niveauDivision(div.division);
+  if (niveau === "national") return [];
+  const cible = div.series.reduce((s, c) => s + CLASSEMENTS.indexOf(c as never), 0) / div.series.length;
+  const force = (e: EquipeDeClub) => e.hommes.slice(0, 4).reduce((s, p) => s + rangMeilleur(p), 0) / 4;
+  const possibles = equipesDesClubs()
+    .filter(e => !prises.has(`${e.club}|${e.numero}`) && (niveau !== "departemental" || e.club.endsWith("38")))
+    .map(e => ({ e, ecart: Math.abs(force(e) - cible) + h.suivant() * 0.3 }))
+    .filter(x => x.ecart <= 1)
+    .sort((a, b) => a.ecart - b.ecart);
+  const choisies: EquipeDeClub[] = [];
+  for (const { e } of possibles) {
+    if (choisies.length >= nombre) break;
+    if (choisies.some(c => c.club === e.club)) continue;
+    choisies.push(e);
+  }
+  return choisies.map((e, n): EquipeIC => {
+    prises.add(`${e.club}|${e.numero}`);
+    const joueurs = [...e.hommes, ...e.femmes].map((p, i): JoueurAdverse => {
+      const niveau = {} as Cotes;
+      for (const d of DISCIPLINES) niveau[d] = Math.max(400, Math.round(p.cotes[d] + gaussienne(h, 0, 100)));
+      return { id: `a${div.equipe}-r${n}-${i}`, nom: p.nom, genre: p.genre, cotes: { ...p.cotes }, niveau };
+    });
+    const nom = CLUBS_REGIONAUX[e.club]?.nom ?? e.club;
+    return { id: `e${div.equipe}-${n}`, nom: e.numero > 1 ? `${nom} ${e.numero}` : nom, sigle: e.club, gab: null, joueurs };
+  });
+}
+
 /** rencontres aller-retour d'une poule (méthode du cercle), regroupées par date */
 function calendrierPoule(div: Division, equipes: EquipeIC[], prefixe = ""): RencontreIC[] {
   const n = equipes.length;
@@ -393,6 +431,8 @@ function calendrierPoule(div: Division, equipes: EquipeIC[], prefixe = ""): Renc
 
 export function genererInterclubs(h: Hasard, niveaux?: Record<number, NiveauIC>, saison = 0): Interclubs {
   const divisions = niveaux ? DIVISIONS.map(d => divisionPour(d.equipe, niveaux[d.equipe] ?? (d.division as NiveauIC), saison)) : DIVISIONS;
+  // les équipes réelles des clubs de la région déjà engagées (une équipe ne joue que dans une division)
+  const prises = new Set<string>();
   return {
     poules: divisions.map(div => {
       const gab: EquipeIC = { id: `gab-${div.equipe}`, nom: `Grenoble Alpes Badminton ${div.equipe}`, sigle: "GAB38", gab: div.equipe, joueurs: [] };
@@ -400,7 +440,9 @@ export function genererInterclubs(h: Hasard, niveaux?: Record<number, NiveauIC>,
       const melange = [...div.villes];
       for (let i = melange.length - 1; i > 0; i--) { const j = entier(h, 0, i); [melange[i], melange[j]] = [melange[j], melange[i]]; }
       const villes = melange.slice(0, div.nombre - 1);
-      const equipes = [gab, ...villes.map((v, i) => equipeAdverse(h, div, v, i))];
+      // de vraies équipes de clubs de la région quand il y en a au bon niveau, des équipes générées pour compléter
+      const reelles = equipesReelles(h, div, div.nombre - 1, prises);
+      const equipes = [gab, ...reelles, ...villes.slice(reelles.length).map((v, i) => equipeAdverse(h, div, v, reelles.length + i))];
       const base = {
         equipeGab: div.equipe, division: div.division, libelle: div.libelle, saison, ...(div.barrages ? { datesBarrage: div.barrages } : {}),
         ...(div.codes ? { codes: div.codes } : {}), ...(div.finale ? { finale: { dates: div.finale } } : {}),

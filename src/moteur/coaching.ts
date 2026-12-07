@@ -16,6 +16,7 @@
  * jeu dit ce qu'il a vu (un attribut de l'adversaire, juste ou non selon sa
  * vision du jeu) et suggère d'ajuster un curseur.
  */
+import { profilRegional } from "./regional.ts";
 import { ATTRIBUTS, INFOS_ATTRIBUTS, attributsUniformes, type Attribut, type Attributs } from "./attributs.ts";
 import { aleaDeCle, type Genre } from "./club.ts";
 import { coteDeNote, type Discipline } from "./niveau.ts";
@@ -94,13 +95,26 @@ function noteDeCote(cote: number, genre: Genre, d: Discipline): number {
   return (bas + haut) / 2;
 }
 
-export interface FicheAdversaire { style: StyleJeu; attributs: Attributs }
+export interface FicheAdversaire {
+  style: StyleJeu;
+  attributs: Attributs;
+  /** ce que tout le monde sait de son jeu (joueur de la région) : « Simpleur pur », « Solide dans les moments chauds »… */
+  etiquettes?: string[];
+}
 
-/** la fiche d'un adversaire : toujours la même pour un même nom, à son niveau */
+/**
+ * la fiche d'un adversaire : toujours la même pour un même nom, à son niveau ;
+ * un joueur de la région a ses vrais points forts et faibles (écarts tirés de ses résultats)
+ */
 export function ficheAdversaire(nom: string, cote: number, genre: Genre, d: Discipline): FicheAdversaire {
   const style = styleDeNom(nom);
   const base = noteDeCote(cote, genre, d);
   const a = attributsUniformes(base);
+  const profil = profilRegional(nom);
+  if (profil) {
+    for (const x of ATTRIBUTS) a[x] = Math.round(base + (profil.ecarts[x] ?? 0) + (aleaDeCle(`attribut|${nom}|${x}`) - 0.5) * 4);
+    return { style, attributs: a, etiquettes: profil.etiquettes };
+  }
   for (const x of ATTRIBUTS) a[x] = Math.round(base + (aleaDeCle(`attribut|${nom}|${x}`) - 0.5) * 10);
   for (const x of STYLES[style].forts) a[x] += 7;
   a[STYLES[style].faible] -= 7;

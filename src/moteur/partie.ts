@@ -40,6 +40,7 @@ import { complementarite, styleDeNom, styleProche, talentsDuStyle, type StyleJeu
 import { MOTIVATION, MOTIVATION_BASSE, MOTIVATION_DEPART, MOTIVATION_HABITUELLE, MOTIVATION_HAUTE, RETOUR_PAR_JOUR, SEUIL_ROUTINE, borneMotivation, effetMatch, multiplicateurXp } from "./motivation.ts";
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
 import { CALENDRIER_REGIONAL, DONNEES_CLUB } from "./donnees.ts";
+import { reservoirAvecLeClub } from "./regional.ts";
 import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
@@ -1178,7 +1179,7 @@ function tirer(h: Hasard, p: Partie, t: Tournoi, d: Discipline, choix: ChoixPart
   // circuit jeunes : des jeunes du territoire du circuit (Isère pour un TDJ, la ligue pour un TRJ), pas les adversaires adultes du club
   const departements = t.jeunes === "TDJ" ? ["38"] : t.jeunes === "TRJ" || t.jeunes === "CEJ" ? DEPARTEMENTS_AURA : undefined;
   const c = composerTableau(h, d, p.joueur.genre, t.series, t.inscrits[d] ?? 12, partenaire ? [p.cotes[d], partenaire.cote] : [p.cotes[d]],
-    t.jeunes ? undefined : DONNEES_CLUB.adversaires, partenaire ? [partenaire.nom] : [], t.soiree ? TAILLES_SOIREE : undefined, t.distance, departements);
+    t.jeunes ? undefined : reservoirAvecLeClub(DONNEES_CLUB.adversaires), partenaire ? [partenaire.nom] : [], t.soiree ? TAILLES_SOIREE : undefined, t.distance, departements);
   return {
     nom: `${capitale(NOMS_DISCIPLINES[d])} ${c.nom}`, teteDeSerie: c.teteDeSerie, inscrits: c.adversaires.length + 1,
     numero: c.numero, nombreTableaux: c.nombreTableaux, adversaires: c.adversaires, ...(partenaire ? { partenaire } : {}),
@@ -2860,17 +2861,17 @@ function proposerVoyage(p: Partie, date: string): Partie {
     && (m.horsRegion ?? HORS_REGION_N) >= 0.3);
   if (!voyageurs.length) return p;
   const deja = new Set([...p.inscriptions.map(i => i.tournoiId), ...(p.messages ?? []).flatMap(x => (x.action?.type === "voyage" ? [x.action.tournoiId] : []))]);
-  const t = p.calendrier.find(x => x.distance > 200 && x.gros && x.date >= plusJours(date, 21) && !deja.has(x.id)
-    && x.disciplines.some(d => etatInscription(p, x, d) === "ouverte"));
-  if (!t) return p;
   const membre = voyageurs[Math.floor(aleaDeCle(`${p.graine}|${date}|voyageur`) * voyageurs.length)];
-  // en simple de préférence ; en double ou en mixte seulement si la paire est permise par le règlement
-  const pairePermise = (x: Discipline) => x === "simple" || ((x === "mixte") === (membre.genre !== p.joueur.genre)
-    && !refusPaire(t, { classement: p.classements[x], cote: p.cotes[x] }, { classement: classementsMembre(membre)[x], cote: membre.cotes[x] }));
-  const d = t.disciplines.find(x => etatInscription(p, t, x) === "ouverte" && x === "simple")
-    ?? t.disciplines.find(x => etatInscription(p, t, x) === "ouverte" && pairePermise(x));
-  if (!d) return p;
-  return recevoir(p, [messageVoyage(membre, p.joueur.nom, t, NOMS_DISCIPLINES[d], date)]);
+  // le premier gros tournoi lointain où ils peuvent jouer : en simple de préférence ; en double ou en mixte
+  // seulement si la paire est permise par le règlement
+  for (const t of p.calendrier.filter(x => x.distance > 200 && x.gros && x.date >= plusJours(date, 21) && !deja.has(x.id))) {
+    const pairePermise = (x: Discipline) => x === "simple" || ((x === "mixte") === (membre.genre !== p.joueur.genre)
+      && !refusPaire(t, { classement: p.classements[x], cote: p.cotes[x] }, { classement: classementsMembre(membre)[x], cote: membre.cotes[x] }));
+    const d = t.disciplines.find(x => etatInscription(p, t, x) === "ouverte" && x === "simple")
+      ?? t.disciplines.find(x => etatInscription(p, t, x) === "ouverte" && pairePermise(x));
+    if (d) return recevoir(p, [messageVoyage(membre, p.joueur.nom, t, NOMS_DISCIPLINES[d], date)]);
+  }
+  return p;
 }
 
 // ---------------------------------------------------------------- plan de match

@@ -227,7 +227,8 @@ export function genererInscrit(h: Hasard, discipline: Discipline, genre: Genre, 
 /** adversaires déjà rencontrés par les joueurs du club, par discipline */
 export type Reservoir = Partial<Record<Discipline, readonly AdversaireConnu[]>>;
 /** part des inscrits d'un tableau tirés parmi les adversaires connus, quand il y en a dans la série */
-export const PART_ADVERSAIRES_CONNUS = 0.5;
+/** part des inscrits qui sont de vrais joueurs (base régionale, adversaires du club) ; les autres sont générés */
+export const PART_ADVERSAIRES_CONNUS = 0.8;
 
 /** club d'un adversaire connu : toujours le même pour un même nom (le vrai club n'est pas encore importé) */
 const clubDe = (nom: string) => sigleClub(creerHasard(Math.floor(aleaDeCle(`club|${nom}`) * 4294967296)));
@@ -240,20 +241,39 @@ const clubDe = (nom: string) => sigleClub(creerHasard(Math.floor(aleaDeCle(`club
 const PROCHES = new Set(["38", "73", "74", "26", "69"]);
 const departementDe = (club: string) => club.match(/(\d{2})$/)?.[1];
 
+/** la réserve rangée par série, pour une discipline et un genre (calculé une fois par réserve : elle compte des milliers de joueurs) */
+const RANGEMENTS = new WeakMap<readonly AdversaireConnu[], Map<string, Map<Classement, AdversaireConnu[]>>>();
+function rangesParSerie(connus: readonly AdversaireConnu[], discipline: Discipline, genre: Genre): Map<Classement, AdversaireConnu[]> {
+  let parCle = RANGEMENTS.get(connus);
+  if (!parCle) RANGEMENTS.set(connus, (parCle = new Map()));
+  const cle = `${discipline}|${genre}`;
+  let ranges = parCle.get(cle);
+  if (!ranges) {
+    ranges = new Map();
+    const genreSerie = discipline === "mixte" ? "homme" : genre;
+    for (const a of connus) {
+      if (discipline !== "mixte" && !a.genres.every(g => g === genre)) continue;
+      const serie = classementDeCote(moyenneCotes(a.cotes), genreSerie, discipline);
+      const liste = ranges.get(serie);
+      if (liste) liste.push(a); else ranges.set(serie, [a]);
+    }
+    parCle.set(cle, ranges);
+  }
+  return ranges;
+}
+
+/** un adversaire d'un club proche de Grenoble */
+const estLocal = (a: AdversaireConnu) => (a.clubs ?? []).some(c => PROCHES.has(departementDe(c) ?? ""));
+
 function tirerConnu(
   h: Hasard, connus: readonly AdversaireConnu[], discipline: Discipline, genre: Genre, series: readonly Classement[], pris: Set<string>,
   distance = 0,
 ): Inscrit | null {
   const serie = tirerSerie(h, series);
-  const genreSerie = discipline === "mixte" ? "homme" : genre;
-  const candidats = connus.filter(a =>
-    (discipline === "mixte" || a.genres.every(g => g === genre))
-    && !a.noms.some(n => pris.has(n))
-    && classementDeCote(moyenneCotes(a.cotes), genreSerie, discipline) === serie);
+  const candidats = rangesParSerie(connus, discipline, genre).get(serie)?.filter(a => !a.noms.some(n => pris.has(n))) ?? [];
   if (!candidats.length) return null;
   // près de Grenoble, les joueurs des clubs voisins reviennent souvent ; loin, ce sont plutôt les autres
-  const local = (a: AdversaireConnu) => (a.clubs ?? []).some(c => PROCHES.has(departementDe(c) ?? ""));
-  const poids = candidats.map(a => Math.sqrt(a.rencontres) * (!a.clubs ? 1 : distance < 80 ? (local(a) ? 2 : 0.5) : distance > 200 ? (local(a) ? 0.3 : 2) : 1));
+  const poids = candidats.map(a => Math.sqrt(a.rencontres) * (!a.clubs ? 1 : distance < 80 ? (estLocal(a) ? 2 : 0.5) : distance > 200 ? (estLocal(a) ? 0.3 : 2) : 1));
   let x = h.suivant() * poids.reduce((a, b) => a + b, 0);
   const a = candidats.find((_, i) => (x -= poids[i]) < 0) ?? candidats[candidats.length - 1];
   for (const n of a.noms) pris.add(n);

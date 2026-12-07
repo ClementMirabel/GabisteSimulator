@@ -1638,6 +1638,7 @@ function ficheReperage(info: ReturnType<typeof ficheAdversaireIC>): string {
   return `<div class="fiche-reperage">
     <div class="tete-reperage"><b>${esc(nomComplet(info.nom))}</b>
       <span class="discret" title="Ce que tu sais de lui : tes matchs contre lui, et ce qu'en ont vu tes coéquipiers">${connaissance >= SEUILS_REPERAGE.style ? `style ${STYLES[fiche.style].nom.toLowerCase()}` : "style inconnu"} · ${connaissance >= SEUILS_REPERAGE.complet ? "fiche complète" : connaissance >= SEUILS_REPERAGE.forces ? "forces et faiblesse connues" : connaissance >= SEUILS_REPERAGE.style ? "à découvrir" : "jamais vu"}</span></div>
+    ${fiche.etiquettes?.length ? `<div class="etiquettes-reperage" title="Ce qu'on sait de son jeu dans la région">${fiche.etiquettes.slice(0, 4).map(e => `<span>${esc(e)}</span>`).join("")}</div>` : ""}
     <div class="attributs-reperage">${familles.map(f => ATTRIBUTS.filter(a => INFOS_ATTRIBUTS[a].famille === f).map(a => connus.has(a)
       ? `<span title="${esc(INFOS_ATTRIBUTS[a].nom)}"><i>${TRIGRAMMES[a]}</i><b class="val nv-${niveauAttribut(fiche.attributs[a])}">${fiche.attributs[a]}</b></span>`
       : `<span title="${esc(INFOS_ATTRIBUTS[a].nom)} : inconnu"><i>${TRIGRAMMES[a]}</i><b class="val inconnu">?</b></span>`).join("")).join("")}</div>

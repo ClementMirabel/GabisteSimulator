@@ -933,3 +933,7 @@ button.placer:disabled { background: var(--surface-2); color: var(--discret); }
 .message-bilan { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.5rem; }
 .choix-bilan { display: flex; flex-wrap: wrap; gap: 0.4rem; padding-left: 0.4rem; }
 .choix-bilan button { font-size: 0.85rem; padding: 0.25rem 0.6rem; }
+
+/* fiche de repérage : les étiquettes publiques d'un joueur de la région */
+.etiquettes-reperage { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.25rem 0; }
+.etiquettes-reperage span { font-size: 0.75rem; padding: 0.05rem 0.45rem; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--texte); }
