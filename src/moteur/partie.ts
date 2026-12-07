@@ -1164,6 +1164,42 @@ export function inscriptionConseillee(p: Partie, disciplines: Discipline[] = ["s
 
 // ---------------------------------------------------------------- tirage et tableaux
 
+/**
+ * les membres du club inscrits dans le même tableau que le joueur (le tournoi dit combien de joueurs du club
+ * y vont, répartis entre ses disciplines) : disponibles, admis dans les séries, du bon genre ; en double et en
+ * mixte avec leur partenaire habituel s'il convient, sinon avec un partenaire d'un autre club
+ */
+function membresAuTournoi(h: Hasard, p: Partie, t: Tournoi, d: Discipline, partenaireDuJoueur?: string): Inscrit[] {
+  if (t.parEquipes || !t.joueursClub) return [];
+  const date = dateDuTableau(t, d);
+  const genre = d === "mixte" ? null : p.joueur.genre;
+  const admis = (m: MembreClub) => (t.jeunes ? m.jeune : !m.jeune) && t.series.includes(classementsMembre(m)[d]);
+  const libres = disponibles(p, date).filter(m => m.id !== partenaireDuJoueur && admis(m) && (!genre || m.genre === genre));
+  // le nombre de membres dans cette discipline : la part du tournoi qui revient à ce tableau
+  const nombre = Math.min(libres.length, Math.round(t.joueursClub / Math.max(1, t.disciplines.length) / (d === "simple" ? 1 : 2) * (0.6 + 0.8 * h.suivant())));
+  const pris = new Set<string>();
+  const res: Inscrit[] = [];
+  for (const m of [...libres].sort((a, b) => aleaDeCle(`${p.graine}|${t.id}|${d}|${a.id}`) - aleaDeCle(`${p.graine}|${t.id}|${d}|${b.id}`))) {
+    if (res.length >= nombre) break;
+    if (pris.has(m.id)) continue;
+    if (d === "simple") { res.push({ noms: [m.nom], cotes: [m.cotes.simple], niveau: m.niveau.simple, clubs: ["GAB38"] }); pris.add(m.id); continue; }
+    const habituel = libres.find(x => x.id === m.partenaireHabituel && !pris.has(x.id) && (d === "mixte" ? x.genre !== m.genre : x.genre === m.genre));
+    if (habituel) {
+      const [a, b] = d === "mixte" && m.genre === "femme" ? [habituel, m] : [m, habituel];
+      res.push({ noms: [a.nom, b.nom], cotes: [a.cotes[d], b.cotes[d]], niveau: (a.niveau[d] + b.niveau[d]) / 2, clubs: ["GAB38", "GAB38"] });
+      pris.add(m.id).add(habituel.id);
+    } else {
+      // un partenaire d'un autre club, d'à peu près son niveau
+      const autre = genererInscrit(h, "simple", d === "mixte" ? (m.genre === "homme" ? "femme" : "homme") : m.genre, [classementsMembre(m)[d]]);
+      const cote = Math.max(400, m.cotes[d] + entier(h, -120, 120));
+      const [noms, cotes, clubs] = d === "mixte" && m.genre === "femme" ? [[autre.noms[0], m.nom], [cote, m.cotes[d]], [autre.clubs[0], "GAB38"]] : [[m.nom, autre.noms[0]], [m.cotes[d], cote], ["GAB38", autre.clubs[0]]];
+      res.push({ noms, cotes, niveau: (m.niveau[d] + cote) / 2, clubs });
+      pris.add(m.id);
+    }
+  }
+  return res;
+}
+
 function tirer(h: Hasard, p: Partie, t: Tournoi, d: Discipline, choix: ChoixPartenaire = AU_CHOIX): Tirage {
   const partenaire: Partenaire | undefined = d === "simple" ? undefined : (() => {
     // un partenaire blessé d'ici le tournoi : on cherche quelqu'un au choix
@@ -1179,7 +1215,9 @@ function tirer(h: Hasard, p: Partie, t: Tournoi, d: Discipline, choix: ChoixPart
   // circuit jeunes : des jeunes du territoire du circuit (Isère pour un TDJ, la ligue pour un TRJ), pas les adversaires adultes du club
   const departements = t.jeunes === "TDJ" ? ["38"] : t.jeunes === "TRJ" || t.jeunes === "CEJ" ? DEPARTEMENTS_AURA : undefined;
   const c = composerTableau(h, d, p.joueur.genre, t.series, t.inscrits[d] ?? 12, partenaire ? [p.cotes[d], partenaire.cote] : [p.cotes[d]],
-    t.jeunes ? undefined : reservoirAvecLeClub(DONNEES_CLUB.adversaires), partenaire ? [partenaire.nom] : [], t.soiree ? TAILLES_SOIREE : undefined, t.distance, departements);
+    // les membres du club ne viennent que comme membres (avec le sigle du club), jamais tirés de la réserve sous un ancien club
+    t.jeunes ? undefined : reservoirAvecLeClub(DONNEES_CLUB.adversaires), [...(partenaire ? [partenaire.nom] : []), ...p.effectif.map(m => m.nom)], t.soiree ? TAILLES_SOIREE : undefined, t.distance, departements,
+    membresAuTournoi(h, p, t, d, partenaire?.id));
   return {
     nom: `${capitale(NOMS_DISCIPLINES[d])} ${c.nom}`, teteDeSerie: c.teteDeSerie, inscrits: c.adversaires.length + 1,
     numero: c.numero, nombreTableaux: c.nombreTableaux, adversaires: c.adversaires, ...(partenaire ? { partenaire } : {}),

@@ -355,14 +355,17 @@ export function nombreDeTableaux(cotesTriees: readonly number[], tailles: Taille
 export function composerTableau(
   h: Hasard, discipline: Discipline, genre: Genre, series: readonly Classement[], inscrits: number, cotesJoueur: readonly number[],
   reservoir?: Reservoir, exclus: readonly string[] = [], tailles?: TaillesTableau, distance = 0, departements?: readonly string[],
+  /** inscrits imposés : les membres du club du joueur venus au même tournoi */
+  imposes: readonly Inscrit[] = [],
 ): TableauCompose & { nombreTableaux: number; numero: number; teteDeSerie: number } {
   // une partie des inscrits sont des adversaires que le club croise vraiment en tournoi
   const connus = reservoir?.[discipline] ?? [];
-  const pris = new Set<string>(exclus);
-  const autres = Array.from({ length: inscrits - 1 }, () =>
+  const pris = new Set<string>([...exclus, ...imposes.flatMap(x => x.noms)]);
+  const venus = imposes.slice(0, Math.max(0, inscrits - 1));
+  const autres = [...venus, ...Array.from({ length: Math.max(0, inscrits - 1 - venus.length) }, () =>
     // loin de Grenoble, on croise moins de têtes connues
     (connus.length && h.suivant() < PART_ADVERSAIRES_CONNUS * (distance > 200 ? 0.3 : 1) ? tirerConnu(h, connus, discipline, genre, series, pris, distance) : null)
-    ?? genererInscrit(h, discipline, genre, series, departements));
+    ?? genererInscrit(h, discipline, genre, series, departements))];
   const tous: (Inscrit | null)[] = [...autres, null];  // null = le joueur
   const cote = (x: Inscrit | null) => moyenneCotes(x ? x.cotes : cotesJoueur);
   tous.sort((a, b) => cote(b) - cote(a));

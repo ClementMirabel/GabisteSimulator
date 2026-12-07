@@ -278,3 +278,17 @@ describe("une saison complète", () => {
     expect(p.journal.at(-1)!.texte).toMatch(/Fin de saison/);
   });
 });
+
+describe("les membres du club en tournoi", () => {
+  it("au fil des tournois, des membres du club s'inscrivent dans les mêmes tableaux que le joueur", () => {
+    let p = definirProgramme(partie(3), programme(["mardi", "midi-1"]));
+    while (p.date < "2027-02-01" && !p.terminee) p = avancerSemaine(inscriptionConseillee(p, ["simple", "double", "mixte"]));
+    const membres = new Set(p.effectif.map(m => m.nom));
+    const tirages = p.inscriptions.flatMap(i => Object.values(i.tirages ?? {}));
+    // les adversaires venus du club (sigle GAB38) sont bien des membres (les noms génériques ont des homonymes ailleurs)
+    const duClub = tirages.flatMap(t => t!.adversaires).filter(a => a.clubs.includes("GAB38"));
+    expect(tirages.length).toBeGreaterThan(5);
+    expect(duClub.length).toBeGreaterThan(0);
+    expect(duClub.every(a => a.noms.some((n, i) => a.clubs[i] === "GAB38" && membres.has(n)))).toBe(true);
+  }, 120000);
+});
