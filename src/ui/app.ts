@@ -17,13 +17,14 @@ import { CRENEAUX_GAB, MAX_CRENEAUX_ENCADRES, OBJECTIFS_CLUB, type Genre } from 
 import { COMPTEUR_VIDE } from "../moteur/reglement.ts";
 import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
 import { DISCIPLINES, SEUILS_COTE, classementDeCote, probaVictoire, type Discipline } from "../moteur/niveau.ts";
+import type { Cotes } from "../moteur/cote.ts";
 import {
   avancerJour, avancerJusquAuTournoi, candidatsIC, compositionProposeeIC, coequipiersPossibles, definirCompositionEquipe, definirCompositionIC, prochaineRencontreCapitaine, equipeAuTournoi, joueursDeLEquipe, monterEquipe, quitterEquipe, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
   lectureForme, lireFil, modifiable, etatSelection, jouerMatchAvecPlan, adversairesDuProchainMatch, complementariteAvec, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
   conflitsInterclubs, pressionDuProchainMatch, categorieJeune, placerPointJoueur, incarnerMembre, membresIncarnables, classementCircuitJeunes, commencerMatchIC, jouerSetIC, finirMatchEnCoursIC, ficheAdversaireIC, tableauxDeTournoi, rencontreAVenir,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
-  AU_CHOIX, bilanJourneeEquipes, jouerRencontreDuJourEquipes, prochaineRencontreEquipes, terminerJourneeEquipes, enJournee, partenairesPossibles, projeterForme, type RencontreDuJour, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau, type RencontreAffichee,
+  AU_CHOIX, partenairesEmpeches, bilanJourneeEquipes, jouerRencontreDuJourEquipes, prochaineRencontreEquipes, terminerJourneeEquipes, enJournee, partenairesPossibles, projeterForme, type RencontreDuJour, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau, type RencontreAffichee,
 } from "../moteur/partie.ts";
 import { EXERCICES_PERSO, MAX_SEANCES_PERSO_SEMAINE, chargeDe, typeSeance, type SeanceProgrammee } from "../moteur/seances.ts";
 import { libelleTete, type MatchJoue, type Participant } from "../moteur/tournoi.ts";
@@ -846,13 +847,45 @@ const tonRemplissage = (taux: number) => (taux >= 1 ? "plein" : taux >= 0.8 ? "p
  * l'éditeur de composition d'un capitaine : pour chaque match, un choix par
  * joueur aligné (filtré par genre) ; servira aussi aux interclubs
  */
-export function editeurComposition(places: readonly PlaceCompo[], joueurs: readonly { id: string; nom: string; genre: Genre }[], compo: Composition, cle: string): string {
+export function editeurComposition(places: readonly PlaceCompo[], joueurs: readonly { id: string; nom: string; genre: Genre; cotes?: Cotes }[], compo: Composition, cle: string): string {
   const nomDe = (j: { id: string; nom: string }) => (j.id === "joueur" ? "toi" : esc(nomComplet(j.nom)));
-  return `<table class="editeur-compo" data-compo="${esc(cle)}">${places.map(place => `<tr><td><b>${esc(place.code)}</b> <span class="discret">${NOMS_DISCIPLINES[place.discipline]}</span></td>
+  // la cote de chaque joueur dans la discipline du match : la moyenne de la paire s'affiche et se recalcule à chaque choix
+  const html = `<table class="editeur-compo" data-compo="${esc(cle)}">${places.map(place => `<tr data-place="${esc(place.code)}"><td><b>${esc(place.code)}</b> <span class="discret">${NOMS_DISCIPLINES[place.discipline]}</span></td>
     ${place.genres.map((g, pos) => `<td><select class="choix-compo" data-place="${esc(place.code)}" data-pos="${pos}">
       <option value="">—</option>
-      ${joueurs.filter(j => !g || j.genre === g).map(j => `<option value="${j.id}" ${compo[place.code]?.[pos] === j.id ? "selected" : ""}>${nomDe(j)}</option>`).join("")}
-    </select></td>`).join("")}</tr>`).join("")}</table>`;
+      ${joueurs.filter(j => !g || j.genre === g).map(j => `<option value="${j.id}" data-cote="${j.cotes?.[place.discipline] ?? ""}" ${compo[place.code]?.[pos] === j.id ? "selected" : ""}>${nomDe(j)}${j.cotes ? ` · ${j.cotes[place.discipline]}` : ""}</option>`).join("")}
+    </select></td>`).join("")}<td class="moyenne-compo num"></td></tr>`).join("")}</table>`;
+  // les moyennes du rendu initial sont posées juste après l'affichage
+  requestAnimationFrame(() => document.querySelectorAll<HTMLTableElement>(`table[data-compo="${CSS.escape(cle)}"]`).forEach(majMoyennesCompo));
+  return html;
+}
+
+/**
+ * la cote moyenne de chaque match d'un éditeur de composition, et la hiérarchie en direct : un n°2 (SH2, DX2…)
+ * plus fort que son n°1 passe en rouge avec son n°1
+ */
+function majMoyennesCompo(table: HTMLTableElement) {
+  const moyennes = new Map<string, number>();
+  for (const tr of table.querySelectorAll<HTMLTableRowElement>("tr[data-place]")) {
+    const cotes = [...tr.querySelectorAll<HTMLSelectElement>("select.choix-compo")].map(s => Number(s.selectedOptions[0]?.dataset.cote || NaN));
+    const cell = tr.querySelector<HTMLTableCellElement>(".moyenne-compo")!;
+    const complet = cotes.length && cotes.every(c => !Number.isNaN(c));
+    const moy = complet ? Math.round(cotes.reduce((a, b) => a + b, 0) / cotes.length) : NaN;
+    if (complet) moyennes.set(tr.dataset.place!, moy);
+    cell.textContent = complet ? (cotes.length > 1 ? `moy. ${moy}` : `${moy}`) : "";
+    tr.classList.remove("hierarchie-ko");
+    cell.title = "";
+  }
+  for (const tr of table.querySelectorAll<HTMLTableRowElement>("tr[data-place]")) {
+    const m = /^(.*)2$/.exec(tr.dataset.place!);
+    if (!m) continue;
+    const un = table.querySelector<HTMLTableRowElement>(`tr[data-place="${CSS.escape(m[1] + "1")}"]`);
+    const c1 = moyennes.get(m[1] + "1"), c2 = moyennes.get(tr.dataset.place!);
+    if (un && c1 != null && c2 != null && c2 > c1) {
+      tr.classList.add("hierarchie-ko"); un.classList.add("hierarchie-ko");
+      tr.querySelector<HTMLTableCellElement>(".moyenne-compo")!.title = `${tr.dataset.place} devant ${m[1]}1 : le n°1 doit avoir la meilleure cote (hiérarchie)`;
+    }
+  }
 }
 
 /** relit la composition saisie dans un éditeur */
@@ -940,6 +973,12 @@ function ligneTournoi(p: Partie, t: Tournoi): string {
     return `<select class="choix-partenaire" data-action="partenaire" data-tournoi="${t.id}" data-discipline="${d}" title="Partenaire">
       <option value="${AU_CHOIX}" ${actuel === AU_CHOIX ? "selected" : ""}>Au choix (${Math.round(CHANCE_PARTENAIRE_AU_CHOIX * 100)} % de chances, malus)</option>
       ${possibles.map(m => `<option value="${m.id}" ${actuel === m.id ? "selected" : ""}>${esc(nomComplet(m.nom))} · ${classementsMembre(m)[d]} ${m.cotes[d]} · affinité ${Math.round(p.relations[m.id]?.affinite ?? 0)}</option>`).join("")}
+      ${(() => {
+        // ceux qui t'apprécient mais ne peuvent pas jouer ce tournoi : visibles, grisés, avec la raison
+        const empeches = partenairesEmpeches(p, t, d);
+        return empeches.length ? `<optgroup label="Indisponibles pour ce tournoi">${empeches.map(({ membre: m, raison }) =>
+          `<option disabled>${esc(nomComplet(m.nom))} · ${esc(raison)}</option>`).join("")}</optgroup>` : "";
+      })()}
     </select>`;
   };
   const delai = p.date < ouverture ? `ouvre dans ${joursEntre(p.date, ouverture)} j`
@@ -2267,6 +2306,12 @@ function surClic(ev: Event) {
 function surChangement(ev: Event) {
   const el = ev.target as HTMLInputElement | HTMLSelectElement;
   const p = partie;
+  // un choix dans un éditeur de composition : moyennes et hiérarchie recalculées sur place, sans rien envoyer
+  if (el.classList.contains("choix-compo")) {
+    const table = el.closest<HTMLTableElement>("table.editeur-compo");
+    if (table) majMoyennesCompo(table);
+    return;
+  }
   if (el.id === "import" && el instanceof HTMLInputElement && el.files?.[0]) {
     importer(el.files[0]).then(sauver).catch(e => { message = (e as Error).message; rendre(); });
     return;

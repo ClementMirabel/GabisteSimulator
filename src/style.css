@@ -937,3 +937,9 @@ button.placer:disabled { background: var(--surface-2); color: var(--discret); }
 /* fiche de repérage : les étiquettes publiques d'un joueur de la région */
 .etiquettes-reperage { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.25rem 0; }
 .etiquettes-reperage span { font-size: 0.75rem; padding: 0.05rem 0.45rem; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--texte); }
+
+/* éditeur de composition : la moyenne de chaque match, en rouge quand la hiérarchie n'est pas respectée */
+.editeur-compo .moyenne-compo { color: var(--discret); font-size: 0.85rem; padding-left: 0.6rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.editeur-compo tr.hierarchie-ko td { background: color-mix(in srgb, var(--ko) 12%, transparent); }
+.editeur-compo tr.hierarchie-ko .moyenne-compo { color: var(--ko); font-weight: 700; }
+.editeur-compo tr.hierarchie-ko .moyenne-compo::after { content: " ⚠ hiérarchie"; font-weight: 400; }

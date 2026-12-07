@@ -42,3 +42,19 @@ describe("joueurs de la région", () => {
     expect(vrais / total).toBeGreaterThan(0.6);
   });
 });
+
+describe("ce qu'on sait d'un adversaire", () => {
+  it("le partenaire du jour qui joue habituellement avec lui le raconte en entier ; un coéquipier d'interclubs est bien connu", async () => {
+    const { connaissanceDe, nouvellePartie } = await import("./partie");
+    const { SEUILS_REPERAGE } = await import("./coaching");
+    const { PROFIL_D7 } = await import("./scenarios");
+    const p = nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, 1);
+    const a = PROFILS_REGIONAUX.find(x => x.club !== "GAB38" && x.partenaires.some(q => q.matchs >= 10))!;
+    const b = PROFILS_REGIONAUX[a.partenaires.find(q => q.matchs >= 10)!.index];
+    expect(connaissanceDe(p, b.nom)).toBeLessThan(SEUILS_REPERAGE.complet);
+    const enTournoi = { ...p, journee: { tirage: { partenaire: { nom: a.nom } }, resultat: { matchs: [] }, revele: 0 } } as unknown as typeof p;
+    expect(connaissanceDe(enTournoi, b.nom)).toBeGreaterThanOrEqual(SEUILS_REPERAGE.complet);
+    const coequipier = p.effectif.find(m => m.equipe != null)!;
+    expect(connaissanceDe({ ...p, equipe: coequipier.equipe }, coequipier.nom)).toBeGreaterThanOrEqual(SEUILS_REPERAGE.forces);
+  });
+});

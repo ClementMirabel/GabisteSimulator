@@ -860,6 +860,26 @@ export function partenairesPossibles(p: Partie, t: Tournoi, d: Discipline): Memb
     .sort((a, b) => (p.relations[b.id]?.affinite ?? 0) - (p.relations[a.id]?.affinite ?? 0));
 }
 
+/**
+ * les membres qui accepteraient de jouer avec le joueur (affinité suffisante, bon genre) mais ne peuvent pas
+ * ce tournoi-là, avec la raison : blessure, série non ouverte, écart de classement, règle des +1000
+ */
+export function partenairesEmpeches(p: Partie, t: Tournoi, d: Discipline): { membre: MembreClub; raison: string }[] {
+  if (d === "simple") return [];
+  const genre = d === "mixte" ? (p.joueur.genre === "homme" ? "femme" : "homme") : p.joueur.genre;
+  const date = dateDuTableau(t, d);
+  return p.effectif
+    .filter(m => m.genre === genre && (!t.jeunes || m.jeune) && (p.relations?.[m.id]?.affinite ?? 0) >= SEUIL_PARTENAIRE)
+    .flatMap(m => {
+      const blessure = blessureDuMembre(p, m.id, date);
+      const raison = blessure ? `blessé${m.genre === "femme" ? "e" : ""} (${blessure.nom.toLowerCase()})`
+        : t.veterans && !/^vet/i.test(m.categorie) ? "tournoi réservé aux vétérans"
+        : refusPaire(t, { classement: p.classements[d], cote: p.cotes[d] }, { classement: classementsMembre(m)[d], cote: m.cotes[d] });
+      return raison ? [{ membre: m, raison }] : [];
+    })
+    .sort((a, b) => (p.relations[b.membre.id]?.affinite ?? 0) - (p.relations[a.membre.id]?.affinite ?? 0));
+}
+
 // ---------------------------------------------------------------- tournois par équipes
 
 export const equipeAuTournoi = (p: Partie, tournoiId: string) => (p.equipesTournoi ?? []).find(e => e.tournoiId === tournoiId);
@@ -1163,7 +1183,8 @@ export function inscriptionConseillee(p: Partie, disciplines: Discipline[] = ["s
   if (inscriptionsDuWeekEnd(p, samedi).length) return p;
   let q = p;
   for (const d of disciplines) {
-    for (const t of tournoisDuWeekEnd(p, samedi)) {
+    // le plus proche d'abord, comme un joueur qui choisit son tournoi du week-end
+    for (const t of [...tournoisDuWeekEnd(p, samedi)].sort((a, b) => a.distance - b.distance)) {
       if (etatInscription(q, t, d) !== "ouverte") continue;
       const actuelles = inscriptionA(q, t.id)?.disciplines ?? [];
       try { q = inscrire(q, t.id, [...actuelles, d]); break; } catch { /* jour déjà pris : tournoi suivant */ }
@@ -1189,7 +1210,12 @@ function membresAuTournoi(h: Hasard, p: Partie, t: Tournoi, d: Discipline, parte
   const nombre = Math.min(libres.length, Math.round(t.joueursClub / Math.max(1, t.disciplines.length) / (d === "simple" ? 1 : 2) * (0.6 + 0.8 * h.suivant())));
   const pris = new Set<string>();
   const res: Inscrit[] = [];
-  for (const m of [...libres].sort((a, b) => aleaDeCle(`${p.graine}|${t.id}|${d}|${a.id}`) - aleaDeCle(`${p.graine}|${t.id}|${d}|${b.id}`))) {
+  // les membres qui font des tournois viennent bien plus souvent (tournois par saison : base régionale, sinon historique du club)
+  const habitudes = new Map(DONNEES_CLUB.membres.flatMap(m => (!m.anonyme && m.habitudes ? [[m.nom, m.habitudes.tournoisParSaison] as const] : [])));
+  const activite = (m: MembreClub) => profilRegional(m.nom)?.tournoisParSaison ?? habitudes.get(m.nom) ?? 0.3;
+  // tirage pondéré sans remise : clé aléatoire élevée à la puissance 1 / poids
+  const cle = (m: MembreClub) => Math.pow(aleaDeCle(`${p.graine}|${t.id}|${d}|${m.id}`), 1 / Math.max(0.05, activite(m)));
+  for (const m of [...libres].sort((a, b) => cle(b) - cle(a))) {
     if (res.length >= nombre) break;
     if (pris.has(m.id)) continue;
     if (d === "simple") { res.push({ noms: [m.nom], cotes: [m.cotes.simple], niveau: m.niveau.simple, clubs: ["GAB38"] }); pris.add(m.id); continue; }
@@ -3164,12 +3190,37 @@ function affrontesAujourdhui(p: Partie, nom: string): number {
   }).length;
 }
 
+/** les partenaires du joueur aujourd'hui : en tournoi celui du tableau, en interclubs ceux de ses matchs de la journée */
+function partenairesDuJour(p: Partie): string[] {
+  if (p.journee) return p.journee.tirage.partenaire ? [p.journee.tirage.partenaire.nom] : [];
+  const j = p.journeeIC;
+  if (!j) return [];
+  return j.interclubs.poules.flatMap(po => po.rencontres).filter(r => r.date === j.date).flatMap(r => (r.matchs ?? []).flatMap(m => {
+    const k = m.joueurs[0].includes(ID_JOUEUR) ? 0 : m.joueurs[1].includes(ID_JOUEUR) ? 1 : null;
+    return k == null ? [] : m.noms[k].filter((_, i) => m.joueurs[k][i] !== ID_JOUEUR);
+  }));
+}
+
+/** deux joueurs jouent habituellement ensemble (base régionale : partenaires réguliers, paire attitrée) */
+const jouentEnsemble = (a: string, b: string): boolean => {
+  const pa = profilRegional(a), pb = profilRegional(b);
+  const partenaires = (x: ProfilRegional | undefined) => (x?.partenaires ?? []).filter(q => q.matchs >= 5).map(q => PROFILS_REGIONAUX[q.index]?.nom);
+  return partenaires(pa).includes(b) || partenaires(pb).includes(a);
+};
+
 export function connaissanceDe(p: Partie, nom: string): number {
   // un match joué contre lui aujourd'hui est tout frais : il en apprend autant que deux matchs anciens
   const propre = (p.reperage?.[nom]?.matchs ?? 0) + 2 * affrontesAujourdhui(p, nom);
   const reservoir = Object.values(DONNEES_CLUB.adversaires).flat().some(a => a.noms.includes(nom) && a.rencontres >= 3) ? 1 : 0;
   const deja = (p.interclubs?.poules ?? []).flatMap(po => po.rencontres).filter(r => r.jouee && (r.matchs ?? []).some(m => m.noms.some(c => c.includes(nom)))).length;
-  return propre + Math.min(2, reservoir + Math.min(1, deja));
+  // un membre du club : on le voit aux entraînements (son style au moins), davantage si on s'entraîne souvent avec lui, presque
+  // tout si c'est un coéquipier d'interclubs
+  const membre = p.effectif.find(m => m.nom === nom);
+  const seances = membre ? p.relations?.[membre.id]?.seances ?? 0 : 0;
+  const club = !membre ? 0 : membre.equipe != null && membre.equipe === p.equipe ? 3 : seances >= 10 ? 2 : 1;
+  // le partenaire du jour joue habituellement avec lui : il raconte tout de son jeu
+  const parLePartenaire = partenairesDuJour(p).some(x => jouentEnsemble(x, nom) || p.effectif.some(m => m.nom === x && m.partenaireHabituel === membre?.id)) ? 4 : 0;
+  return Math.max(propre + Math.min(2, reservoir + Math.min(1, deja)) + club, parLePartenaire);
 }
 
 /** le repérage d'un adversaire mis à jour : un match de plus, et un attribut révélé par un coéquipier */

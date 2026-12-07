@@ -3,9 +3,10 @@ import { ATTRIBUTS } from "./attributs";
 import { clotureInscriptions, dateDuTableau, jourDuTableau, libelleTournoi, ouvertureInscriptions, plusJours, samedisDeLaSaison, type Tournoi } from "./calendrier";
 import {
   CHARGE_JOURNEE_TOURNOI, avancerJour, avancerJusquAuTournoi, avancerSemaine, projeterForme, definirJour, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirProgramme, desinscrire, etatInscription, inscriptionA, inscriptionConseillee, inscrire,
-  lectureForme, nouvellePartie, partenairesPossibles, planDuJour, seancesDuJour, tournoisAVenir, type Partie, type Programme,
+  lectureForme, nouvellePartie, partenairesEmpeches, partenairesPossibles, planDuJour, seancesDuJour, tournoisAVenir, type Partie, type Programme,
 } from "./partie";
 import { PROFIL_D7 } from "./scenarios";
+import { classementsMembre } from "./effectif";
 
 const partie = (graine = 1) => nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, graine);
 const programme = (creneaux: string[], perso: Programme["perso"] = {}): Programme => ({ creneaux, perso, exceptions: {} });
@@ -291,4 +292,17 @@ describe("les membres du club en tournoi", () => {
     expect(duClub.length).toBeGreaterThan(0);
     expect(duClub.every(a => a.noms.some((n, i) => a.clubs[i] === "GAB38" && membres.has(n)))).toBe(true);
   }, 120000);
+});
+
+describe("partenaires empêchés", () => {
+  it("un partenaire blessé n'est pas proposé, mais apparaît avec la raison", () => {
+    const p0 = partie();
+    const t = tournoiOrdinaire(p0);
+    const m = p0.effectif.find(x => x.genre === "homme" && !x.jeune && t.series.includes(classementsMembre(x).double))!;
+    const date = dateDuTableau(t, "double");
+    const p = { ...p0, relations: { ...p0.relations, [m.id]: { affinite: 80, seances: 10, matchs: 5 } },
+      blessuresMembres: [...(p0.blessuresMembres ?? []), { id: m.id, type: "entorse" as const, nom: "Entorse de la cheville", debut: plusJours(date, -3), fin: plusJours(date, 10), estimation: [plusJours(date, 5), plusJours(date, 12)] as [string, string] }] };
+    expect(partenairesPossibles(p, t, "double").some(x => x.id === m.id)).toBe(false);
+    expect(partenairesEmpeches(p, t, "double").find(x => x.membre.id === m.id)?.raison).toMatch(/blessé/);
+  });
 });

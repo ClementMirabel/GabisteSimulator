@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { jourSemaine, plusJours, vacancesScolaires } from "./calendrier";
-import { avancerJourAuto, avancerJusquAuTournoi, inscrire, nouvellePartie, partenaireDejaPris, partenairesPossibles, terminerJournee, tournoisAVenir, type Partie } from "./partie";
+import { avancerJourAuto, avancerJusquAuTournoi, etatInscription, inscrire, nouvellePartie, partenaireDejaPris, partenairesPossibles, terminerJournee, tournoisAVenir, type Partie } from "./partie";
 import { PROFIL_D7 } from "./scenarios";
 
 const partie = (graine = 1) => nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, graine);
@@ -43,7 +43,7 @@ describe("refus des partenaires déjà pris", () => {
     for (const g of [1, 2, 3, 4, 5, 6]) {
       let p: Partie = partie(g);
       for (let i = 0; i < 30; i++) p = avancerJourAuto(p);
-      for (const t of tournoisAVenir(p).filter(x => x.disciplines.includes("double") && x.series.includes("D7") && x.date > plusJours(p.date, 15))) {
+      for (const t of tournoisAVenir(p).filter(x => x.disciplines.includes("double") && x.series.includes("D7") && x.date > plusJours(p.date, 15) && etatInscription(p, x, "double") === "ouverte")) {
         for (const m of partenairesPossibles(p, t, "double")) {
           const habituel = partenaireDejaPris(p, t, "double", m);
           if (!habituel) continue;
