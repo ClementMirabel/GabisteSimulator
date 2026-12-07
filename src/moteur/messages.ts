@@ -360,6 +360,21 @@ export function messageInvitationVerre(hote: MembreClub, nomJoueur: string, date
   }, cle);
 }
 
+/** la veille d'une rencontre du dimanche, l'habitude de l'équipe : un verre après les interclubs */
+export function messageVerreApresIC(auteur: MembreClub, equipe: number, division: string, date: string, dateVerre: string, participants: string[]): Message {
+  const cle = `${dateVerre}|verre-ic|${equipe}`;
+  return message({
+    date, ...filEquipe(equipe, division), de: auteur.nom, heure: heureDe(cle, 20, 22),
+    texte: choisirTexte(cle, [
+      "Et demain soir, verre après les IC comme d'hab ? 🍻",
+      "On garde la tradition : un verre après la rencontre demain ? 🍻",
+      "Qui reste boire un coup après les interclubs demain ? 😄",
+    ]),
+    choix: [{ id: "oui", libelle: "Évidemment 🍻" }, { id: "non", libelle: "Pas cette fois, je rentre" }],
+    action: { type: "invitation-verre", date: dateVerre, hote: auteur.id, participants },
+  }, cle);
+}
+
 export const TEXTE_PROPOSITION_VERRE = "Qui est chaud pour un verre après la séance ce soir ? 🍻";
 export const REPONSES_VERRE_OUI = ["Chaud 🍻", "Je viens !", "Ok pour moi 🙌", "Go, à toute !", "J'arrive après la douche 😄"];
 export const REPONSES_VERRE_NON = ["Pas ce soir, je suis crevé·e 😴", "Désolé, je bosse tôt demain", "Une prochaine fois !"];

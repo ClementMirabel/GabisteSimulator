@@ -43,7 +43,7 @@ import { DONNEES_CLUB } from "./donnees.ts";
 import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
-  messageConnaissance, messageInvitationVerre, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
+  messageConnaissance, messageInvitationVerre, messageVerreApresIC, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
   PRESIDENT, messageFinaleJeunes, messageAnnulation, messageEvenement, messageStage, messagePlanningJeunes, messageRenfort, messagePropositionTournoi,
   messageInvitationCreneau, reponseInvitationCreneau, texteDemandeCreneaux, reponseDemandeCreneaux,
   filEquipe, messagesAbsenceIC, messageMotivation, messageRefusPartenaire, messageVoyage, messageBlessure, messageComposition, messageDepannage, messageInvitationEquipe, messageCapitanat, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
@@ -1944,7 +1944,9 @@ function vieDuJour(p: Partie, date: string, seances: SeanceProgrammee[]): Partie
       gains.push(...venus.map(id => ({ id, gain: GAIN_VERRE })));
       journal.push({ date, type: "relation", texte: `Verre après la séance avec ${nomsDe(p, venus)}.` });
     } else journal.push({ date, type: "relation", texte: "Personne n'est venu boire le verre proposé après la séance… ça viendra !" });
-  } else if (presents.length && !social.sorties.some(x => x.date === plusJours(date, 1))) {
+  } else if (presents.length && !social.sorties.some(x => x.date === plusJours(date, 1)) && !occupeLeSoir(p, plusJours(date, 1))
+    // au plus une invitation tous les dix jours
+    && !(p.messages ?? []).some(m => m.action?.type === "invitation-verre" && m.date > plusJours(date, -10))) {
     // un membre qui apprécie le joueur l'invite à boire un verre le lendemain
     const invitation = invitationVerre(presents, p.relations ?? {}, `${p.graine}|${date}`);
     if (invitation) recus.push(messageInvitationVerre(invitation.hote, p.joueur.nom, date, plusJours(date, 1), invitation.participants));
@@ -1985,6 +1987,12 @@ function vieDuJour(p: Partie, date: string, seances: SeanceProgrammee[]): Partie
   return rapprocher(q, gains, date);
 }
 
+/** un tournoi de soirée (ou une journée de tournoi par équipes) occupe la soirée du joueur : pas de verre */
+function occupeLeSoir(p: Partie, date: string): boolean {
+  const plan = planDuJour(p, date);
+  return !!plan.tableau?.tournoi.soiree || !!plan.equipes;
+}
+
 /** une réponse proposée n'a plus de sens une fois la date passée (sortie, verre) */
 export function reponseExpiree(m: Message, date: string): boolean {
   const a = m.action;
@@ -2008,6 +2016,7 @@ export function repondre(p: Partie, id: string, choixId: string): Partie {
   const a = m.action;
   const groupe = a?.type === "rejoindre" || a?.type === "sortie" ? GROUPES.find(g => g.fil === a.groupe) : undefined;
   if (a?.type === "sortie" && choixId === "oui" && planDuJour(p, a.date).tableau) throw new Error("Tu joues un tournoi ce jour-là.");
+  if (a?.type === "invitation-verre" && choixId === "oui" && occupeLeSoir(p, a.date)) throw new Error("Tu joues un tournoi ce soir-là : pas de verre possible.");
 
   const base = { fil: m.fil, titreFil: m.titreFil, canal: m.canal };
   const heure = HEURE_REPONSE(m, p);
@@ -2150,8 +2159,8 @@ export function repondre(p: Partie, id: string, choixId: string): Partie {
       if (oui) {
         const social = q.social ?? VIE_INITIALE;
         q = { ...q, social: { ...social, sorties: [...social.sorties, { date: a.date, type: "verre", fil: m.fil, participants: a.participants }] } };
-        suite.push(reponseDe(base, m.titreFil, choisirReponse(`${id}|oui`, ["Super ! Je t'envoie l'adresse 🍻", "Cool, à demain !", "Top 😄"]), p.date, apres, `${id}|reponse`));
-      } else suite.push(reponseDe(base, m.titreFil, "Pas de souci, une prochaine fois !", p.date, apres, `${id}|reponse`));
+        suite.push(reponseDe(base, m.de, choisirReponse(`${id}|oui`, ["Super ! Je t'envoie l'adresse 🍻", "Cool, à demain !", "Top 😄"]), p.date, apres, `${id}|reponse`));
+      } else suite.push(reponseDe(base, m.de, "Pas de souci, une prochaine fois !", p.date, apres, `${id}|reponse`));
       break;
   }
   return recevoir(q, suite);
@@ -2528,6 +2537,12 @@ function annoncerComposition(p: Partie, date: string): Partie {
   }
   const codes = matchsICDuJoueur(p, demain);
   const recus = [annonce];
+  // le dimanche, l'équipe a ses habitudes : un verre après la rencontre
+  if (jourSemaine(demain) === 0 && !(p.social?.sorties ?? []).some(x => x.date === demain)) {
+    const coequipiers = presents.filter(j => j.id !== ID_JOUEUR).map(j => membreDe(p, j.id)).filter((m): m is MembreClub => !!m && !m.jeune);
+    const auteur = coequipiers.find(m => m.id !== capitaine.id) ?? capitaine;
+    if (coequipiers.length) recus.push(messageVerreApresIC(auteur, equipe, r.poule.division, date, demain, [auteur.id, ...coequipiers.filter(m => m.id !== auteur.id).map(m => m.id).slice(0, 5)]));
+  }
   // remplaçant : l'équipe du dessous, si elle joue aussi demain et si le règlement le permet encore, lui propose de venir
   const dessous = equipe + 1;
   const pouleDessous = pouleDeLEquipe(p, dessous);

@@ -90,7 +90,8 @@ export function venusAuVerre(presents: readonly MembreClub[], relations: Relatio
  */
 export function invitationVerre(presents: readonly MembreClub[], relations: Relations, cle: string): { hote: MembreClub; participants: string[] } | null {
   const amis = presents.filter(m => !m.jeune && (relations[m.id]?.affinite ?? 0) >= 25);
-  if (!amis.length || aleaDeCle(`${cle}|invitation`) >= Math.min(0.35, 0.1 + amis.length * 0.05)) return null;
+  // un verre de temps en temps, pas à chaque séance : de 5 à 15 % des soirs où des amis sont là
+  if (!amis.length || aleaDeCle(`${cle}|invitation`) >= Math.min(0.15, 0.03 + amis.length * 0.03)) return null;
   const hote = amis[Math.floor(aleaDeCle(`${cle}|hote`) * amis.length)];
   const autres = presents.filter(m => m.id !== hote.id && !m.jeune && relations[m.id] && aleaDeCle(`${cle}|${m.id}|vient`) < 0.15 + relations[m.id].affinite / 200);
   return { hote, participants: [hote.id, ...autres.map(m => m.id).slice(0, 4)] };
