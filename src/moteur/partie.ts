@@ -734,6 +734,10 @@ export function inscrire(p: Partie, tournoiId: string, disciplines: Discipline[]
     for (const d of autre.disciplines.filter(x => autre.statuts?.[x] !== "refusee"))
       if (jours.includes(dateDuTableau(ta, d))) throw new Error(`déjà inscrit ce jour-là : ${libelleTournoi(ta)}, ${NOMS_DISCIPLINES[d]}`);
   }
+  const equipes = jours.map(j => tournoiEquipesDuJour(p, j)).find(Boolean);
+  if (equipes) throw new Error(`déjà inscrit ce jour-là : ${libelleTournoi(equipes)}, par équipes`);
+  if (t.soiree && (p.social?.sorties ?? []).some(x => x.date === t.date && x.type === "verre" && !x.proposeParJoueur))
+    throw new Error("tu as accepté un verre ce soir-là");
   const avant = inscriptionA(p, tournoiId);
   // partenaires en double et en mixte : un membre qui accepte, ou « au choix »
   const choixPartenaires: Partial<Record<Discipline, ChoixPartenaire>> = {};
@@ -955,7 +959,10 @@ function proposerEquipe(p: Partie, date: string): Partie {
     // il complète au plus juste avec des membres de son niveau
     const autres = completerEquipe(p, t, format, [p.joueur.genre, ami.genre], ami, new Set([ami.id]));
     if (!autres) continue;
-    return recevoir(p, [messageInvitationEquipe(ami, autres, p.joueur.nom, libelleTournoi(t), t.date, t.id, date)]);
+    // l'ami sait que l'équipe joue en interclubs la veille ou le lendemain
+    const ic = [plusJours(t.date, -1), plusJours(t.date, 1)].find(d => { const r = rencontreDuJour(p, d); return r && !r.score; });
+    const note = ic ? `(Par contre il y a les interclubs ${ic < t.date ? "la veille" : "le lendemain"}, ça fera un gros week-end 😅)` : "";
+    return recevoir(p, [messageInvitationEquipe(ami, autres, p.joueur.nom, libelleTournoi(t), t.date, t.id, date, note)]);
   }
   return p;
 }
@@ -1640,6 +1647,8 @@ export interface PlanDuJour {
   tableau?: { tournoi: Tournoi; discipline: Discipline; tirage?: Tirage };
   /** rencontre d'interclubs de l'équipe du joueur ce jour-là */
   interclubs?: RencontreDuJour;
+  /** tournoi par équipes où le joueur est inscrit ce jour-là */
+  equipes?: Tournoi;
   /** événement du club ce jour-là (et si le joueur y est inscrit) */
   evenement?: { nom: string; inscrit: boolean };
   /** stage du club auquel le joueur participe */
@@ -1654,6 +1663,12 @@ export interface PlanDuJour {
   passe: boolean;
 }
 
+/** le tournoi par équipes auquel le joueur est inscrit à une date (invitation acceptée ou équipe montée) */
+export function tournoiEquipesDuJour(p: Partie, date: string): Tournoi | undefined {
+  const e = (p.equipesTournoi ?? []).find(x => tournoiDe(p, x.tournoiId)?.date === date);
+  return e ? tournoiDe(p, e.tournoiId) : undefined;
+}
+
 export function planDuJour(p: Partie, date: string): PlanDuJour {
   let tableau: PlanDuJour["tableau"];
   for (const ins of p.inscriptions) {
@@ -1663,6 +1678,7 @@ export function planDuJour(p: Partie, date: string): PlanDuJour {
     if (d) tableau = { tournoi: t, discipline: d, ...(ins.tirages?.[d] ? { tirage: ins.tirages[d] } : {}) };
   }
   const interclubs = rencontreDuJour(p, date);
+  const equipes = tournoiEquipesDuJour(p, date);
   const saison = p.saison ?? 0;
   const ev = evenementsDe(p).find(e => (e.date === date || e.fin === date) && (!e.femmes || p.joueur.genre === "femme"));
   const stage = stageDuJour(p, date);
@@ -1673,6 +1689,7 @@ export function planDuJour(p: Partie, date: string): PlanDuJour {
     seances: seancesDuJour(p, date),
     ...(tableau ? { tableau } : {}),
     ...(interclubs ? { interclubs } : {}),
+    ...(equipes ? { equipes } : {}),
     ...(ev ? { evenement: { nom: ev.nom, inscrit: (p.agenda?.evenements ?? []).includes(ev.id) } } : {}),
     ...(stage ? { stage: stage.nom } : {}),
     ...(annules.length ? { annules } : {}),
@@ -1687,6 +1704,15 @@ export function planDuJour(p: Partie, date: string): PlanDuJour {
 export const CHARGE_JOURNEE_TOURNOI = Math.round(3.5 * 28 * 8);
 /** charge estimée d'une rencontre d'interclubs : 2 matchs */
 export const CHARGE_RENCONTRE_IC = Math.round(2 * 28 * 8);
+/** charge estimée d'une journée de tournoi par équipes : 3 rencontres de poule et souvent un tableau, 2 matchs chacune */
+export const CHARGE_JOURNEE_EQUIPES = Math.round(7 * 28 * 8);
+
+/** combien de rencontres l'équipe du joueur joue ce jour-là (deux par journée en régionale, parfois) */
+function rencontresDuJour(p: Partie, date: string): number {
+  const equipe = equipeDuJour(p, date);
+  const poule = equipe != null ? pouleDeLEquipe(p, equipe) : undefined;
+  return Math.max(1, poule?.rencontres.filter(r => r.date === date && [r.domicile, r.exterieur].includes(`gab-${equipe}`)).length ?? 1);
+}
 
 /** une rencontre d'interclubs vue du joueur (à venir ou jouée) */
 export interface RencontreDuJour { equipe: number; division: string; adversaire: string; domicile: boolean; score?: [number, number] }
@@ -1727,12 +1753,17 @@ export function projeterForme(p: Partie, jours = 56): PointForme[] {
   let forme = p.etat.forme;
   for (let i = 0, d = p.date; i < jours && d <= finSaison(p.saison ?? 0); i++, d = plusJours(d, 1)) {
     const plan = planDuJour(p, d);
-    const charge = plan.tableau ? CHARGE_JOURNEE_TOURNOI
-      : plan.interclubs && !joueurBlesseLe(p, d) ? CHARGE_RENCONTRE_IC : plan.seances.reduce((s, sp) => s + chargeSeance(chargeDe(sp)), 0);
+    const blesse = joueurBlesseLe(p, d);
+    const ic = plan.interclubs && !plan.interclubs.score && !blesse ? plan.interclubs : undefined;
+    const charge = plan.tableau ? CHARGE_JOURNEE_TOURNOI : plan.equipes && !blesse ? CHARGE_JOURNEE_EQUIPES
+      : ic ? CHARGE_RENCONTRE_IC * rencontresDuJour(p, d) : plan.seances.reduce((s, sp) => s + chargeSeance(chargeDe(sp)), 0);
+    const evenement = plan.tableau ? `${libelleTournoi(plan.tableau.tournoi)}, ${NOMS_DISCIPLINES[plan.tableau.discipline]}`
+      : plan.equipes ? `${libelleTournoi(plan.equipes)} (par équipes)`
+      : ic ? `Interclubs ${ic.division}, équipe ${ic.equipe} ${ic.domicile ? "contre" : "chez"} ${ic.adversaire}` : undefined;
     const l = lireForme(forme);
     points.push({
       date: d, forme: Math.round(l.forme), condition: Math.round(l.condition), fatigue: Math.round(l.fatigue), charge: Math.round(charge),
-      ...(plan.tableau ? { tournoi: `${libelleTournoi(plan.tableau.tournoi)}, ${NOMS_DISCIPLINES[plan.tableau.discipline]}` } : {}),
+      ...(evenement ? { tournoi: evenement } : {}),
     });
     forme = avancerJourForme(forme, charge);
   }
@@ -1939,7 +1970,10 @@ export function repondre(p: Partie, id: string, choixId: string): Partie {
           break;
         }
         q = { ...q, equipesTournoi: [...(q.equipesTournoi ?? []).filter(e => e.tournoiId !== a.tournoiId), { tournoiId: a.tournoiId, capitaine: a.capitaine, coequipiers: a.coequipiers, envoyee: p.date }] };
-        q = { ...q, journal: [...q.journal, { date: p.date, type: "tournoi", texte: `${m.titreFil} t'inscrit dans son équipe au ${libelleTournoi(t)}.` }] };
+        // une journée entière de matchs : à côté d'une rencontre d'interclubs, la fatigue se paie
+        const ic = [plusJours(t.date, -1), plusJours(t.date, 1)].map(d => ({ d, r: rencontreDuJour(q, d) })).find(x => x.r && !x.r.score);
+        const alerte = ic ? ` Attention : interclubs ${ic.d < t.date ? "la veille" : "le lendemain"} (équipe ${ic.r!.equipe}), grosse charge sur deux jours.` : "";
+        q = { ...q, journal: [...q.journal, { date: p.date, type: "tournoi", texte: `${m.titreFil} t'inscrit dans son équipe au ${libelleTournoi(t)}.${alerte}` }] };
         suite.push(reponseDe(base, m.titreFil, "Top ! Je nous inscris 🙌", p.date, apres, `${id}|reponse`));
       } else suite.push(reponseDe(base, m.titreFil, "Pas de souci, ce sera pour une autre fois !", p.date, apres, `${id}|reponse`));
       break;
@@ -2170,7 +2204,8 @@ export function rencontreDuJoueur(p: Partie, date: string) {
 /** le joueur ne peut pas être aligné ce jour-là : tournoi, blessure, ou règlement */
 const joueurIndisponibleIC = (p: Partie, date: string) => {
   const equipe = equipeDuJour(p, date);
-  return !!planDuJour(p, date).tableau || joueurBlesseLe(p, date) || (equipe != null && interditEnEquipe(p, equipe));
+  const plan = planDuJour(p, date);
+  return !!plan.tableau || !!plan.equipes || joueurBlesseLe(p, date) || (equipe != null && interditEnEquipe(p, equipe));
 };
 
 

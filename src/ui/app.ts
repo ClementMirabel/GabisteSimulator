@@ -459,19 +459,20 @@ function calendrierMois(p: Partie, cliquable: boolean): string {
     if (!dansMois || !dansSaison) { cases.push(`<div class="case vide"></div>`); continue; }
     const plan = planDuJour(p, d);
     const actif = cliquable && !plan.passe;
-    const classes = ["case", plan.passe ? "passe" : "", d === p.date ? "aujourdhui" : "", plan.tableau ? "avec-tournoi" : "",
+    const classes = ["case", plan.passe ? "passe" : "", d === p.date ? "aujourdhui" : "", plan.tableau || plan.equipes ? "avec-tournoi" : "",
       plan.treve ? "treve" : "", d === jourChoisi ? "choisi" : "", actif ? "cliquable" : ""].join(" ");
     const joues = p.resultats.filter(r => r.date === d);
     const contenu = plan.passe ? [...joues.map(r => `<div class="resultat-passe ${r.stade === "vainqueur" ? "gagne" : ""}">${esc(r.tableau)} : ${esc(stadeLisible(r.stade))}</div>`),
       plan.interclubs?.score ? etiquetteIC(plan.interclubs, false) : ""].join("") : [
       plan.tableau ? `<div class="etiquette-tournoi" title="${esc(libelleTournoi(plan.tableau.tournoi))}">${esc(plan.tableau.tournoi.ville)}<span>${plan.tableau.tirage ? `${esc(plan.tableau.tirage.nom)} · TS ${plan.tableau.tirage.teteDeSerie}/${plan.tableau.tirage.inscrits}` : NOMS_DISCIPLINES[plan.tableau.discipline]}</span></div>` : "",
-      plan.interclubs ? etiquetteIC(plan.interclubs, !!plan.tableau) : "",
+      plan.equipes ? `<div class="etiquette-tournoi" title="${esc(libelleTournoi(plan.equipes))}">${esc(plan.equipes.ville)}<span>Par équipes</span></div>` : "",
+      plan.interclubs ? etiquetteIC(plan.interclubs, !!plan.tableau || !!plan.equipes) : "",
       plan.evenement ? `<div class="etiquette-club ${plan.evenement.inscrit ? "inscrit" : ""}" title="${plan.evenement.inscrit ? "Tu es inscrit" : "Événement du club"}">🎉 ${esc(plan.evenement.nom)}</div>` : "",
       plan.stage ? `<div class="etiquette-club inscrit">🏸 Stage</div>` : "",
       plan.annules ? `<div class="discret annule" title="${esc(plan.annules.join(", "))}">⚠️ Créneau annulé</div>` : "",
       plan.treve ? `<div class="discret">Trêve</div>` : "",
       joueurBlesseLe(p, d) ? `<div class="seance blesse">🩹 Blessé</div>` : "",
-      ...(plan.tableau ? [] : plan.seances.map(sp => `<div class="seance ${sp.id === "club-dirige" ? "club" : sp.id === "jeu-libre" ? "midi" : "perso"}">${esc(nomCourt(sp))}</div>`)),
+      ...(plan.tableau || plan.equipes ? [] : plan.seances.map(sp => `<div class="seance ${sp.id === "club-dirige" ? "club" : sp.id === "jeu-libre" ? "midi" : "perso"}">${esc(nomCourt(sp))}</div>`)),
     ].join("");
     cases.push(`<div class="${classes}" ${actif ? `data-action="choisir-jour" data-date="${d}" role="button" tabindex="0"` : ""}>
       <div class="numero">${jourDe(d).getUTCDate()}${plan.exception ? ` <span class="marque" title="Jour réglé à part">●</span>` : ""}</div>${contenu}</div>`);
@@ -490,6 +491,7 @@ function blocProchainsTournois(p: Partie): string {
     .filter(x => x.t.date >= plusJours(p.date, -1))
     .sort((a, b) => a.t.date.localeCompare(b.t.date))
     .slice(0, 5);
+  const equipes = equipesAVenir(p);
   const rangTDJ = classementCircuitJeunes(p);
   const circuits = categorieJeune(p) && p.circuitsJeunes ? Object.entries(p.circuitsJeunes)
     .map(([c, pts]) => `${c === "TDJ" ? "départemental" : "régional"} <b>${pts} pts</b>${c === "TDJ" && rangTDJ ? ` (${rangTDJ.rang === 1 ? "1er" : `${rangTDJ.rang}e`} sur ${rangTDJ.sur}, les 6 premiers en finale)` : ""}`).join(" · ") : "";
@@ -502,8 +504,22 @@ function blocProchainsTournois(p: Partie): string {
         const tirage = ins.tirages?.[d];
         return `<div class="discret">${NOMS_DISCIPLINES[d]} (${dateDuTableau(t, d) === t.date ? "samedi" : "dimanche"}) : ${tirage ? `<b>${esc(tirage.nom)}</b>, tête de série n°${tirage.teteDeSerie} sur ${tirage.inscrits}` : badgeStatut(ins, d)}</div>`;
       }).join("")}
-    </li>`).join("")}</ul>` : `<p class="discret">Aucune inscription. Les inscriptions ouvrent 3 mois avant chaque tournoi : rendez-vous dans l'onglet Tournois.</p>`}
+    </li>`).join("")}</ul>` : ""}
+    ${equipes.length ? `<ul>${equipes.map(({ t, texte }) => `<li><div><b>${dateCourte(t.date)}</b> · ${esc(libelleTournoi(t))}</div><div class="discret">${texte}</div></li>`).join("")}</ul>` : ""}
+    ${prochains.length || equipes.length ? "" : `<p class="discret">Aucune inscription. Les inscriptions ouvrent 3 mois avant chaque tournoi : rendez-vous dans l'onglet Tournois.</p>`}
   </section>`;
+}
+
+/** les tournois par équipes à venir du joueur, avec sa place dans l'équipe */
+function equipesAVenir(p: Partie): { t: Tournoi; texte: string }[] {
+  return (p.equipesTournoi ?? []).flatMap(e => {
+    const t = tournoiDe(p, e.tournoiId);
+    if (!t?.parEquipes || t.date < p.date) return [];
+    const nom = (id: string) => esc(nomComplet(p.effectif.find(m => m.id === id)?.nom ?? "?"));
+    const avec = e.coequipiers.filter(id => id !== e.capitaine).map(nom);
+    const role = e.capitaine === "joueur" ? "tu es capitaine" : `capitaine ${nom(e.capitaine)}`;
+    return [{ t, texte: `Par équipes (${FORMATS_EQUIPE[t.parEquipes.format].libelle.toLowerCase()}) · ${role}${avec.length ? ` · avec ${avec.join(", ")}` : ""}` }];
+  }).sort((a, b) => a.t.date.localeCompare(b.t.date));
 }
 
 /** la date au format 12/10 */
@@ -730,10 +746,10 @@ function blocFormeEtCharge(p: Partie): string {
     <h3 class="titre-section">Charge par semaine</h3>
     ${barresCharge(p, passe, futur)}
     <div class="previsions">
-      ${avenir.length ? `<div><b>Tes prochains tournois, d'après ton programme :</b><ul>${avenir.map(x => {
+      ${avenir.length ? `<div><b>Tes prochains matchs (tournois et interclubs), d'après ton programme :</b><ul>${avenir.map(x => {
         const [txt, ton] = conseil(x.forme);
         return `<li>${dateCourte(x.date)} · ${esc(x.tournoi!)} : forme prévue <b>${x.forme}</b> <span class="badge-statut ${ton}">${txt}</span> <span class="discret">(condition ${x.condition}, fatigue ${x.fatigue})</span></li>`;
-      }).join("")}</ul></div>` : `<p class="discret">Aucun tournoi inscrit dans les 8 prochaines semaines.</p>`}
+      }).join("")}</ul></div>` : `<p class="discret">Ni tournoi ni interclubs dans les 8 prochaines semaines.</p>`}
       <p class="discret">La projection suit ta semaine type, tes jours réglés à part, tes midis et tes tournois inscrits (une journée de tableau compte environ ${3.5} matchs). Modifie ton programme : la courbe se met à jour aussitôt.</p>
     </div>
     <details class="donnees"><summary>Voir les données</summary>
@@ -756,6 +772,8 @@ function ongletEntrainement(p: Partie): string {
     return `<section class="carte panneau-jour">
       <h2>${dateLongue(jour)}${plan.exception ? ` <span class="pastille">réglé à part</span>` : ""}</h2>
       ${plan.tableau ? `<p class="avec-tournoi-texte">Tournoi : ${esc(libelleTournoi(plan.tableau.tournoi))}, ${NOMS_DISCIPLINES[plan.tableau.discipline].toLowerCase()}. Pas d'entraînement ce jour-là.</p>` : ""}
+      ${plan.equipes ? `<p class="avec-tournoi-texte">Tournoi par équipes : ${esc(libelleTournoi(plan.equipes))}. Toute la journée, pas d'entraînement.</p>` : ""}
+      ${plan.interclubs && !plan.interclubs.score ? `<p class="avec-tournoi-texte">Interclubs ${esc(plan.interclubs.division)} : équipe ${plan.interclubs.equipe} ${plan.interclubs.domicile ? "contre" : "chez"} ${esc(plan.interclubs.adversaire)}.</p>` : ""}
       ${plan.seances.filter(s => s.theme).map(s => `<p class="discret">Thème de la séance du club : <b>${esc(s.theme!.nom)}</b></p>`).join("")}
       <div class="jour edition">${editeurJour(p, js, prog.creneaux, prog.perso, `date-${jour}`)}</div>
       ${plan.exception ? `<button data-action="jour-type" data-date="${jour}">Revenir à la semaine type</button>` : `<p class="discret">Modifier ce jour le règle à part, sans toucher à la semaine type.</p>`}
@@ -1107,6 +1125,7 @@ function blocMesInscriptions(p: Partie): string {
     .map(ins => ({ ins, t: tournoiDe(p, ins.tournoiId)! }))
     .filter(x => x.t.date >= plusJours(p.date, -1))
     .sort((a, b) => a.t.date.localeCompare(b.t.date));
+  const equipes = equipesAVenir(p);
   return `<section class="carte mes-inscriptions">
     <h2>Mes prochains tournois</h2>
     ${aVenir.length ? `<table class="table-tournois">
@@ -1122,7 +1141,11 @@ function blocMesInscriptions(p: Partie): string {
         }).join("")}</td>
         <td>${ins.disciplines.map(d => ins.tirages?.[d] ? `<div>${esc(ins.tirages[d]!.nom)}, TS ${ins.tirages[d]!.teteDeSerie}/${ins.tirages[d]!.inscrits}</div>` : "").join("") || `<span class="discret">la semaine du tournoi</span>`}</td>
       </tr>`).join("")}
-    </table>` : `<p class="discret">Aucune inscription à venir.</p>`}
+    </table>` : ""}
+    ${equipes.length ? `<table class="table-tournois"><tr><th>Tournoi par équipes</th><th>Date</th><th>Équipe</th></tr>
+      ${equipes.map(({ t, texte }) => `<tr><td><a href="#tournoi-${t.id}" class="lien-tournoi" data-action="voir-tournoi" data-tournoi="${t.id}">${esc(libelleTournoi(t))}</a></td><td>${datesTournoi(t)}</td><td>${texte}</td></tr>`).join("")}
+    </table>` : ""}
+    ${aVenir.length || equipes.length ? "" : `<p class="discret">Aucune inscription à venir.</p>`}
   </section>`;
 }
 

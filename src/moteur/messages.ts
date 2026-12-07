@@ -505,12 +505,12 @@ export function messageRetourBlessure(nomJoueur: string, date: string): Message 
 }
 
 /** un ami monte une équipe pour un tournoi par équipes et invite le joueur */
-export function messageInvitationEquipe(capitaine: MembreClub, autres: readonly MembreClub[], nomJoueur: string, nomTournoi: string, dateTournoi: string, tournoiId: string, date: string): Message {
+export function messageInvitationEquipe(capitaine: MembreClub, autres: readonly MembreClub[], nomJoueur: string, nomTournoi: string, dateTournoi: string, tournoiId: string, date: string, note = ""): Message {
   const cle = `${tournoiId}|invitation-equipe`;
   const avec = autres.length ? ` avec ${autres.map(x => prenomDe(x.nom)).join(" et ")}` : "";
   return message({
     date, canal: "whatsapp", fil: capitaine.id, titreFil: capitaine.nom, de: capitaine.nom, heure: heureDe(cle, 12, 22),
-    texte: `Hello ${prenomDe(nomJoueur)} ! Je monte une équipe pour le ${nomTournoi} le ${Number(dateTournoi.slice(8, 10))}/${dateTournoi.slice(5, 7)}${avec}. Tu viens avec nous ? 🏸`,
+    texte: `Hello ${prenomDe(nomJoueur)} ! Je monte une équipe pour le ${nomTournoi} le ${Number(dateTournoi.slice(8, 10))}/${dateTournoi.slice(5, 7)}${avec}. Tu viens avec nous ? 🏸${note ? ` ${note}` : ""}`,
     choix: [{ id: "oui", libelle: "Carrément, inscris-moi !" }, { id: "non", libelle: "Pas cette fois" }],
     action: { type: "equipe", tournoiId, capitaine: capitaine.id, coequipiers: [capitaine.id, ...autres.map(x => x.id)] },
   }, cle);
