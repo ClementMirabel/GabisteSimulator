@@ -40,7 +40,7 @@ import { complementarite, styleDeNom, styleProche, talentsDuStyle, type StyleJeu
 import { MOTIVATION, MOTIVATION_BASSE, MOTIVATION_DEPART, MOTIVATION_HABITUELLE, MOTIVATION_HAUTE, RETOUR_PAR_JOUR, SEUIL_ROUTINE, borneMotivation, effetMatch, multiplicateurXp } from "./motivation.ts";
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
 import { CALENDRIER_REGIONAL, DONNEES_CLUB } from "./donnees.ts";
-import { PROFILS_REGIONAUX, profilRegional, reservoirAvecLeClub, type ProfilRegional } from "./regional.ts";
+import { PROFILS_REGIONAUX, affiniteDePartenaire, enRetrait, profilRegional, reservoirAvecLeClub, type ProfilRegional } from "./regional.ts";
 import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
@@ -110,6 +110,21 @@ export interface Partenaire {
 
 /** partenaire demandé à l'inscription : un membre du club, ou « au choix » (recherche de partenaire) */
 export type ChoixPartenaire = string;
+
+/** un partenaire de tournoi qui joue dans un autre club : on le retrouve en tournoi, jamais au club ni en interclubs */
+export interface PartenaireExterieur {
+  id: string;
+  nom: string;
+  genre: Genre;
+  club: string;
+  cotes: Cotes;
+  niveau: Cotes;
+  /** la discipline où vous jouez ensemble */
+  tableau: "double" | "mixte";
+}
+
+/** un partenaire d'un autre club est déjà pris un week-end sur deux environ (inscrit ailleurs, pas venu) */
+export const CHANCE_EXTERIEUR_LIBRE = 0.55;
 export const AU_CHOIX = "choix";
 
 /** tirage d'un tableau, connu la semaine du tournoi */
@@ -326,6 +341,11 @@ export interface Partie {
   interclubs: Interclubs;
   /** affinité avec les membres du club */
   relations: Relations;
+  /**
+   * partenaires de tournoi d'autres clubs (membre incarné : ses partenaires habituels dans la base régionale) ;
+   * leur affinité vit dans `relations`, sous leur identifiant « ext-… »
+   */
+  exterieurs?: PartenaireExterieur[];
   /** téléphone : mails, SMS et WhatsApp reçus */
   messages?: Message[];
   /** relation avec l'entraîneur (confiance, présence) */
@@ -785,7 +805,7 @@ export function inscrire(p: Partie, tournoiId: string, disciplines: Discipline[]
   const journalRefus: Evenement[] = [];
   for (const d of choix.filter(x => x !== "simple")) {
     const voulu = partenaires[d] ?? avant?.partenaires?.[d] ?? AU_CHOIX;
-    if (voulu !== AU_CHOIX && !partenairesPossibles(p, t, d).some(m => m.id === voulu))
+    if (voulu !== AU_CHOIX && !partenairesPossibles(p, t, d).some(m => m.id === voulu) && !exterieursPossibles(p, t, d).some(x => x.id === voulu))
       throw new Error(`ce partenaire ne peut pas jouer le ${NOMS_DISCIPLINES[d]} avec toi à ce tournoi`);
     // un membre déjà inscrit avec son partenaire habituel refuse : on cherche quelqu'un au choix
     const membre = voulu !== AU_CHOIX && avant?.partenaires?.[d] !== voulu ? p.effectif.find(m => m.id === voulu) : undefined;
@@ -859,6 +879,34 @@ export function partenairesPossibles(p: Partie, t: Tournoi, d: Discipline): Memb
       && !refusPaire(t, { classement: p.classements[d], cote: p.cotes[d] }, { classement: classementsMembre(m)[d], cote: m.cotes[d] }))
     .sort((a, b) => (p.relations[b.id]?.affinite ?? 0) - (p.relations[a.id]?.affinite ?? 0));
 }
+
+/** les partenaires d'autres clubs avec qui le joueur peut s'inscrire à ce tournoi, dans leur discipline commune */
+export function exterieursPossibles(p: Partie, t: Tournoi, d: Discipline): PartenaireExterieur[] {
+  return exterieursDuTournoi(p, t, d).filter(x => !x.raison).map(x => x.partenaire);
+}
+
+/** les partenaires d'autres clubs qui ne peuvent pas jouer ce tournoi, avec la raison */
+export const exterieursEmpeches = (p: Partie, t: Tournoi, d: Discipline): { partenaire: PartenaireExterieur; raison: string }[] =>
+  exterieursDuTournoi(p, t, d).filter((x): x is { partenaire: PartenaireExterieur; raison: string } => !!x.raison);
+
+function exterieursDuTournoi(p: Partie, t: Tournoi, d: Discipline): { partenaire: PartenaireExterieur; raison: string | null }[] {
+  if (d === "simple" || t.jeunes || t.parEquipes) return [];
+  return (p.exterieurs ?? [])
+    .filter(x => x.tableau === d && (p.relations?.[x.id]?.affinite ?? 0) >= SEUIL_PARTENAIRE)
+    .map(x => ({
+      partenaire: x,
+      // un partenaire en retrait (changement de vie) joue bien moins : libre un week-end sur quatre environ
+      raison: aleaDeCle(`${p.graine}|${t.id}|${x.id}|libre`) >= CHANCE_EXTERIEUR_LIBRE * (enRetraitParNom(x.nom) ? 0.45 : 1) ? "déjà pris ce week-end"
+        : refusPaire(t, { classement: p.classements[d], cote: p.cotes[d] }, { classement: classementDeCote(x.cotes[d], x.genre, d), cote: x.cotes[d] }),
+    }))
+    .sort((a, b) => (p.relations[b.partenaire.id]?.affinite ?? 0) - (p.relations[a.partenaire.id]?.affinite ?? 0));
+}
+
+const enRetraitParNom = (nom: string) => { const r = profilRegional(nom); return !!r && enRetrait(r); };
+
+/** le nom d'un partenaire choisi (membre du club ou d'un autre club), ou null */
+export const nomDuPartenaire = (p: Partie, id: string): string | null =>
+  p.effectif.find(m => m.id === id)?.nom ?? (() => { const x = p.exterieurs?.find(e => e.id === id); return x ? `${x.nom} (${x.club})` : null; })();
 
 /**
  * les membres qui accepteraient de jouer avec le joueur (affinité suffisante, bon genre) mais ne peuvent pas
@@ -1242,6 +1290,9 @@ function tirer(h: Hasard, p: Partie, t: Tournoi, d: Discipline, choix: ChoixPart
     const membre = p.effectif.find(m => m.id === choix && !blessureDuMembre(p, m.id, dateDuTableau(t, d)));
     // synergie de la paire : l'affinité, et la complémentarité des styles de jeu
     if (membre) return { nom: membre.nom, cote: membre.cotes[d], niveau: membre.niveau[d], id: membre.id, synergie: synergie(p.relations?.[membre.id]?.affinite ?? 0) + complementariteAvec(p, membre.nom) };
+    // un partenaire d'un autre club, avec qui le joueur a l'habitude de jouer
+    const ext = p.exterieurs?.find(x => x.id === choix);
+    if (ext) return { nom: ext.nom, cote: ext.cotes[d], niveau: ext.niveau[d], id: ext.id, synergie: synergie(p.relations?.[ext.id]?.affinite ?? 0) + complementariteAvec(p, ext.nom) };
     // partenaire trouvé au choix : un inconnu d'à peu près le même niveau, et une paire qui ne se connaît pas
     const cote = Math.max(400, p.cotes[d] + entier(h, -150, 150));
     const genre = d === "mixte" ? (p.joueur.genre === "homme" ? "femme" : "homme") : p.joueur.genre;
@@ -3442,9 +3493,30 @@ function relationsDeDepart(membre: MembreClub, effectif: readonly MembreClub[], 
   for (const q of regional?.partenaires ?? []) {
     const nom = PROFILS_REGIONAUX[q.index]?.nom;
     const m = nom && effectif.find(x => x.nom === nom);
-    if (m) lier(m.id, Math.min(85, Math.round(35 + 1.5 * q.matchs)), 10, q.matchs);
+    if (m) lier(m.id, affiniteDePartenaire(q.matchs, q.saison), 10, q.matchs);
   }
   return relations;
+}
+
+/**
+ * ses partenaires de tournoi qui jouent dans d'autres clubs (base régionale) : au moins 5 matchs ensemble,
+ * dans la discipline où ils jouent (double entre joueurs du même genre, mixte avec l'autre) ; affinité selon
+ * les matchs ensemble, comme pour un membre
+ */
+function partenairesExterieurs(nom: string, genre: Genre, regional: ProfilRegional | undefined, graine: number): { partenaire: PartenaireExterieur; relation: Relations[string] }[] {
+  const membres = new Set(DONNEES_CLUB.membres.flatMap(m => (m.anonyme ? [] : [m.nom])));
+  const h = creerHasard(graine ^ 0x5e17);
+  return (regional?.partenaires ?? []).flatMap(q => {
+    const x = PROFILS_REGIONAUX[q.index];
+    // trop ancien (vous ne jouez plus ensemble depuis des saisons) : on a perdu le contact
+    if (!x || x.nom === nom || membres.has(x.nom) || x.club === "GAB38" || !x.club || q.matchs < 5 || affiniteDePartenaire(q.matchs, q.saison) < SEUIL_PARTENAIRE) return [];
+    if ((q.tableau === "mixte") === (x.genre === genre)) return [];
+    const niveau = Object.fromEntries(DISCIPLINES.map(d => [d, Math.max(400, Math.round(x.cotes[d] + gaussienne(h, 0, 80)))])) as Cotes;
+    return [{
+      partenaire: { id: `ext-${x.id}`, nom: x.nom, genre: x.genre, club: x.club, cotes: { ...x.cotes }, niveau, tableau: q.tableau },
+      relation: { affinite: affiniteDePartenaire(q.matchs, q.saison), seances: 0, matchs: q.matchs },
+    }];
+  });
 }
 
 /** les membres du club qu'on peut incarner (profils publics) */
@@ -3463,6 +3535,7 @@ export function incarnerMembre(nomMembre: string, graine: number): Partie {
   // son profil dans la région : ses points forts et faibles, ses partenaires de tournoi, ce qu'on dit de son jeu
   const regional = profilRegional(reel.nom);
   const attributsReels = attributsPourCotes(cotesReelles, reel.genre, regional?.ecarts);
+  const exterieurs = partenairesExterieurs(reel.nom, reel.genre, regional, graine);
   // son style : celui qui ressemble le plus à son jeu (ses points forts et faible en découlent)
   const base = nouvellePartie({ nom: reel.nom, genre: reel.genre, attributs: attributsReels, style: styleProche(attributsReels) }, graine);
   const membre = base.effectif.find(m => m.nom === reel.nom)!;
@@ -3482,7 +3555,8 @@ export function incarnerMembre(nomMembre: string, graine: number): Partie {
       { date: base.date, type: "saison", texte: `Tu reprends la saison de ${reel.nom}, classé${reel.genre === "femme" ? "e" : ""} ${formatClassements(classements)}${membre.equipe ? `, en équipe ${membre.equipe}` : ""}.` },
       ...(regional?.etiquettes.length ? [{ date: base.date, type: "info" as const, texte: `Ce qu'on dit de ton jeu dans la région : ${regional.etiquettes.join(", ").toLowerCase()}.` }] : []),
     ],
-    relations: relationsDeDepart(membre, effectif, regional),
+    relations: { ...relationsDeDepart(membre, effectif, regional), ...Object.fromEntries(exterieurs.map(x => [x.partenaire.id, x.relation])) },
+    exterieurs: exterieurs.map(x => x.partenaire),
   };
   // ses créneaux habituels (trois séances encadrées au plus)
   const ouverts = creneauxOuverts(p0).map(c => c.id);

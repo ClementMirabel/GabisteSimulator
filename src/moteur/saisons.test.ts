@@ -120,3 +120,31 @@ describe("incarner un membre avec son profil régional", () => {
     expect(p.journal.some(e => e.texte.startsWith("Ce qu'on dit de ton jeu"))).toBe(true);
   });
 });
+
+describe("partenaires d'autres clubs", () => {
+  it("le membre incarné retrouve ses partenaires habituels d'autres clubs : proposés, pas toujours libres, on joue avec eux", async () => {
+    const { avancerJourAuto, exterieursEmpeches, exterieursPossibles, incarnerMembre, inscriptionA, inscrire, membresIncarnables, tournoisAVenir } = await import("./partie");
+    const { plusJours } = await import("./calendrier");
+    // un membre qui a un partenaire de double régulier dans un autre club
+    let p = null as unknown as Awaited<ReturnType<typeof incarnerMembre>>;
+    for (const m of membresIncarnables()) {
+      if (m.jeune || m.cotes.some(c => !c)) continue;
+      const q = incarnerMembre(m.nom, 1);
+      if (q.exterieurs?.some(x => x.tableau === "double" && (q.relations[x.id]?.affinite ?? 0) >= 45)) { p = q; break; }
+    }
+    expect(p).toBeTruthy();
+    const ext = p.exterieurs!.find(x => x.tableau === "double" && p.relations[x.id].affinite >= 45)!;
+    expect(ext.club).not.toBe("GAB38");
+    expect(p.effectif.some(m => m.nom === ext.nom)).toBe(false);
+    // sur les tournois à venir, il est tantôt libre, tantôt déjà pris
+    const tournois = tournoisAVenir(p).filter(t => t.disciplines.includes("double") && t.date > plusJours(p.date, 14) && !t.unJour);
+    const libres = tournois.filter(t => exterieursPossibles(p, t, "double").some(x => x.id === ext.id));
+    expect(libres.length).toBeGreaterThan(0);
+    expect(tournois.some(t => exterieursEmpeches(p, t, "double").some(x => x.partenaire.id === ext.id && /déjà pris/.test(x.raison)))).toBe(true);
+    // on s'inscrit avec lui ; le tirage le met à côté du joueur
+    const t = libres[0];
+    p = inscrire(p, t.id, ["double"], { double: ext.id });
+    while (p.date < plusJours(t.date, -5)) p = avancerJourAuto(p);
+    expect(inscriptionA(p, t.id)!.tirages?.double?.partenaire?.nom).toBe(ext.nom);
+  }, 120000);
+});

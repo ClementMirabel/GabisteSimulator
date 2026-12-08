@@ -24,7 +24,7 @@ import {
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
   conflitsInterclubs, pressionDuProchainMatch, categorieJeune, placerPointJoueur, incarnerMembre, membresIncarnables, classementCircuitJeunes, commencerMatchIC, jouerSetIC, finirMatchEnCoursIC, ficheAdversaireIC, tableauxDeTournoi, rencontreAVenir,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
-  AU_CHOIX, partenairesEmpeches, bilanJourneeEquipes, jouerRencontreDuJourEquipes, prochaineRencontreEquipes, terminerJourneeEquipes, enJournee, partenairesPossibles, projeterForme, type RencontreDuJour, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau, type RencontreAffichee,
+  AU_CHOIX, exterieursEmpeches, exterieursPossibles, nomDuPartenaire, partenairesEmpeches, bilanJourneeEquipes, jouerRencontreDuJourEquipes, prochaineRencontreEquipes, terminerJourneeEquipes, enJournee, partenairesPossibles, projeterForme, type RencontreDuJour, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau, type RencontreAffichee,
 } from "../moteur/partie.ts";
 import { EXERCICES_PERSO, MAX_SEANCES_PERSO_SEMAINE, chargeDe, typeSeance, type SeanceProgrammee } from "../moteur/seances.ts";
 import { libelleTete, type MatchJoue, type Participant } from "../moteur/tournoi.ts";
@@ -965,8 +965,8 @@ function ligneTournoi(p: Partie, t: Tournoi): string {
     if (d === "simple" || !cochable(d)) {
       const choisi = ins?.partenaires?.[d];
       if (!choisi) return "";
-      const m = p.effectif.find(x => x.id === choisi);
-      return `<span class="partenaire-choisi">avec ${m ? esc(nomComplet(m.nom)) : "un partenaire au choix"}</span>`;
+      const nom = choisi !== AU_CHOIX ? nomDuPartenaire(p, choisi) : null;
+      return `<span class="partenaire-choisi">avec ${nom ? esc(nomComplet(nom)) : "un partenaire au choix"}</span>`;
     }
     const possibles = partenairesPossibles(p, t, d);
     const actuel = partenaireDe(d);
@@ -975,9 +975,12 @@ function ligneTournoi(p: Partie, t: Tournoi): string {
       ${possibles.map(m => `<option value="${m.id}" ${actuel === m.id ? "selected" : ""}>${esc(nomComplet(m.nom))} · ${classementsMembre(m)[d]} ${m.cotes[d]} · affinité ${Math.round(p.relations[m.id]?.affinite ?? 0)}</option>`).join("")}
       ${(() => {
         // ceux qui t'apprécient mais ne peuvent pas jouer ce tournoi : visibles, grisés, avec la raison
-        const empeches = partenairesEmpeches(p, t, d);
-        return empeches.length ? `<optgroup label="Indisponibles pour ce tournoi">${empeches.map(({ membre: m, raison }) =>
-          `<option disabled>${esc(nomComplet(m.nom))} · ${esc(raison)}</option>`).join("")}</optgroup>` : "";
+        const exterieurs = exterieursPossibles(p, t, d);
+        const empeches = [...partenairesEmpeches(p, t, d).map(x => ({ nom: x.membre.nom, raison: x.raison })),
+          ...exterieursEmpeches(p, t, d).map(x => ({ nom: `${x.partenaire.nom} (${x.partenaire.club})`, raison: x.raison }))];
+        return (exterieurs.length ? `<optgroup label="Partenaires d'autres clubs">${exterieurs.map(x =>
+          `<option value="${x.id}" ${actuel === x.id ? "selected" : ""}>${esc(nomComplet(x.nom))} (${esc(x.club)}) · ${classementDeCote(x.cotes[d], x.genre, d)} ${x.cotes[d]} · affinité ${Math.round(p.relations[x.id]?.affinite ?? 0)}</option>`).join("")}</optgroup>` : "")
+          + (empeches.length ? `<optgroup label="Indisponibles pour ce tournoi">${empeches.map(x => `<option disabled>${esc(nomComplet(x.nom))} · ${esc(x.raison)}</option>`).join("")}</optgroup>` : "");
       })()}
     </select>`;
   };
@@ -1195,8 +1198,8 @@ function blocMesInscriptions(p: Partie): string {
         <td>${ins.envoyee ? `Inscription envoyée le ${dateJJMM(ins.envoyee)}` : ""}</td>
         <td>${ins.disciplines.map(d => {
           const choisi = ins.partenaires?.[d];
-          const m = choisi && choisi !== AU_CHOIX ? p.effectif.find(x => x.id === choisi) : null;
-          return `<div class="statut-discipline">${NOMS_DISCIPLINES[d]} ${badgeStatut(ins, d)}${choisi ? ` <span class="discret">avec ${m ? esc(nomComplet(m.nom)) : "partenaire au choix"}</span>` : ""}</div>`;
+          const nom = choisi && choisi !== AU_CHOIX ? nomDuPartenaire(p, choisi) : null;
+          return `<div class="statut-discipline">${NOMS_DISCIPLINES[d]} ${badgeStatut(ins, d)}${choisi ? ` <span class="discret">avec ${nom ? esc(nomComplet(nom)) : "partenaire au choix"}</span>` : ""}</div>`;
         }).join("")}</td>
         <td>${ins.disciplines.map(d => ins.tirages?.[d] ? `<div>${esc(ins.tirages[d]!.nom)}, TS ${ins.tirages[d]!.teteDeSerie}/${ins.tirages[d]!.inscrits}</div>` : "").join("") || `<span class="discret">la semaine du tournoi</span>`}</td>
       </tr>`).join("")}

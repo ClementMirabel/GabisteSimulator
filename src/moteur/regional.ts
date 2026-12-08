@@ -15,7 +15,7 @@ import donnees from "../donnees/joueurs-regionaux.json" with { type: "json" };
 interface JoueurCompact {
   i: string; n: string; g: "H" | "F"; c: string | null; d: string | null;
   k: [number, number, number]; e: number[]; a: number[]; t: number | null;
-  p: [number, "D" | "M", number][];
+  p: [number, "D" | "M", number, number?][];
 }
 
 export interface ProfilRegional {
@@ -30,7 +30,8 @@ export interface ProfilRegional {
   /** écarts d'attributs par rapport à son niveau (cachés, révélés par le repérage) */
   ecarts: Partial<Record<Attribut, number>>;
   tournoisParSaison: number;
-  partenaires: { index: number; tableau: "double" | "mixte"; matchs: number }[];
+  /** partenaires habituels : dernière saison ensemble (année de septembre) quand l'export la donne */
+  partenaires: { index: number; tableau: "double" | "mixte"; matchs: number; saison?: number }[];
 }
 
 const brut = donnees as unknown as { attributs: Attribut[]; etiquettes: string[]; joueurs: JoueurCompact[]; clubs?: Record<string, [string, string]> };
@@ -45,11 +46,24 @@ export const PROFILS_REGIONAUX: readonly ProfilRegional[] = brut.joueurs.map(j =
   etiquettes: j.e.map(n => brut.etiquettes[n]),
   ecarts: Object.fromEntries(brut.attributs.map((a, n) => [a, j.a[n]]).filter(([, v]) => v)),
   tournoisParSaison: j.t ?? 3,
-  partenaires: j.p.map(([index, t, matchs]) => ({ index, tableau: t === "M" ? "mixte" : "double", matchs })),
+  partenaires: j.p.map(([index, t, matchs, saison]) => ({ index, tableau: t === "M" ? "mixte" : "double", matchs, ...(saison ? { saison } : {}) })),
 }));
 
 const PAR_NOM = new Map<string, ProfilRegional>();
 for (const p of PROFILS_REGIONAUX) if (!PAR_NOM.has(p.nom)) PAR_NOM.set(p.nom, p);
+
+/** saison des données régionales (année de septembre) : la première saison du jeu */
+export const SAISON_DES_DONNEES = 2026;
+
+/**
+ * l'affinité de départ avec un partenaire de tournoi : selon les matchs joués ensemble, moins 15 par saison
+ * écoulée depuis la dernière fois (on perd le contact)
+ */
+export const affiniteDePartenaire = (matchs: number, saison?: number, saisonDuJeu = 0): number =>
+  Math.max(0, Math.min(85, Math.round(35 + 1.5 * matchs)) - 15 * Math.max(0, SAISON_DES_DONNEES + saisonDuJeu - (saison ?? SAISON_DES_DONNEES)));
+
+/** un joueur qui s'est mis en retrait (changement de vie, baisse d'activité) : il joue moins de tournois */
+export const enRetrait = (p: ProfilRegional): boolean => p.etiquettes.some(e => /en retrait/i.test(e));
 
 /** le profil d'un joueur de la région d'après son nom (tel qu'il apparaît sur myffbad) */
 export const profilRegional = (nom: string): ProfilRegional | undefined => PAR_NOM.get(nom);
