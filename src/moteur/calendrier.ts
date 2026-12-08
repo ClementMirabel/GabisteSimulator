@@ -52,6 +52,8 @@ export interface Tournoi {
   gab?: boolean;
   /** tournoi d'une journée : tous les tableaux le samedi (0) ou le dimanche (1) */
   unJour?: 0 | 1;
+  /** jours entre la clôture des inscriptions et le tournoi, quand l'organisateur l'annonce (sinon CLOTURE_INSCRIPTIONS) */
+  clotureJours?: number;
   /** réservé aux vétérans (35 ans et plus) */
   veterans?: boolean;
   /** tournoi par équipes (une journée, le samedi) : format des équipes et nombre d'équipes ; pas de tableau individuel */
@@ -62,7 +64,7 @@ export interface Tournoi {
 export const OUVERTURE_INSCRIPTIONS = 91;
 export const CLOTURE_INSCRIPTIONS = 10;
 export const ouvertureInscriptions = (t: Tournoi) => plusJours(t.date, -OUVERTURE_INSCRIPTIONS);
-export const clotureInscriptions = (t: Tournoi) => plusJours(t.date, -CLOTURE_INSCRIPTIONS);
+export const clotureInscriptions = (t: Tournoi) => plusJours(t.date, -(t.clotureJours ?? CLOTURE_INSCRIPTIONS));
 
 /**
  * jour où se joue chaque discipline (0 = samedi, 1 = dimanche) : avec les
@@ -303,9 +305,12 @@ export function seriesDesNiveaux(niveaux: readonly [Classement, Classement]): Cl
 const LYON = { lat: 45.764, lon: 4.836 };
 const enMetropoleLyonnaise = (x: { lat: number; lon: number }) => distanceKm(LYON, x) < 25;
 
+/** les séries d'un vrai tournoi : celles que l'organisateur annonce, sinon déduites des niveaux qu'on y croise */
+const seriesDuRegional = (r: TournoiRegional): Classement[] => (r.series?.length ? [...r.series] : seriesDesNiveaux(r.niveaux));
+
 /** deux tournois visent le même public : séries communes pour l'essentiel, une discipline commune, même catégorie vétérans */
 function memePublic(a: TournoiRegional, b: TournoiRegional): boolean {
-  const sa = seriesDesNiveaux(a.niveaux), sb = seriesDesNiveaux(b.niveaux);
+  const sa = seriesDuRegional(a), sb = seriesDuRegional(b);
   const communes = sa.filter(c => sb.includes(c)).length;
   return a.veterans === b.veterans && a.disciplines.some(d => b.disciplines.includes(d)) && communes >= Math.min(sa.length, sb.length) / 2;
 }
@@ -320,7 +325,7 @@ function memePublic(a: TournoiRegional, b: TournoiRegional): boolean {
 function weekendsDesRegionaux(regionaux: readonly TournoiRegional[], saison: number, weekendsIC: readonly string[]): Map<TournoiRegional, string> {
   const valable = (d: string) => d >= debutSaison(saison) && d <= finSaison(saison) && !enTreve(d) && !enTreve(plusJours(d, 1));
   const ic = new Set(weekendsIC);
-  const auDessusD7 = (r: TournoiRegional) => seriesDesNiveaux(r.niveaux).some(c => rangClassement(c) > rangClassement("D7"));
+  const auDessusD7 = (r: TournoiRegional) => seriesDuRegional(r).some(c => rangClassement(c) > rangClassement("D7"));
   const places = new Map<TournoiRegional, string>();
   const ordre = [...regionaux].sort((a, b) => b.saisons - a.saisons);
   for (const r of ordre) {
@@ -342,11 +347,15 @@ function placerRegionaux(h: Hasard, regionaux: readonly TournoiRegional[], saiso
     if (!date) return [];
     const reel: TournoiReel = {
       nom: r.nom, date, ville: r.ville, lat: r.lat, lon: r.lon, joueursClub: 0, disciplines: r.disciplines.length ? r.disciplines : ["simple", "double"],
-      series: seriesDesNiveaux(r.niveaux), ...(r.jours === 1 ? { unJour: r.dimanche ? 1 : 0 } : {}), ...(r.veterans ? { veterans: true } : {}),
+      series: seriesDuRegional(r), ...(r.jours === 1 ? { unJour: r.dimanche ? 1 : 0 } : {}), ...(r.veterans ? { veterans: true } : {}),
     };
     const t = genererTournoi(h, date, i, reel);
     // les joueurs du club vont surtout aux tournois proches
-    return [{ ...t, id: `reg-${date}-${i}`, joueursClub: r.distance < 25 ? entier(h, 3, 25) : r.distance < 70 ? entier(h, 0, 8) : entier(h, 0, 3) }];
+    return [{
+      ...t, id: `reg-${date}-${i}`, joueursClub: r.distance < 25 ? entier(h, 3, 25) : r.distance < 70 ? entier(h, 0, 8) : entier(h, 0, 3),
+      // la clôture annoncée par l'organisateur, si elle est plausible
+      ...(r.cloture != null && r.cloture >= 3 && r.cloture <= 45 ? { clotureJours: r.cloture } : {}),
+    }];
   });
 }
 

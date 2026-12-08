@@ -84,6 +84,10 @@ export interface TournoiRegional {
   disciplines: Discipline[];
   /** niveaux des joueurs qu'on y croise (premier et dernier décile) */
   niveaux: [Classement, Classement];
+  /** séries annoncées par l'organisateur (page de détail du tournoi), du plus faible au plus fort */
+  series?: Classement[];
+  /** jours entre la clôture des inscriptions et le premier jour du tournoi (page de détail) */
+  cloture?: number;
   veterans: boolean;
   saisons: number;
 }
