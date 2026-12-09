@@ -47,7 +47,7 @@ import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
   messageConnaissance, messageInvitationVerre, messageVerreApresIC, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
-  PRESIDENT, messageFinaleJeunes, messageSondagePresence, messageRefusTournoi, messageRefusDiscipline, messageRefusCercle, messageAnnulation, messageEvenement, messageStage, messagePlanningJeunes, messageRenfort, messagePropositionTournoi,
+  PRESIDENT, messageFinaleJeunes, messageSondagePresence, messagePropositionDeplacement, messageRefusTournoi, messageRefusDiscipline, messageRefusCercle, messageAnnulation, messageEvenement, messageStage, messagePlanningJeunes, messageRenfort, messagePropositionTournoi,
   messageInvitationCreneau, reponseInvitationCreneau, texteDemandeCreneaux, reponseDemandeCreneaux,
   filEquipe, messagesAbsenceIC, messageMotivation, messageRefusPartenaire, messageVoyage, messageBlessure, messageComposition, messageDepannage, messageInvitationEquipe, messageCapitanat, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
   prenomDe,
@@ -912,6 +912,8 @@ export function partenaireDejaPris(p: Partie, t: Tournoi, d: Discipline, m: Memb
  * Un ami motive un peu, des matchs déjà joués ensemble aussi.
  */
 export function membreJoueCeTournoi(p: Partie, t: Tournoi, m: MembreClub): boolean {
+  // le week-end déplacement club : presque tout le club y va
+  if (estTournoiDuDeplacement(p, t)) return aleaDeCle(`${p.graine}|${t.id}|${m.id}|envie`) < 0.9;
   const r = p.relations?.[m.id];
   const chance = Math.min(0.95, Math.min(0.9, 0.08 + activiteTournois(m) / 10) + 0.2 * auDelaDuSeuil(r?.affinite ?? 0) + 0.1 * Math.min(1, (r?.matchs ?? 0) / 12));
   return aleaDeCle(`${p.graine}|${t.id}|${m.id}|envie`) < chance;
@@ -1630,7 +1632,7 @@ function preparerJournee(p: Partie, date: string): Partie {
     mental: {
       sangFroid: p.etat.attributs.sangFroid, experience: experienceDuJoueur(p).tournoi, ...(t.gab ? { domicile: true } : {}), ...(ins.coach ? { coach: true } : {}),
     },
-    ajustementJour: (verreLaVeille(p, date) ? MALUS_VERRE_VEILLE : 0) + (auDeplacementClub(p, t) ? BOOST_DEPLACEMENT : 0) + effetMatch(p.motivation ?? MOTIVATION_DEPART),
+    ajustementJour: (verreLaVeille(p, date) ? MALUS_VERRE_VEILLE : 0) + encouragementDuClub(p, t) + effetMatch(p.motivation ?? MOTIVATION_DEPART),
   };
   const cfg: ConfigTableau = {
     nom: tirage.nom, discipline: d, genre: p.joueur.genre, series: t.series,
@@ -1642,7 +1644,7 @@ function preparerJournee(p: Partie, date: string): Partie {
   const premier = resultat.matchs.findIndex(estMatchDuJoueur);
   const verre = [
     ...(verreLaVeille(p, date) ? [{ date, type: "info" as const, texte: "Le verre d'hier soir se fait sentir : un peu moins frais ce matin." }] : []),
-    ...(auDeplacementClub(p, t) ? [{ date, type: "info" as const, texte: "Week-end déplacement club : tout le GAB est là, l'ambiance te porte !" }] : []),
+    ...(encouragementDuClub(p, t) ? [{ date, type: "info" as const, texte: auDeplacementClub(p, t) ? "Week-end déplacement club : tout le GAB est là, l'ambiance du gîte te porte !" : "Le club est venu en nombre : leurs encouragements te portent !" }] : []),
   ];
   return {
     ...p, hasard: h.etat(), journal: verre.length ? [...p.journal, ...verre] : p.journal,
@@ -3371,6 +3373,7 @@ function gererAgenda(p: Partie, date: string): Partie {
   const gains: { id: string; gain: number }[] = [];
   let relations = p.relations ?? {};
   let suivi = p.entraineur;
+  let moral = 0;
   for (const a of annulationsDeLaSaison(p.graine, saison).filter(x => x.annonce === date)) recus.push(messageAnnulation(a));
   const inscrit = p.agenda ?? { evenements: [], stages: [] };
   // des membres de tout le club, pas seulement ceux de ses créneaux
@@ -3385,11 +3388,17 @@ function gererAgenda(p: Partie, date: string): Partie {
     }
     if (e.date === date && inscrit.evenements.includes(e.id)) {
       const jeune = p.joueur.profil === "jeune";
-      const croises = rencontrer(e.id, e.rencontres, m => (e.femmes ? m.genre === "femme" : true) && (jeune || !m.jeune || e.id === "badnoel"));
+      // au gîte du déplacement : ceux qui jouent le tournoi (des adultes, de tous niveaux), tout un week-end ensemble
+      const auGite = e.id === "deplacement" && tournoi;
+      const croises = auGite
+        ? rencontrer(e.id, e.rencontres, m => !m.jeune && membreJoueCeTournoi(p, tournoi, m) && DISCIPLINES.some(d => peutSInscrire(classementsMembre(m)[d], tournoi)))
+        : rencontrer(e.id, e.rencontres, m => (e.femmes ? m.genre === "femme" : true) && (jeune || !m.jeune || e.id === "badnoel"));
+      const gain = auGite ? GAIN_DEPLACEMENT : GAIN_EVENEMENT;
       const nouveaux = croises.filter(m => !relations[m.id]);
       // une première rencontre : on fait connaissance
-      for (const m of nouveaux) relations = { ...relations, [m.id]: { affinite: AFFINITE_NOUVELLE_RENCONTRE - GAIN_EVENEMENT, seances: 0, matchs: 0 } };
-      gains.push(...croises.map(m => ({ id: m.id, gain: GAIN_EVENEMENT })));
+      for (const m of nouveaux) relations = { ...relations, [m.id]: { affinite: AFFINITE_NOUVELLE_RENCONTRE - gain, seances: 0, matchs: 0 } };
+      gains.push(...croises.map(m => ({ id: m.id, gain })));
+      if (auGite) moral += MORAL_DEPLACEMENT;
       journal.push({ date, type: "relation", texte: `${e.nom} : tu as passé la soirée avec ${croises.map(m => m.nom).join(", ")}${nouveaux.length ? ` (${nouveaux.length} nouvelle${nouveaux.length > 1 ? "s" : ""} connaissance${nouveaux.length > 1 ? "s" : ""})` : ""}.` });
     }
   }
@@ -3411,9 +3420,14 @@ function gererAgenda(p: Partie, date: string): Partie {
       journal.push({ date, type: "info", texte: `${st.nom} terminé : quatre journées avec ${st.entraineur.split(" ")[0]}${croises.length ? `, et du temps passé avec ${croises.map(m => m.nom).join(", ")}` : ""}.` });
     }
   }
-  const q = recevoir({ ...p, relations, ...(suivi ? { entraineur: suivi } : {}), journal: journal.length ? [...p.journal, ...journal] : p.journal }, recus);
-  return rapprocher(q, gains, date);
+  const q = recevoir({ ...p, relations, ...(suivi ? { entraineur: suivi } : {}), ...(moral ? { motivation: borneMotivation((p.motivation ?? MOTIVATION_DEPART) + moral) } : {}),
+    journal: journal.length ? [...p.journal, ...journal] : p.journal }, recus);
+  return proposerDeplacement(rapprocher(q, gains, date), date);
 }
+
+/** affinité gagnée avec chaque membre au gîte du déplacement (un week-end entier), et le moral au retour */
+export const GAIN_DEPLACEMENT = 10;
+export const MORAL_DEPLACEMENT = 6;
 
 // ---------------------------------------------------------------- filière jeunes
 
@@ -3458,9 +3472,40 @@ export function evenementsDe(p: Partie) {
   return evenementsDeLaSaison(p.saison ?? 0).map(e => (e.id === "deplacement" && t ? { ...e, date: t.date, fin: plusJours(t.date, 1) } : e));
 }
 
-/** le joueur joue le tournoi commun du week-end club, auquel il a dit venir */
+/** le joueur joue le tournoi commun du week-end club, auquel il a dit venir (le gîte) */
 export const auDeplacementClub = (p: Partie, t: Tournoi): boolean =>
   (p.agenda?.evenements ?? []).includes("deplacement") && tournoiDuDeplacement(p)?.id === t.id;
+
+/** le tournoi du week-end déplacement club */
+export const estTournoiDuDeplacement = (p: Partie, t: Tournoi): boolean => tournoiDuDeplacement(p)?.id === t.id;
+
+/** l'encouragement du club au tournoi du déplacement, en points de cote : tout le GAB est là, et plus encore pour qui partage le gîte */
+export const ENCOURAGEMENT_CLUB = 15;
+export const encouragementDuClub = (p: Partie, t: Tournoi): number =>
+  !estTournoiDuDeplacement(p, t) ? 0 : auDeplacementClub(p, t) ? BOOST_DEPLACEMENT : ENCOURAGEMENT_CLUB;
+
+/** jours avant le déplacement où des membres proposent au joueur de jouer ensemble */
+export const PROPOSITIONS_DEPLACEMENT = [35, 21];
+
+/**
+ * le déplacement approche : un membre qui y va et apprécie le joueur lui
+ * propose de faire un tableau de double ou de mixte ensemble (le joueur n'y
+ * est pas encore inscrit dans cette discipline, les inscriptions sont ouvertes)
+ */
+function proposerDeplacement(p: Partie, date: string): Partie {
+  const t = tournoiDuDeplacement(p);
+  if (!t) return p;
+  const avant = PROPOSITIONS_DEPLACEMENT.findIndex(j => plusJours(t.date, -j) === date);
+  if (avant < 0) return p;
+  const ins = inscriptionA(p, t.id);
+  const deja = new Set((p.messages ?? []).filter(m => m.action?.type === "voyage" && (m.action as { tournoiId: string }).tournoiId === t.id).map(m => m.fil));
+  for (const d of (["double", "mixte"] as const).filter(x => t.disciplines.includes(x) && !ins?.disciplines.includes(x))) {
+    if (etatInscription(p, t, d) !== "ouverte" || planDuJour(p, dateDuTableau(t, d)).tableau) continue;
+    const m = partenairesPossibles(p, t, d).find(x => !deja.has(x.id) && !partenaireDejaPris(p, t, d, x));
+    if (m) return recevoir(p, [messagePropositionDeplacement(m, p.joueur.nom, { id: t.id, nom: libelleTournoi(t), date: t.date }, NOMS_DISCIPLINES[d], date)]);
+  }
+  return p;
+}
 
 // ---------------------------------------------------------------- les membres proposent des tournois
 

@@ -787,6 +787,21 @@ export function messagePropositionTournoi(m: MembreClub, nomJoueur: string, tour
   }, cle);
 }
 
+/** le week-end déplacement club approche : un membre propose de jouer un tableau ensemble (même action qu'une proposition de tournoi) */
+export function messagePropositionDeplacement(m: MembreClub, nomJoueur: string, tournoi: { id: string; nom: string; date: string }, discipline: string, date: string): Message {
+  const cle = `${date}|${tournoi.id}|deplacement|${m.id}`;
+  return message({
+    date, canal: "whatsapp", fil: m.id, titreFil: m.nom, de: m.nom, heure: heureDe(cle, 12, 22),
+    texte: choisirTexte(cle, [
+      `Hello ${prenomDe(nomJoueur)} ! Tu viens au week-end déplacement du club ? On fait le ${discipline} ensemble au ${tournoi.nom} ? 🚐🏸`,
+      `Le déplacement club approche (${tournoi.nom}) ! Je cherche quelqu'un pour le ${discipline}, ça te dit ? Ambiance gîte garantie 😄`,
+      `On sera tous au ${tournoi.nom} pour le week-end club 🎉 Partant·e pour le ${discipline} avec moi ?`,
+    ]),
+    choix: [{ id: "oui", libelle: `Carrément, inscris-nous en ${discipline} ! 🙌` }, { id: "non", libelle: "Pas cette fois" }],
+    action: { type: "voyage", tournoiId: tournoi.id, discipline },
+  }, cle);
+}
+
 /** qualifié pour la finale du circuit départemental jeunes : la convocation du comité */
 export function messageFinaleJeunes(nomJoueur: string, t: Tournoi, rang: number, date: string): Message {
   const cle = `${date}|finale-jeunes`;

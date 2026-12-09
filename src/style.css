@@ -248,6 +248,8 @@ table.matchs tr.d td:nth-child(3) { color: var(--ko); }
 .ligne-tournoi { display: grid; grid-template-columns: minmax(200px, 1.3fr) minmax(130px, 0.7fr) minmax(260px, 1.6fr) auto; gap: 0.8rem; align-items: center;
   border: 1px solid var(--bordure); border-radius: 8px; padding: 0.6rem 0.8rem; margin-bottom: 0.5rem; }
 .ligne-tournoi.inscrit { border-color: var(--ok); background: var(--ok-doux); }
+.ligne-tournoi.deplacement { border-color: #d98a1c; box-shadow: inset 4px 0 0 #d98a1c; }
+.pastille.deplacement { background: #d98a1c; color: #fff; }
 .ligne-tournoi.ferme { opacity: 0.55; }
 .lt-nom b:first-child { font-size: 0.98rem; }
 .lt-date { font-size: 0.9rem; }

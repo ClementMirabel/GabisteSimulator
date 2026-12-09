@@ -127,6 +127,21 @@ describe("week-end déplacement club", () => {
     const d = t.disciplines.find(x => p.classements[x] && t.series.includes(p.classements[x]));
     if (d) expect(inscrire(p, t.id, [d]).inscriptions.some(x => x.tournoiId === t.id)).toBe(true);
   });
+
+  it("le club encourage au tournoi du déplacement (plus encore au gîte) ; des membres proposent de jouer ensemble", async () => {
+    const { encouragementDuClub, ENCOURAGEMENT_CLUB, estTournoiDuDeplacement, tournoiDuDeplacement, PROPOSITIONS_DEPLACEMENT } = await import("./partie");
+    const { BOOST_DEPLACEMENT } = await import("./agenda");
+    let p: Partie = partie();
+    const t = tournoiDuDeplacement(p)!;
+    expect(estTournoiDuDeplacement(p, t)).toBe(true);
+    expect(encouragementDuClub(p, t)).toBe(ENCOURAGEMENT_CLUB);
+    expect(encouragementDuClub({ ...p, agenda: { evenements: ["deplacement"], stages: [] } }, t)).toBe(BOOST_DEPLACEMENT);
+    // tout le club l'apprécie : à l'approche du week-end, quelqu'un propose un tableau de double ou de mixte
+    p = { ...p, relations: Object.fromEntries(p.effectif.filter(m => !m.jeune).map(m => [m.id, { affinite: 90, seances: 20, matchs: 0 }])) };
+    while (p.date <= plusJours(t.date, -PROPOSITIONS_DEPLACEMENT[0])) p = avancerJourAuto(p);
+    const propositions = p.messages!.filter(m => m.action?.type === "voyage" && (m.action as { tournoiId: string }).tournoiId === t.id);
+    if (t.disciplines.some(x => x !== "simple")) expect(propositions.length).toBeGreaterThan(0);
+  }, 120000);
 });
 
 describe("finale du circuit départemental jeunes", () => {
