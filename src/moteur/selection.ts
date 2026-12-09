@@ -1,13 +1,18 @@
 /**
  * La sélection en interclubs. Le joueur monte d'une équipe à la fois (sans
- * équipe, il vise l'équipe 6). Trois voies pour convaincre le capitaine de
- * l'équipe du dessus :
- * - le classement : une cote au-dessus de celle du titulaire du simple 2
- *   (de son genre) ou du mixte 2 pendant au moins un trimestre ;
+ * équipe, il vise l'équipe 6). Les équipes sont faites pour la saison : en
+ * cours de saison, seul le classement fait monter (une cote au-dessus de celle
+ * du titulaire du simple 2 de son genre ou du mixte 2, pendant au moins un
+ * trimestre), une fois par saison au plus, et le règlement (brûlage, valeurs
+ * des équipes). Un dépannage réussi ne fait pas monter : les titulaires
+ * reprennent leur place. C'est à l'intersaison que le capitaine du dessus fait
+ * le bilan, et qu'un soutien peut suffire, avec un niveau proche de celui de
+ * ses titulaires :
  * - un partenaire de cette équipe qui l'apprécie, ou avec qui il gagne ;
- * - l'entraîneur, s'il lui fait confiance et le voit à chaque séance.
- * Pour les deux dernières voies, le capitaine veut tout de même un niveau
- * proche de celui de ses titulaires.
+ * - l'entraîneur, s'il lui fait confiance et le voit à chaque séance ;
+ * - plusieurs dépannages concluants dans la saison.
+ * Sans équipe, toutes les voies valent tout de suite : il faut bien une
+ * première équipe.
  */
 import type { Genre } from "./club.ts";
 import type { Cotes } from "./cote.ts";
@@ -21,8 +26,10 @@ export interface SuiviSelection {
   equipeVisee: number | null;
   /** mises à jour du classement d'affilée avec une cote au-dessus d'un titulaire de l'équipe visée */
   semainesAuDessus: number;
-  /** équipe où le joueur a dépanné de façon concluante */
+  /** ancien suivi (un dépannage concluant valait sélection) : ignoré */
   essaiConcluant?: number;
+  /** dépannages concluants de la saison, par équipe : le capitaine s'en souvient à l'intersaison */
+  depannagesConcluants?: Record<number, number>;
 }
 
 export const SELECTION_INITIALE: SuiviSelection = { equipeVisee: null, semainesAuDessus: 0 };
@@ -38,6 +45,10 @@ export const CONFIANCE_SOUTIEN = 75;
 export const PRESENCE_SOUTIEN = 0.8;
 /** écart toléré sous le moins bien coté des titulaires de son genre, pour les voies du partenaire et de l'entraîneur */
 export const MARGE_NIVEAU = 150;
+/** dépannages concluants dans la saison pour que le capitaine y pense à l'intersaison */
+export const DEPANNAGES_SOUTIEN = 2;
+/** joueurs disponibles d'un genre sous lesquels une équipe a besoin d'un dépanneur (6 matchs à couvrir, 2 au plus chacun) */
+export const MINIMUM_PAR_GENRE = 4;
 
 export type VoieSelection = "classement" | "partenaire" | "entraineur" | "depannage" | "valeur" | "brule";
 

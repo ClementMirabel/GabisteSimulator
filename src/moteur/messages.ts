@@ -409,17 +409,17 @@ const RAISONS_SELECTION: Record<string, (detail: string) => string> = {
   classement: detail => `ta cote ${detail} est au-dessus de celle de nos titulaires depuis un bon moment (on regarde aussi la saison passée)`,
   partenaire: detail => `${detail} m'a dit beaucoup de bien de toi`,
   entraineur: () => "Jordan me dit que tu ne rates pas une séance et que tu progresses bien",
-  depannage: () => "ton dépannage nous a convaincus",
+  depannage: detail => `tes ${detail} dépannages réussis cette saison nous ont convaincus`,
   valeur: detail => `avec ta progression, ${detail} dépasserait la valeur de notre équipe, et le règlement (art. 5) impose des valeurs décroissantes`,
   brule: detail => `tu as joué trop de rencontres avec nous pour redescendre (${detail})`,
 };
 
 /** le capitaine annonce la sélection */
-export function messageSelection(capitaine: MembreClub, nomJoueur: string, equipe: number, division: string, voie: string, detail: string, date: string): Message {
+export function messageSelection(capitaine: MembreClub, nomJoueur: string, equipe: number, division: string, voie: string, detail: string, date: string, intersaison = false): Message {
   const cle = `${date}|selection|${equipe}`;
   return message({
     date, canal: "whatsapp", fil: capitaine.id, titreFil: capitaine.nom, de: capitaine.nom, heure: heureDe(cle, 19, 22),
-    texte: `Salut ${prenomDe(nomJoueur)} ! Je suis capitaine de l'équipe ${equipe} (${division}). ${RAISONS_SELECTION[voie](detail)[0].toUpperCase()}${RAISONS_SELECTION[voie](detail).slice(1)} : on aimerait que tu rejoignes l'équipe ! Je t'ajoute au groupe 🙌`,
+    texte: `Salut ${prenomDe(nomJoueur)} ! Je suis capitaine de l'équipe ${equipe} (${division}). ${RAISONS_SELECTION[voie](detail)[0].toUpperCase()}${RAISONS_SELECTION[voie](detail).slice(1)} : on aimerait que tu rejoignes l'équipe${intersaison ? " pour cette saison" : ""} ! Je t'ajoute au groupe 🙌`,
   }, cle);
 }
 

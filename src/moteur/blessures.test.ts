@@ -1,3 +1,4 @@
+import { MINIMUM_PAR_GENRE } from "./selection";
 import { describe, expect, it } from "vitest";
 import { TYPES_BLESSURE, risqueDuJour, tirerBlessure } from "./blessures";
 import { plusJours } from "./calendrier";
@@ -51,15 +52,18 @@ describe("blessures", () => {
     expect(partenairesPossibles(blesse, t, "double").map(m => m.id)).not.toContain(ami.id);
   });
 
-  it("un absent dans l'équipe du dessus : le capitaine demande un dépannage ; accepté, le joueur y joue la rencontre", () => {
+  it("il manque du monde dans l'équipe du dessus : le capitaine demande un dépannage ; accepté, le joueur y joue la rencontre", () => {
     let p = jusquA(partie(), "2026-09-03");
     expect(p.equipe).toBe(6);
     // une rencontre de l'équipe 5 un jour où l'équipe 6 ne joue pas
     // l'équipe 6 joue le même dimanche : le règlement autorise le dépannage (dans la limite du brûlage), le capitaine prévient
     const dates6 = new Set(p.interclubs.poules.find(x => x.equipeGab === 6)!.rencontres.map(r => r.date));
     const jour = p.interclubs.poules.find(x => x.equipeGab === 5)!.rencontres.map(r => r.date).find(d => dates6.has(d) && d > "2026-09-10")!;
-    const absent = p.effectif.find(m => m.equipe === 5 && m.genre === "homme")!;
-    p = { ...p, blessuresMembres: [{ id: absent.id, ...tirerBlessure(0.95, 0.9, plusJours(jour, -10)) }] };
+    // un seul blessé ne suffit pas : il reste assez d'hommes pour couvrir les matchs
+    const hommes5 = p.effectif.filter(m => m.equipe === 5 && m.genre === "homme");
+    const blesser = (n: number) => hommes5.slice(0, n).map(m => ({ id: m.id, ...tirerBlessure(0.95, 0.9, plusJours(jour, -10)) }));
+    expect(jusquA({ ...p, blessuresMembres: blesser(1) }, plusJours(jour, -1)).messages!.some(m => m.action?.type === "depannage" && (m.action as { date: string }).date === jour)).toBe(false);
+    p = { ...p, blessuresMembres: blesser(hommes5.length - MINIMUM_PAR_GENRE + 1) };
     p = jusquA(p, plusJours(jour, -1));
     const demande = p.messages!.find(m => m.action?.type === "depannage")!;
     expect(demande).toBeDefined();

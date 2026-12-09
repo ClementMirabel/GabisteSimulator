@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { plusJours } from "./calendrier";
 import { SUIVI_INITIAL } from "./entraineur";
 import {
-  avancerJour, avancerJourAuto, avancerJusquAuLundi, avancerJusquAuTournoi, etatSelection, jouerProchainMatchIC, matchsICDuJoueur, nouvellePartie, prochainMatchICDuJoueur, terminerJourneeIC,
+  avancerJour, avancerJourAuto, avancerJusquAuLundi, avancerJusquAuTournoi, etatSelection, jouerProchainMatchIC, matchsICDuJoueur, nouvellePartie, prochainMatchICDuJoueur, saisonSuivante, terminerJourneeIC,
   type Partie,
 } from "./partie";
 import { PROFIL_D7 } from "./scenarios";
-import { AFFINITE_SOUTIEN, SEMAINES_TRIMESTRE, auDessusDesTitulaires, equipeAuDessus, titulairesVises } from "./selection";
+import { AFFINITE_SOUTIEN, DEPANNAGES_SOUTIEN, SEMAINES_TRIMESTRE, auDessusDesTitulaires, equipeAuDessus, titulairesVises } from "./selection";
 import { attributsUniformes } from "./attributs";
 
 const partie = (attributs = PROFIL_D7, graine = 1) => nouvellePartie({ nom: "Moi", genre: "homme", attributs }, graine);
@@ -87,6 +87,36 @@ describe("sélection en interclubs", () => {
       relations: { [coequipier.id]: { affinite: 95, seances: 30, matchs: 10 } },
     }, "2026-09-03");
     expect(p.equipe).toBeNull();
+  });
+
+  /** en équipe 6, niveau proche de l'équipe 5 (par le double) mais sous ses titulaires du simple 2 et du mixte 2 */
+  const procheDeLa5 = () => {
+    const p = jusquA(partie(), "2026-09-03");
+    expect(p.equipe).toBe(6);
+    return { ...p, cotes: { simple: 0, double: 3000, mixte: 0 } };
+  };
+
+  it("en équipe, en cours de saison, ni partenaire, ni entraîneur, ni dépannages réussis ne font monter", () => {
+    const base = procheDeLa5();
+    const ami = base.effectif.find(m => m.equipe === 5)!;
+    let p: Partie = {
+      ...base, entraineur: { ...SUIVI_INITIAL, confiance: 90, presences: 10, absences: 0 },
+      relations: { ...base.relations, [ami.id]: { affinite: 95, seances: 30, matchs: 10, victoires: 8 } },
+      selection: { ...base.selection!, depannagesConcluants: { 5: 3 } },
+    };
+    expect(etatSelection(p)).toMatchObject({ proche: true, auDessus: { oui: false } });
+    p = jusquA(p, plusJours(p.date, 21));
+    expect(p.equipe).toBe(6);
+  });
+
+  it("à l'intersaison, le capitaine du dessus fait le bilan : plusieurs dépannages réussis et un niveau proche suffisent", () => {
+    const fin = (depannages: number): Partie => ({ ...procheDeLa5(), terminee: true, selection: { equipeVisee: 5, semainesAuDessus: 0, depannagesConcluants: { 5: depannages } } });
+    expect(saisonSuivante(fin(DEPANNAGES_SOUTIEN - 1)).equipe).toBe(6);
+    const q = saisonSuivante(fin(DEPANNAGES_SOUTIEN));
+    expect(q.equipe).toBe(5);
+    expect(q.equipeDebutSaison).toBe(5);
+    expect(q.selection?.depannagesConcluants).toEqual({});
+    expect(q.journal.some(e => /Sélection pour la nouvelle saison : tu intègres l'équipe 5/.test(e.texte))).toBe(true);
   });
 
   it("un trimestre au-dessus du titulaire suffit pour l'équipe suivante", () => {

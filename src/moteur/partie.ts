@@ -50,7 +50,7 @@ import {
   filEquipe, messagesAbsenceIC, messageMotivation, messageRefusPartenaire, messageVoyage, messageBlessure, messageComposition, messageDepannage, messageInvitationEquipe, messageCapitanat, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
 } from "./messages.ts";
 import {
-  SELECTION_INITIALE, SEMAINES_TRIMESTRE, auDessusDesTitulaires, entraineurSoutient, equipeAuDessus, niveauProche, partenaireSoutien, titulairesVises,
+  DEPANNAGES_SOUTIEN, MINIMUM_PAR_GENRE, SELECTION_INITIALE, SEMAINES_TRIMESTRE, auDessusDesTitulaires, entraineurSoutient, equipeAuDessus, niveauProche, partenaireSoutien, titulairesVises,
   type SuiviSelection, type VoieSelection,
 } from "./selection.ts";
 import {
@@ -1655,7 +1655,7 @@ function appliquerInterclubs(
     const total = DISCIPLINES.reduce((t, d) => t + (ptsJoueur[d] ?? 0), 0);
     journal.push({ date, type: "interclubs", texte: `Tes matchs : ${recit} (${total >= 0 ? "+" : ""}${total} pts).` });
   }
-  // un dépannage : l'essai est concluant si le joueur gagne au moins la moitié de ses matchs
+  // un dépannage : concluant si le joueur gagne au moins la moitié de ses matchs ; le capitaine s'en souviendra à l'intersaison
   let selection = p.selection, depannage = p.depannage;
   if (p.depannage?.date === date && p.depannage.renfort) {
     journal.push({ date, type: "interclubs", texte: `Renfort en équipe ${p.depannage.equipe} : ta place dans l'équipe ${p.equipe} reste acquise.` });
@@ -1663,10 +1663,13 @@ function appliquerInterclubs(
   } else if (p.depannage?.date === date) {
     const gagnes = mesMatchs.filter(m => m.vainqueur === (m.joueurs[0].includes(ID_JOUEUR) ? 0 : 1)).length;
     const concluant = mesMatchs.length > 0 && gagnes * 2 >= mesMatchs.length;
-    if (concluant) selection = { ...(p.selection ?? SELECTION_INITIALE), essaiConcluant: p.depannage.equipe };
+    if (concluant) {
+      const avant = p.selection ?? SELECTION_INITIALE, e = p.depannage.equipe;
+      selection = { ...avant, depannagesConcluants: { ...avant.depannagesConcluants, [e]: (avant.depannagesConcluants?.[e] ?? 0) + 1 } };
+    }
     journal.push({
       date, type: "objectif",
-      texte: concluant ? `Dépannage en équipe ${p.depannage.equipe} : essai concluant (${gagnes} victoire${gagnes > 1 ? "s" : ""} sur ${mesMatchs.length}), le capitaine s'en souviendra.`
+      texte: concluant ? `Dépannage en équipe ${p.depannage.equipe} : réussi (${gagnes} victoire${gagnes > 1 ? "s" : ""} sur ${mesMatchs.length}). Les titulaires reprennent leur place, mais le capitaine s'en souviendra à l'intersaison.`
         : `Dépannage en équipe ${p.depannage.equipe} : ${mesMatchs.length ? `${gagnes} victoire${gagnes > 1 ? "s" : ""} sur ${mesMatchs.length}, pas encore assez pour convaincre` : "finalement remplaçant"}.`,
     });
     depannage = null;
@@ -2553,36 +2556,65 @@ export function etatSelection(p: Partie) {
   };
 }
 
+/** dépannages concluants de la saison dans une équipe */
+const depannagesReussis = (p: Partie, equipe: number) => p.selection?.depannagesConcluants?.[equipe] ?? 0;
+
 /**
- * examen hebdomadaire, après la mise à jour du classement : le joueur
- * intègre l'équipe du dessus s'il est au-dessus d'un titulaire depuis un
- * trimestre, ou si un partenaire de l'équipe ou l'entraîneur le soutient
- * et que son niveau est proche de celui des titulaires
+ * examen hebdomadaire, après la mise à jour du classement. Sans équipe, le
+ * joueur intègre l'équipe 6 par n'importe quelle voie. Avec une équipe, en
+ * cours de saison, seuls le règlement et le classement le font monter (un
+ * trimestre au-dessus d'un titulaire), et une fois par saison au plus : les
+ * soutiens comptent à l'intersaison
  */
 function examinerSelection(p: Partie, date: string): Partie {
   const e = etatSelection(p);
   if (!e) return p;
   const semaines = e.auDessus.oui ? e.semaines + 1 : 0;
-  let q: Partie = { ...p, selection: { ...(p.selection ?? SELECTION_INITIALE), equipeVisee: e.visee, semainesAuDessus: semaines } };
+  const q: Partie = { ...p, selection: { ...(p.selection ?? SELECTION_INITIALE), equipeVisee: e.visee, semainesAuDessus: semaines } };
   // le règlement d'abord : brûlé dans son équipe, ou une équipe qui dépasserait la valeur de celle du dessus
   const brule = p.equipe != null ? interditEnEquipe(p, p.equipe) : null;
   const divisions = divisionsDuClub(p);
   const horsNationale = (n: number) => n !== 1 && niveauDivision(divisions[n] ?? "") !== "national";
   const depasse = p.equipe != null && horsNationale(p.equipe) && horsNationale(e.visee)
     && valeurEquipeDuClub(p, p.equipe, true) > valeurEquipeDuClub(p, e.visee, true) && valeurEquipeDuClub(p, p.equipe, false) <= valeurEquipeDuClub(p, e.visee, true);
+  const sansEquipe = p.equipe == null;
+  // déjà monté cette saison : on attend l'intersaison
+  const dejaMonte = !sansEquipe && p.equipeDebutSaison != null && p.equipe !== p.equipeDebutSaison;
   const voie: VoieSelection | null = brule && !interditEnEquipe(p, e.visee) ? "brule" : depasse ? "valeur"
-    : (p.selection?.essaiConcluant === e.visee) ? "depannage" : semaines >= SEMAINES_TRIMESTRE ? "classement"
+    : dejaMonte ? null
+    : semaines >= SEMAINES_TRIMESTRE ? "classement"
+    : !sansEquipe ? null
     : e.proche && e.partenaire ? "partenaire" : e.proche && e.entraineur ? "entraineur" : null;
   if (!voie) return q;
+  return integrer(q, date, e, voie, brule, false);
+}
 
+/**
+ * à l'intersaison, le capitaine de l'équipe du dessus fait le bilan : il
+ * prend le joueur s'il est au-dessus d'un titulaire, ou si son niveau est
+ * proche et qu'un partenaire, l'entraîneur ou ses dépannages le recommandent
+ */
+function selectionIntersaison(p: Partie, date: string): Partie {
+  if (p.equipe == null) return p;
+  const e = etatSelection(p);
+  if (!e) return p;
+  const voie: VoieSelection | null = e.auDessus.oui ? "classement" : !e.proche ? null
+    : depannagesReussis(p, e.visee) >= DEPANNAGES_SOUTIEN ? "depannage"
+    : e.partenaire ? "partenaire" : e.entraineur ? "entraineur" : null;
+  return voie ? integrer(p, date, e, voie, null, true) : p;
+}
+
+/** le joueur intègre l'équipe du dessus : messages du capitaine, du groupe, journal et objectifs */
+function integrer(q: Partie, date: string, e: NonNullable<ReturnType<typeof etatSelection>>, voie: VoieSelection, brule: string | null, intersaison: boolean): Partie {
+  const p = q;
   const capitaine = capitaineDe(q, e.visee);
   const recus: Message[] = [];
   const detail = voie === "classement" ? (e.auDessus.simple ? "en simple" : "en mixte") : voie === "partenaire" ? e.partenaire!.nom
-    : voie === "brule" ? brule! : voie === "valeur" ? `l'équipe ${p.equipe}` : "";
+    : voie === "brule" ? brule! : voie === "valeur" ? `l'équipe ${p.equipe}` : voie === "depannage" ? String(depannagesReussis(p, e.visee)) : "";
   if (voie === "partenaire") recus.push(messageSoutienPartenaire(e.partenaire!, p.joueur.nom, e.visee, date));
   if (voie === "entraineur") recus.push(messageSoutienEntraineur(p.joueur.nom, e.visee, date));
   if (capitaine) {
-    const selection = messageSelection(capitaine, p.joueur.nom, e.visee, e.division, voie, detail, date);
+    const selection = messageSelection(capitaine, p.joueur.nom, e.visee, e.division, voie, detail, date, intersaison);
     recus.push(selection);
     const groupe = filEquipe(e.visee, e.division);
     recus.push(reponseDe(groupe, "", `${capitaine.nom} a ajouté ${p.joueur.nom}`, date, heureApres(selection.heure, `${date}|ajout-equipe`, 1, 5), `equipe-${e.visee}|ajout`));
@@ -2591,15 +2623,16 @@ function examinerSelection(p: Partie, date: string): Partie {
       date, heureApres(selection.heure, `${date}|bienvenue-equipe`, 6, 30), `equipe-${e.visee}|bienvenue`));
   }
   const raison = {
-    classement: `cote au-dessus des titulaires ${detail} depuis un trimestre`, partenaire: `soutien de ${detail}`,
-    entraineur: "recommandation de l'entraîneur", depannage: "dépannage concluant",
+    classement: intersaison ? `cote au-dessus des titulaires ${detail}` : `cote au-dessus des titulaires ${detail} depuis un trimestre`, partenaire: `soutien de ${detail}`,
+    entraineur: "recommandation de l'entraîneur", depannage: `${detail} dépannages réussis dans la saison`,
     brule: `règlement : brûlé pour l'équipe ${p.equipe} (${brule})`,
     valeur: `règlement : avec toi, l'équipe ${p.equipe} dépasserait la valeur de l'équipe ${e.visee} (art. 5)`,
   }[voie];
   q = {
     ...q, equipe: e.visee, selection: SELECTION_INITIALE, capitanat: q.capitanat === q.equipe ? null : q.capitanat,
     // la première équipe de la saison (la première sélection de la première saison) : pour voir s'il y stagne
-    equipeDebutSaison: q.equipeDebutSaison === undefined && q.equipe == null ? e.visee : q.equipeDebutSaison ?? q.equipe, journal: [...q.journal, { date, type: "objectif", texte: `Sélection : tu intègres l'équipe ${e.visee} (${e.division}), ${raison}.` }] };
+    equipeDebutSaison: intersaison ? e.visee : q.equipeDebutSaison === undefined && q.equipe == null ? e.visee : q.equipeDebutSaison ?? q.equipe,
+    journal: [...q.journal, { date, type: "objectif", texte: `Sélection${intersaison ? " pour la nouvelle saison" : ""} : tu intègres l'équipe ${e.visee} (${e.division}), ${raison}.` }] };
   // objectifs de carrière liés aux équipes
   const atteints = [...q.objectifsAtteints];
   for (const [id, n] of [["equipe-2", 2], ["equipe-1", 1]] as const) {
@@ -2887,7 +2920,7 @@ export function saisonSuivante(p: Partie): Partie {
     atteints.push("top-12");
     journal.push({ date: debut, type: "objectif", texte: "Objectif atteint : Faire monter l'équipe 1 en Top 12." });
   }
-  return {
+  const suite: Partie = {
     ...p,
     saison, date: debut, terminee: false, hasard: h.etat(),
     joueur: p.joueur.age != null ? { ...p.joueur, age: p.joueur.age + 1 } : p.joueur,
@@ -2903,10 +2936,19 @@ export function saisonSuivante(p: Partie): Partie {
     journal: [...p.journal, ...journal],
     // le téléphone garde les derniers messages, plus le mail de rentrée du président
     // les messages de la saison passée sont considérés comme lus pendant l'été
-    messages: [...(p.messages ?? []).slice(-150).map(m => ({ ...m, lu: true })), messageNouvelleSaison(p.joueur.nom, libelleSaison(saison), bilan, p.equipe, debut),
-      ...proposerCapitanat({ ...p, interclubs }, debut)],
-    equipeDebutSaison: p.equipe, compositionsIC: {},
+    messages: [...(p.messages ?? []).slice(-150).map(m => ({ ...m, lu: true })), messageNouvelleSaison(p.joueur.nom, libelleSaison(saison), bilan, p.equipe, debut)],
+    compositionsIC: {},
     historiqueCotes: [...(p.historiqueCotes ?? []), { date: debut, cotes: p.cotes }],
+  };
+  // le bilan du capitaine du dessus ; sinon, le capitanat peut être proposé à qui est resté toute la saison
+  const choisi = selectionIntersaison(suite, debut);
+  const monte = choisi.equipe !== p.equipe;
+  return {
+    ...choisi,
+    messages: [...(choisi.messages ?? []), ...(monte ? [] : proposerCapitanat({ ...p, interclubs }, debut))],
+    equipeDebutSaison: choisi.equipe,
+    // les dépannages de la saison passée sont oubliés
+    selection: { ...(choisi.selection ?? SELECTION_INITIALE), depannagesConcluants: {} },
   };
 }
 
@@ -2919,7 +2961,7 @@ export const disponibles = (p: Partie, date: string): MembreClub[] => {
 };
 
 /** chance qu'un membre soit absent un jour d'interclubs (travail, déplacement, famille) */
-export const CHANCE_ABSENCE_IC = 0.08;
+export const CHANCE_ABSENCE_IC = 0.04;
 export const absentIC = (p: Partie, id: string, date: string) => aleaDeCle(`${p.graine}|${date}|${id}|absent-ic`) < CHANCE_ABSENCE_IC;
 /** les membres disponibles pour une rencontre d'interclubs : ni blessés, ni absents */
 const disponiblesIC = (p: Partie, date: string) => disponibles(p, date).filter(m => !absentIC(p, m.id, date));
@@ -2950,9 +2992,9 @@ function blessuresDuJour(p: Partie, date: string, charge: number, matin: Lecture
 export const equipeDuJour = (p: Partie, date: string): number | null => (p.depannage?.date === date ? p.depannage.equipe : p.equipe);
 
 /**
- * deux jours avant une rencontre de l'équipe du dessus, si un joueur de
- * son genre y est blessé et que le joueur est libre, le capitaine lui
- * demande de dépanner
+ * deux jours avant une rencontre de l'équipe du dessus, s'il y manque des
+ * joueurs de son genre (blessés, absents) au point de ne plus pouvoir couvrir
+ * les matchs, et que le joueur est libre, le capitaine lui demande de dépanner
  */
 function proposerDepannage(p: Partie, date: string): Partie {
   const visee = equipeAuDessus(p.equipe);
@@ -2962,8 +3004,11 @@ function proposerDepannage(p: Partie, date: string): Partie {
   const r = poule?.rencontres.find(x => x.date === jour && !x.jouee && [x.domicile, x.exterieur].includes(`gab-${visee}`));
   if (!poule || !r) return p;
   const blesses = membresBlessesLe(p.blessuresMembres, jour);
-  const absent = p.effectif.find(m => m.equipe === visee && m.genre === p.joueur.genre && (blesses.has(m.id) || absentIC(p, m.id, jour)));
-  if (!absent) return p;
+  // le capitaine ne cherche un dépanneur que s'il lui manque vraiment du monde de ce genre
+  const deSonGenre = p.effectif.filter(m => m.equipe === visee && m.genre === p.joueur.genre);
+  const manquants = deSonGenre.filter(m => blesses.has(m.id) || absentIC(p, m.id, jour));
+  const absent = manquants[0];
+  if (!absent || deSonGenre.length - manquants.length >= MINIMUM_PAR_GENRE) return p;
   if ((p.messages ?? []).some(m => m.action?.type === "depannage" && (m.action as { date: string }).date === jour)) return p;
   const capitaine = capitaineDe(p, visee);
   // jouer là-haut peut brûler le joueur pour sa propre équipe : le capitaine le prévient
