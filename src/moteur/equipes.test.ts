@@ -221,3 +221,21 @@ describe("tournoi par équipes sur un ou deux jours", () => {
     expect(tournoiEquipesDuJour(p, plusJours(t.date, 1))?.id).toBe(t.id);
   });
 });
+
+describe("tournoi par équipes et interclubs le même week-end", () => {
+  it("un membre dont l'équipe joue en interclubs la veille, le jour même ou le lendemain ne monte ni ne rejoint d'équipe", () => {
+    const p = nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, 5);
+    const adjacents = (t: Partie["calendrier"][number], n: number) => p.interclubs.poules.find(po => po.equipeGab === n)?.rencontres
+      .some(r => [plusJours(t.date, -1), t.date, plusJours(t.date, 1)].includes(r.date) && [r.domicile, r.exterieur].includes(`gab-${n}`));
+    let verifie = false;
+    for (const t of p.calendrier.filter(x => x.parEquipes)) {
+      for (const n of [1, 2, 3, 4, 5, 6].filter(n => adjacents(t, n))) {
+        const membres = p.effectif.filter(m => m.equipe === n);
+        const q: Partie = { ...p, relations: Object.fromEntries(membres.map(m => [m.id, { affinite: 100, seances: 30, matchs: 10 }])) };
+        expect(coequipiersPossibles(q, t).some(m => m.equipe === n)).toBe(false);
+        verifie = true;
+      }
+    }
+    expect(verifie).toBe(true);
+  });
+});

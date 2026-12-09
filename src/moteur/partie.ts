@@ -1103,11 +1103,29 @@ function prisLe(p: Partie, date: string, saufTournoi?: string): string | null {
  * par équipes : affinité suffisante, disponibles ce jour-là, admis dans les
  * séries du tournoi, d'un genre utile au format
  */
+/** l'équipe du club joue-t-elle une rencontre d'interclubs ce jour-là ? */
+export function equipeJoueLe(p: Partie, equipe: number | null, date: string): boolean {
+  if (equipe == null) return false;
+  return !!pouleDeLEquipe(p, equipe)?.rencontres.some(r => r.date === date && [r.domicile, r.exterieur].includes(`gab-${equipe}`));
+}
+
+/**
+ * un membre qui a une rencontre d'interclubs avec son équipe la veille, le
+ * jour même ou le lendemain d'un tournoi par équipes : il garde son week-end
+ * pour les interclubs, il ne monte ni ne rejoint d'équipe
+ */
+export function prisParLesInterclubs(p: Partie, m: MembreClub, t: Tournoi): boolean {
+  if (m.equipe == null) return false;
+  const po = pouleDeLEquipe(p, m.equipe);
+  const jours = new Set([plusJours(t.date, -1), t.date, plusJours(t.date, 1)]);
+  return !!po?.rencontres.some(r => jours.has(r.date) && [r.domicile, r.exterieur].includes(`gab-${m.equipe}`));
+}
+
 export function coequipiersPossibles(p: Partie, t: Tournoi): MembreClub[] {
   if (!t.parEquipes) return [];
   const genres = new Set(genresManquants(t.parEquipes.format, p.joueur.genre).flat());
   return disponibles(p, t.date)
-    .filter(m => genres.has(m.genre) && (p.relations?.[m.id]?.affinite ?? 0) >= seuilPartenaireAvec(valeurIC(m), Math.max(...DISCIPLINES.map(d => p.cotes[d])))
+    .filter(m => genres.has(m.genre) && !prisParLesInterclubs(p, m, t) && (p.relations?.[m.id]?.affinite ?? 0) >= seuilPartenaireAvec(valeurIC(m), Math.max(...DISCIPLINES.map(d => p.cotes[d])))
       && DISCIPLINES.some(d => t.series.includes(classementsMembre(m)[d])))
     .sort((a, b) => (p.relations[b.id]?.affinite ?? 0) - (p.relations[a.id]?.affinite ?? 0));
 }
@@ -1168,7 +1186,7 @@ function completerEquipe(p: Partie, t: Tournoi, format: FormatEquipe, genres: Ge
     const h = g.filter(x => x === "homme").length, f = g.length - h;
     const voulu: Genre = format === "duo" ? g[0] : format === "duo-mixte" || format === "trio-mixte" ? (h === 0 ? "homme" : f === 0 ? "femme" : g[0]) : h < 2 ? "homme" : "femme";
     const m = disponibles(p, t.date)
-      .filter(x => x.genre === voulu && !x.jeune === !reference.jeune && !exclus.has(x.id) && !ajouts.includes(x) && DISCIPLINES.some(d => t.series.includes(classementsMembre(x)[d])))
+      .filter(x => x.genre === voulu && !x.jeune === !reference.jeune && !exclus.has(x.id) && !ajouts.includes(x) && !prisParLesInterclubs(p, x, t) && DISCIPLINES.some(d => t.series.includes(classementsMembre(x)[d])))
       .sort((a, b) => lien(b) - lien(a) || Math.abs(valeurIC(a) - valeurIC(reference)) - Math.abs(valeurIC(b) - valeurIC(reference)))[0];
     if (!m) return null;
     ajouts.push(m); g.push(m.genre);
@@ -1184,7 +1202,7 @@ export function equipesDuClub(p: Partie, t: Tournoi, format: FormatEquipe, exclu
   const res: EquipeTournoi[] = [];
   const pris = new Set(exclus);
   const libres = disponibles(p, t.date);
-  const admis = (x: MembreClub) => !x.jeune && !pris.has(x.id) && libres.includes(x) && DISCIPLINES.some(d => t.series.includes(classementsMembre(x)[d]));
+  const admis = (x: MembreClub) => !x.jeune && !pris.has(x.id) && libres.includes(x) && !prisParLesInterclubs(p, x, t) && DISCIPLINES.some(d => t.series.includes(classementsMembre(x)[d]));
   const nomEquipe = (membres: MembreClub[]) => `GAB38 · ${membres.slice(0, 2).map(x => x.nom.split(" ").filter(y => y === y.toUpperCase()).join(" ") || x.nom).join(" / ")}`;
   // d'abord les cercles d'amis : deux amis qui jouent ce tournoi montent l'équipe, et la complètent entre amis
   const cercles = [...cerclesDe(p)].sort((a, b) => aleaDeCle(`${p.graine}|${t.id}|${a[0]}`) - aleaDeCle(`${p.graine}|${t.id}|${b[0]}`));
@@ -1204,7 +1222,7 @@ export function equipesDuClub(p: Partie, t: Tournoi, format: FormatEquipe, exclu
   for (const m of libres) {
     if (res.length >= nombre) break;
     const hab = m.partenaireHabituel ? p.effectif.find(x => x.id === m.partenaireHabituel) : undefined;
-    if (m.jeune || !hab || pris.has(m.id) || pris.has(hab.id) || !disponibles(p, t.date).includes(hab)) continue;
+    if (m.jeune || !hab || pris.has(m.id) || pris.has(hab.id) || !disponibles(p, t.date).includes(hab) || prisParLesInterclubs(p, m, t) || prisParLesInterclubs(p, hab, t)) continue;
     if (![m, hab].every(x => DISCIPLINES.some(d => t.series.includes(classementsMembre(x)[d])))) continue;
     if ((format === "duo" && m.genre !== hab.genre) || (format === "duo-mixte" && m.genre === hab.genre)) continue;
     const ajouts = completerEquipe(p, t, format, [m.genre, hab.genre], m, new Set([...pris, m.id, hab.id]), [m.id, hab.id]);
