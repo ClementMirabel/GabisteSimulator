@@ -22,6 +22,25 @@ export interface ActionsTelephone {
   creneaux: { ouverts: { id: string; libelle: string; coche: boolean }[]; max: number; enCours: string | null; possible: boolean };
   /** une réponse proposée a expiré (sortie passée) */
   expiree: (m: Message) => boolean;
+  /** un sondage de présence : chaque séance, si le joueur vient, les votes « présent », si on peut encore voter */
+  sondage: (m: Message) => { date: string; present: boolean; votes: number; ouvert: boolean }[] | null;
+}
+
+const JOURS_SONDAGE = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+
+/** le sondage de présence, à la WhatsApp : une ligne par séance, cochée si le joueur vient */
+function carteSondage(m: Message, lignes: NonNullable<ReturnType<ActionsTelephone["sondage"]>>): string {
+  const max = Math.max(1, ...lignes.map(l => l.votes));
+  return `<div class="tel-sondage-presence" role="group" aria-label="Sondage de présence">
+    ${lignes.map(l => {
+      const jour = `${JOURS_SONDAGE[new Date(l.date + "T00:00:00Z").getUTCDay()]} ${Number(l.date.slice(8))}/${l.date.slice(5, 7)}`;
+      return `<button class="tel-option${l.present ? " coche" : ""}" data-action="tel-sondage" data-id="${esc(m.id)}" data-date="${l.date}" ${l.ouvert ? "" : "disabled"}
+        aria-pressed="${l.present}" title="${l.ouvert ? (l.present ? "Tu viens : clique pour te désinscrire" : "Clique pour dire que tu viens") : "Séance passée"}">
+        <span class="tel-case" aria-hidden="true">${l.present ? "✓" : ""}</span><span class="tel-option-libelle">${jour}</span>
+        <span class="tel-option-votes">${l.votes}</span><span class="tel-option-barre" style="--part:${Math.round((l.votes / max) * 100)}%"></span></button>`;
+    }).join("")}
+    <div class="tel-indice">Coche les séances où tu viens : ton programme de ces jours-là suit.</div>
+  </div>`;
 }
 
 export const APPS: Record<Canal, { nom: string; icone: string }> = {
@@ -123,8 +142,9 @@ function filConversation(messages: readonly Message[], canal: Canal, fil: string
     const choix = m.choix && !m.reponse && !actions.expiree(m)
       ? `<div class="tel-choix">${m.choix.map(c => `<button data-action="tel-repondre" data-id="${esc(m.id)}" data-choix="${esc(c.id)}">${esc(c.libelle)}</button>`).join("")}</div>`
       : "";
+    const sondage = actions.sondage(m);
     return `${separateur}<div class="tel-bulle">${groupe ? `<b class="tel-auteur" style="--teinte:${Math.floor(aleaDeCle(`avatar|${m.de}`) * 360)}">${esc(m.de)}</b>` : ""}
-      <span class="tel-texte">${esc(m.texte)}</span><span class="tel-heure">${m.heure}</span></div>${choix}`;
+      <span class="tel-texte">${esc(m.texte)}</span>${sondage ? carteSondage(m, sondage) : ""}<span class="tel-heure">${m.heure}</span></div>${choix}`;
   }).join("");
   return `<div class="tel-barre"><button class="tel-retour" data-action="tel-app" data-canal="${canal}" aria-label="Retour aux conversations">‹</button>
     ${avatar(titre, true)}<b class="tel-titre-fil">${esc(titre)}</b><span></span></div>

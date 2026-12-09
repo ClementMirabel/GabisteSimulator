@@ -45,7 +45,7 @@ import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
   messageConnaissance, messageInvitationVerre, messageVerreApresIC, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
-  PRESIDENT, messageFinaleJeunes, messageAnnulation, messageEvenement, messageStage, messagePlanningJeunes, messageRenfort, messagePropositionTournoi,
+  PRESIDENT, messageFinaleJeunes, messageSondagePresence, messageAnnulation, messageEvenement, messageStage, messagePlanningJeunes, messageRenfort, messagePropositionTournoi,
   messageInvitationCreneau, reponseInvitationCreneau, texteDemandeCreneaux, reponseDemandeCreneaux,
   filEquipe, messagesAbsenceIC, messageMotivation, messageRefusPartenaire, messageVoyage, messageBlessure, messageComposition, messageDepannage, messageInvitationEquipe, messageCapitanat, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
 } from "./messages.ts";
@@ -1777,7 +1777,7 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
     partie = { ...partie, journal: [...partie.journal, { date, type: "info", texte: "Partiels pendant deux semaines : pas de midi ni de séance perso, et une séance du club sur deux." }] };
   }
   if (jourSemaine(date) === 3) partie = examinerSelection(miseAJourClassement(partie, date), date);
-  partie = gererAgenda(gererCreneaux(annoncerComposition(prevenirAbsencesIC(partie, date), date), date), date);
+  partie = sonderPresences(gererAgenda(gererCreneaux(annoncerComposition(prevenirAbsencesIC(partie, date), date), date), date), date);
   const lendemain = plusJours(date, 1);
   if (lendemain > finSaison(partie.saison ?? 0)) {
     partie = miseAJourClassement(partie, date);
@@ -3639,3 +3639,60 @@ export function tirerTalents(graine: number): Partial<Record<Attribut, number>> 
 export function placerPointJoueur(p: Partie, a: Attribut): Partie {
   return { ...p, etat: placerPoint(p.etat, a, parametresDuJoueur(p.joueur.profil, p.joueur.age)) };
 }
+
+// ---------------------------------------------------------------- sondage de présence du mois
+
+/** jours avant la fin du mois où Jordan poste le sondage du mois suivant */
+export const SONDAGE_JOURS_AVANT_FIN = 4;
+
+const dernierJourDuMois = (date: string) => { const d = new Date(`${date.slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return d.toISOString().slice(0, 10); };
+
+/** les séances d'un créneau dans le mois qui suit une date (hors trêve) */
+export function seancesDuMoisSuivant(creneauId: string, date: string): string[] {
+  const c = CRENEAUX_GAB.find(x => x.id === creneauId);
+  if (!c) return [];
+  const debut = plusJours(dernierJourDuMois(date), 1), fin = dernierJourDuMois(debut);
+  const dates: string[] = [];
+  for (let d = debut; d <= fin; d = plusJours(d, 1)) if (jourSemaine(d) === c.jour && !enTreve(d)) dates.push(d);
+  return dates;
+}
+
+/** quelques jours avant la fin du mois, un sondage par créneau encadré du joueur, sur le groupe du créneau */
+function sonderPresences(p: Partie, date: string): Partie {
+  if (plusJours(date, SONDAGE_JOURS_AVANT_FIN) !== dernierJourDuMois(date)) return p;
+  const deja = new Set((p.messages ?? []).map(m => m.id));
+  const recus = creneauxAttribues(p).flatMap(id => {
+    const c = CRENEAUX_GAB.find(x => x.id === id);
+    const dates = seancesDuMoisSuivant(id, date);
+    if (!c || c.seance !== "club-dirige" || !dates.length) return [];
+    const m = messageSondagePresence(c, dates, date);
+    return deja.has(m.id) ? [] : [m];
+  });
+  return recus.length ? recevoir(p, recus) : p;
+}
+
+/** l'état d'un sondage de présence : pour chaque séance, si le joueur vient, combien de votes « présent », et si on peut encore voter */
+export function etatSondage(p: Partie, messageId: string): { date: string; present: boolean; votes: number; ouvert: boolean }[] | null {
+  const a = (p.messages ?? []).find(m => m.id === messageId)?.action;
+  if (a?.type !== "sondage-presence") return null;
+  return a.dates.map(d => {
+    const present = programmeDuJour(p, d).creneaux.includes(a.creneau);
+    return { date: d, present, votes: presentsAuCreneau(disponibles(p, d), a.creneau, d, p.graine).length + (present ? 1 : 0), ouvert: d > p.date };
+  });
+}
+
+/** le joueur coche ou décoche une séance du sondage : son programme de ce jour-là suit */
+export function voterSondage(p: Partie, messageId: string, date: string): Partie {
+  const m = (p.messages ?? []).find(x => x.id === messageId);
+  const a = m?.action;
+  if (a?.type !== "sondage-presence" || !a.dates.includes(date)) throw new Error("Pas de sondage pour cette séance.");
+  if (date <= p.date) throw new Error("Cette séance est passée, le sondage est clos.");
+  const jour = programmeDuJour(p, date);
+  const creneaux = jour.creneaux.includes(a.creneau) ? jour.creneaux.filter(c => c !== a.creneau) : [...jour.creneaux, a.creneau];
+  // revenu à la semaine type : plus besoin d'exception
+  const type = { creneaux: p.programme.creneaux, perso: p.programme.perso[jourSemaine(date)] ?? [] };
+  const commeType = creneaux.length === type.creneaux.length && creneaux.every(c => type.creneaux.includes(c)) && JSON.stringify(jour.perso) === JSON.stringify(type.perso);
+  const q = definirJour(p, date, commeType ? null : { ...jour, creneaux });
+  return { ...q, messages: (q.messages ?? []).map(x => (x.id === messageId ? { ...x, lu: true } : x)) };
+}
+

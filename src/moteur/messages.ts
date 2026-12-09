@@ -28,7 +28,9 @@ export type ActionMessage =
   | { type: "planning-jeunes"; tournois: string[] }
   | { type: "finale-jeunes"; tournoi: Tournoi }
   | { type: "equipe"; tournoiId: string; capitaine: string; coequipiers: string[] }
-  | { type: "capitanat"; equipe: number };
+  | { type: "capitanat"; equipe: number }
+  /** sondage de présence du mois : une case par séance du créneau */
+  | { type: "sondage-presence"; creneau: string; dates: string[] };
 
 export interface ChoixMessage { id: string; libelle: string }
 
@@ -759,5 +761,37 @@ Merci de confirmer ta participation.
 La commission jeunes du comité de l'Isère`,
     choix: [{ id: "oui", libelle: "Je confirme ma participation 🏆" }, { id: "non", libelle: "Je ne pourrai pas venir" }],
     action: { type: "finale-jeunes", tournoi: t },
+  }, cle);
+}
+
+// ---------------------------------------------------------------- sondage de présence
+
+const JOURS_GROUPE = ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"];
+const MOIS_SONDAGE = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+
+/** le groupe WhatsApp d'un créneau encadré, comme au club : « Compétiteurs Adultes Mardi » */
+export function filCreneau(c: Creneau): { fil: string; titreFil: string; canal: "whatsapp" } {
+  const jour = JOURS_GROUPE[c.jour];
+  const titre = c.jeunes ? `Jeunes ${jour}` : c.id === "lundi" ? `Équipes 1 et 2 ${jour}`
+    : `Compétiteurs Adultes ${jour}${c.genre ? (c.genre === "homme" ? " Hommes" : " Femmes") : ""}`;
+  return { fil: `groupe-creneau-${c.id}`, titreFil: titre, canal: "whatsapp" };
+}
+
+/**
+ * quelques jours avant la fin du mois, Jordan poste sur le groupe du créneau
+ * un sondage avec toutes les séances du mois suivant : chacun coche celles
+ * où il vient
+ */
+export function messageSondagePresence(c: Creneau, dates: readonly string[], date: string): Message {
+  const mois = MOIS_SONDAGE[Number(dates[0].slice(5, 7)) - 1];
+  const cle = `sondage-presence|${c.id}|${dates[0].slice(0, 7)}`;
+  return message({
+    date, ...filCreneau(c), de: DIRECTEUR_SPORTIF, heure: heureDe(cle, 18, 22),
+    texte: choisirTexte(`${cle}|texte`, [
+      `📊 Sondage présence ${mois} : cochez les séances où vous venez, que je prépare les terrains et les groupes 🙏`,
+      `Hello tout le monde ! Le sondage de ${mois} est là, merci de cocher vos présences avant la fin du mois 🏸`,
+      `📅 Présences ${mois} : votez pour chaque séance, ça m'aide à organiser. Merci !`,
+    ]),
+    action: { type: "sondage-presence", creneau: c.id, dates: [...dates] },
   }, cle);
 }

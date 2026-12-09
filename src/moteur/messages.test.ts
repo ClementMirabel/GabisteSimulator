@@ -2,8 +2,8 @@ import { ESTOMPE_HEBDO, SEUIL_PARTENAIRE } from "./relations";
 import { describe, expect, it } from "vitest";
 import { plusJours } from "./calendrier";
 import { classementsMembre } from "./effectif";
-import { messageEntraineur, messagePartenaire, nonLus, prenomDe, type BilanTournoi } from "./messages";
-import { avancerJusquAuTournoi, avancerSemaine, inscrire, lireFil, nouvellePartie, tournoisAVenir, type Partie } from "./partie";
+import { DIRECTEUR_SPORTIF, messageEntraineur, messagePartenaire, nonLus, prenomDe, type BilanTournoi } from "./messages";
+import { avancerJourAuto, avancerJusquAuTournoi, avancerSemaine, etatSondage, inscrire, lireFil, nouvellePartie, programmeDuJour, tournoisAVenir, voterSondage, type Partie } from "./partie";
 import { PROFIL_D7 } from "./scenarios";
 
 const partie = (graine = 1) => nouvellePartie({ nom: "Camille Roux", genre: "femme", attributs: PROFIL_D7 }, graine);
@@ -68,3 +68,31 @@ describe("téléphone", () => {
     expect(prenomDe("COGNET Simon")).toBe("Simon");
   });
 });
+
+describe("sondage de présence du mois", () => {
+  it("quatre jours avant la fin du mois, Jordan poste sur le groupe du créneau un sondage des séances du mois suivant ; voter règle le programme", () => {
+    let p = partie();
+    while (p.date < "2026-09-27") p = avancerJourAuto(p);
+    const sondages = p.messages!.filter(m => m.action?.type === "sondage-presence");
+    expect(sondages.length).toBeGreaterThan(0);
+    for (const m of sondages) {
+      expect(m.date).toBe("2026-09-26");
+      expect(m.fil.startsWith("groupe-creneau-")).toBe(true);
+      expect(m.de).toBe(DIRECTEUR_SPORTIF);
+    }
+    const s = sondages[0], a = s.action as { creneau: string; dates: string[] };
+    expect(a.dates.length).toBeGreaterThanOrEqual(4);
+    expect(a.dates.every(d => d.startsWith("2026-10-"))).toBe(true);
+    const etat = etatSondage(p, s.id)!;
+    expect(etat.every(l => l.ouvert && l.votes > 0)).toBe(true);
+    // il suivait le créneau : décocher une séance l'en retire ce jour-là seulement, recocher revient à la semaine type
+    const d = a.dates[1], venait = programmeDuJour(p, d).creneaux.includes(a.creneau);
+    const q = voterSondage(p, s.id, d);
+    expect(programmeDuJour(q, d).creneaux.includes(a.creneau)).toBe(!venait);
+    expect(programmeDuJour(q, a.dates[2]).creneaux.includes(a.creneau)).toBe(programmeDuJour(p, a.dates[2]).creneaux.includes(a.creneau));
+    const r = voterSondage(q, s.id, d);
+    expect(r.programme.exceptions[d]).toBeUndefined();
+    expect(() => voterSondage(p, s.id, "2026-09-01")).toThrow();
+  });
+});
+

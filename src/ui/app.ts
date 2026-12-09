@@ -19,7 +19,7 @@ import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
 import { DISCIPLINES, SEUILS_COTE, classementDeCote, probaVictoire, type Discipline } from "../moteur/niveau.ts";
 import type { Cotes } from "../moteur/cote.ts";
 import {
-  avancerJour, avancerJusquAuTournoi, candidatsIC, compositionProposeeIC, coequipiersPossibles, definirCompositionEquipe, definirCompositionIC, prochaineRencontreCapitaine, equipeAuTournoi, joueursDeLEquipe, monterEquipe, quitterEquipe, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
+  avancerJour, avancerJusquAuTournoi, etatSondage, voterSondage, candidatsIC, compositionProposeeIC, coequipiersPossibles, definirCompositionEquipe, definirCompositionIC, prochaineRencontreCapitaine, equipeAuTournoi, joueursDeLEquipe, monterEquipe, quitterEquipe, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
   lectureForme, lireFil, modifiable, etatSelection, jouerMatchAvecPlan, adversairesDuProchainMatch, complementariteAvec, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
   conflitsInterclubs, pressionDuProchainMatch, categorieJeune, placerPointJoueur, incarnerMembre, membresIncarnables, classementCircuitJeunes, commencerMatchIC, jouerSetIC, finirMatchEnCoursIC, ficheAdversaireIC, tableauxDeTournoi, rencontreAVenir,
@@ -2069,7 +2069,7 @@ function actionsTelephone(p: Partie) {
     enCours: enCours ? (enCours.reponse === "acceptee" ? `Changement de créneaux accepté, effectif le ${dateCourte(enCours.effet!).replace(/\.$/, "")}.` : "Sondage envoyé, Jordan répond demain.") : null,
     possible: !p.terminee && !enJournee(p),
   };
-  return { verre: peutProposerVerre(p), plan: { possible, raison }, creneaux, expiree: (m: Message) => reponseExpiree(m, p.date) };
+  return { verre: peutProposerVerre(p), plan: { possible, raison }, creneaux, expiree: (m: Message) => reponseExpiree(m, p.date), sondage: (m: Message) => etatSondage(p, m.id) };
 }
 
 /** niveau et expérience : la charge de travail fait monter de niveau, chaque niveau donne un point à placer */
@@ -2256,6 +2256,7 @@ function surClic(ev: Event) {
       return agir(() => lireFil(p, el.dataset.fil!));
     case "notif-fermer": nouveauxMessages = []; return rendre();
     case "tel-repondre": return agir(() => repondre(p, el.dataset.id!, el.dataset.choix!));
+    case "tel-sondage": return agir(() => voterSondage(p, el.dataset.id!, el.dataset.date!));
     case "rencontre-equipes": {
       const prochaine = prochaineRencontreEquipes(p);
       const compo = prochaine?.capitaine ? lireComposition("equipes-jour") : undefined;
