@@ -244,6 +244,28 @@ function genererTournoi(h: Hasard, date: string, n: number, reel?: TournoiReel):
  * 1 à 3 tournois par week-end hors trêve, aucun certains week-ends ; les
  * tournois réels connus (données du club) s'ajoutent à leur week-end
  */
+/** jours après le début de la saison avant lesquels aucun tableau n'affiche complet */
+export const PLACE_A_LA_RENTREE = 10;
+
+/**
+ * les tableaux qui se rempliraient avant la rentrée (gros tournois de
+ * septembre et d'octobre) restent ouverts au moins dix jours après le début de
+ * la saison, sans dépasser la clôture des inscriptions
+ */
+function laisserDeLaPlaceALaRentree(t: Tournoi, debut: string): Tournoi {
+  const auPlusTot = plusJours(debut, PLACE_A_LA_RENTREE);
+  const cloture = clotureInscriptions(t);
+  const complet = { ...t.complet };
+  let change = false;
+  for (const [d, date] of Object.entries(complet) as [Discipline, string][]) {
+    if (date >= auPlusTot) continue;
+    change = true;
+    if (cloture <= auPlusTot) delete complet[d];
+    else complet[d] = auPlusTot;
+  }
+  return change ? { ...t, complet } : t;
+}
+
 export function genererCalendrier(
   h: Hasard, reels: readonly TournoiReel[] = [], saison = 0, recurrents: readonly TournoiRecurrent[] = [],
   regional: { tournois: readonly TournoiRegional[]; equipes: readonly TournoiEquipesRegional[] } = { tournois: [], equipes: [] },
@@ -270,6 +292,8 @@ export function genererCalendrier(
     .map(t => (!t.gab && organiseParLeGab(t.nom) && t.ville === "Grenoble" ? { ...t, gab: true } : t))
     // certains organisateurs limitent l'écart de classement dans les paires (règlement particulier) : deux séries au plus
     .map(t => (!t.jeunes && t.disciplines.some(d => d !== "simple") && aleaDeCle(`ecart-paire|${t.id}`) < 0.4 ? { ...t, ecartMaxPaire: 2 } : t))
+    // à la rentrée, le joueur doit pouvoir s'inscrire : un tableau ne se remplit pas avant dix jours après le début de la saison
+    .map(t => laisserDeLaPlaceALaRentree(t, debutSaison(saison)))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 

@@ -30,10 +30,14 @@ describe("lieux des tournois", () => {
 
 describe("remplissage des tableaux", () => {
   it("vide avant l'ouverture, plein à sa date « complet » pour un gros tournoi", () => {
-    const gros = calendrier.find(t => t.gros)!;
+    const gros = calendrier.find(t => t.gros && t.complet[t.disciplines[0]])!;
     const d = gros.disciplines[0];
     expect(remplissage(gros, d, plusJours(ouvertureInscriptions(gros), -1))).toBe(0);
     expect(remplissage(gros, d, gros.complet[d]!)).toBe(gros.capacite[d]);
+  });
+
+  it("à la rentrée, on peut s'inscrire : aucun tableau n'affiche complet avant dix jours après le début de la saison", () => {
+    for (const t of calendrier) for (const date of Object.values(t.complet)) expect(date! >= plusJours(DEBUT_SAISON, 10)).toBe(true);
   });
 
   it("un tournoi ordinaire garde de la place jusqu'à la clôture, et se remplit au fil du temps", () => {
