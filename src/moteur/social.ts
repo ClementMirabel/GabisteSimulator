@@ -67,9 +67,25 @@ export const membresDuGroupe = (g: GroupeClub, effectif: readonly MembreClub[], 
 export const sortieProposee = (g: GroupeClub, dateSortie: string, graine: number) =>
   g.mois.includes(Number(dateSortie.slice(5, 7))) && aleaDeCle(`${graine}|${g.fil}|${dateSortie}|sortie`) < g.chance;
 
-/** qui vient à une sortie de groupe : chacun selon son envie, et un peu plus s'il apprécie le joueur */
-export function participantsSortie(membres: readonly MembreClub[], relations: Relations, cle: string): string[] {
-  return membres.filter(m => aleaDeCle(`${cle}|${m.id}`) < 0.3 + (relations[m.id]?.affinite ?? 0) / 250).map(m => m.id).slice(0, 8);
+/** chance qu'un ami d'un participant vienne avec lui (effet de bande) */
+export const CHANCE_BANDE = 0.5;
+
+/** les amis présents d'un participant le suivent volontiers : on vient en bande */
+function enBande(venus: string[], candidats: readonly MembreClub[], amis: ((id: string) => string[]) | undefined, cle: string, max: number): string[] {
+  if (!amis) return venus.slice(0, max);
+  const res = [...venus];
+  for (const id of venus) {
+    for (const a of amis(id)) {
+      if (res.includes(a) || !candidats.some(m => m.id === a && !m.jeune)) continue;
+      if (aleaDeCle(`${cle}|${a}|bande`) < CHANCE_BANDE) res.push(a);
+    }
+  }
+  return res.slice(0, max);
+}
+
+/** qui vient à une sortie de groupe : chacun selon son envie, et un peu plus s'il apprécie le joueur ; les amis viennent ensemble */
+export function participantsSortie(membres: readonly MembreClub[], relations: Relations, cle: string, amis?: (id: string) => string[]): string[] {
+  return enBande(membres.filter(m => aleaDeCle(`${cle}|${m.id}`) < 0.3 + (relations[m.id]?.affinite ?? 0) / 250).map(m => m.id), membres, amis, cle, 8);
 }
 
 /**
@@ -77,22 +93,24 @@ export function participantsSortie(membres: readonly MembreClub[], relations: Re
  * séance qui le connaissent, presque personne au début, ceux qui
  * l'apprécient ensuite
  */
-export function venusAuVerre(presents: readonly MembreClub[], relations: Relations, cle: string): string[] {
-  return presents
-    // seuls ceux qui connaissent déjà le joueur (ils ont joué avec lui) répondent
+export function venusAuVerre(presents: readonly MembreClub[], relations: Relations, cle: string, amis?: (id: string) => string[]): string[] {
+  const venus = presents
+    // seuls ceux qui connaissent déjà le joueur (ils ont joué avec lui) répondent ; leurs amis présents suivent
     .filter(m => !m.jeune && relations[m.id] && aleaDeCle(`${cle}|${m.id}|verre`) < 0.02 + 0.85 * Math.pow(relations[m.id].affinite / 100, 1.3))
-    .map(m => m.id).slice(0, 6);
+    .map(m => m.id);
+  return enBande(venus, presents, amis, `${cle}|verre`, 6);
 }
 
 /**
  * un membre propose un verre pour le lendemain soir, s'il apprécie assez le
  * joueur ; renvoie le membre qui propose et ceux qui viendraient
  */
-export function invitationVerre(presents: readonly MembreClub[], relations: Relations, cle: string): { hote: MembreClub; participants: string[] } | null {
+export function invitationVerre(presents: readonly MembreClub[], relations: Relations, cle: string, cercle?: (id: string) => string[]): { hote: MembreClub; participants: string[] } | null {
   const amis = presents.filter(m => !m.jeune && (relations[m.id]?.affinite ?? 0) >= 25);
   // un verre de temps en temps, pas à chaque séance : de 5 à 15 % des soirs où des amis sont là
   if (!amis.length || aleaDeCle(`${cle}|invitation`) >= Math.min(0.15, 0.03 + amis.length * 0.03)) return null;
   const hote = amis[Math.floor(aleaDeCle(`${cle}|hote`) * amis.length)];
   const autres = presents.filter(m => m.id !== hote.id && !m.jeune && relations[m.id] && aleaDeCle(`${cle}|${m.id}|vient`) < 0.15 + relations[m.id].affinite / 200);
-  return { hote, participants: [hote.id, ...autres.map(m => m.id).slice(0, 4)] };
+  // l'hôte vient avec sa bande
+  return { hote, participants: enBande([hote.id, ...autres.map(m => m.id).slice(0, 4)], presents, cercle, `${cle}|invitation`, 6) };
 }

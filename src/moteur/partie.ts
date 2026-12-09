@@ -40,12 +40,13 @@ import { complementarite, styleDeNom, styleProche, talentsDuStyle, type StyleJeu
 import { MOTIVATION, MOTIVATION_BASSE, MOTIVATION_DEPART, MOTIVATION_HABITUELLE, MOTIVATION_HAUTE, RETOUR_PAR_JOUR, SEUIL_ROUTINE, borneMotivation, effetMatch, multiplicateurXp } from "./motivation.ts";
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
 import { CALENDRIER_REGIONAL, DONNEES_CLUB } from "./donnees.ts";
+import { amisDans, amisRegionaux, cerclesDuClub } from "./reseau.ts";
 import { PROFILS_REGIONAUX, affiniteDePartenaire, enRetrait, profilRegional, reservoirAvecLeClub, type ProfilRegional } from "./regional.ts";
 import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
   messageConnaissance, messageInvitationVerre, messageVerreApresIC, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
-  PRESIDENT, messageFinaleJeunes, messageSondagePresence, messageRefusTournoi, messageRefusDiscipline, messageAnnulation, messageEvenement, messageStage, messagePlanningJeunes, messageRenfort, messagePropositionTournoi,
+  PRESIDENT, messageFinaleJeunes, messageSondagePresence, messageRefusTournoi, messageRefusDiscipline, messageRefusCercle, messageAnnulation, messageEvenement, messageStage, messagePlanningJeunes, messageRenfort, messagePropositionTournoi,
   messageInvitationCreneau, reponseInvitationCreneau, texteDemandeCreneaux, reponseDemandeCreneaux,
   filEquipe, messagesAbsenceIC, messageMotivation, messageRefusPartenaire, messageVoyage, messageBlessure, messageComposition, messageDepannage, messageInvitationEquipe, messageCapitanat, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
   prenomDe,
@@ -64,7 +65,7 @@ import {
 } from "./social.ts";
 import { ajusterEquipes, classementsMembre, completerPartenairesHabituels, effectifReel, evoluerEffectif, valeurIC, type MembreClub } from "./effectif.ts";
 import {
-  CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, affecterCreneaux, seuilPartenaireAvec, estomper, gainSelonGeneration, journeeEnPaire, presentsAuCreneau, renforcer, rencontresDeSeance, synergie,
+  CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, affecterCreneaux, alignerCreneauxSurCercles, seuilPartenaireAvec, estomper, gainSelonGeneration, journeeEnPaire, presentsAuCreneau, renforcer, rencontresDeSeance, synergie,
   type Relations,
 } from "./relations.ts";
 import { SUCCES, effetDuMatch, succesDebloques, versMatchDuJoueur, type MatchDuJoueur } from "./succes.ts";
@@ -366,6 +367,8 @@ export interface Partie {
   depannage?: { date: string; equipe: number; renfort?: boolean } | null;
   /** séances encadrées attribuées par les entraîneurs (au plus MAX_CRENEAUX_ENCADRES) */
   creneauxAttribues?: string[];
+  /** cercles d'amis du club (identifiants de membres ; ID_JOUEUR quand le joueur en fait partie), recalculés chaque saison */
+  cercles?: string[][];
   /** créneaux déjà proposés par un entraîneur (une invitation par créneau) */
   creneauxProposes?: string[];
   /** demandes de changement de créneaux adressées au directeur sportif */
@@ -581,7 +584,10 @@ export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
   if (options.profil) options = { ...options, attributs: attributsDuProfil(options.attributs, options.profil) };
   const h = creerHasard(graine);
   const calendrier = genererCalendrier(h, DONNEES_CLUB.tournois, 0, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL, weekendsInterclubsRegionaux(0));
-  const effectif = completerPartenairesHabituels(affecterCreneaux(effectifReel(h), graine), cle => aleaDeCle(`${graine}|${cle}`));
+  // les cercles d'amis (d'après les données, pas les créneaux) ; les amis s'entraînent ensemble
+  const avecCreneaux = affecterCreneaux(effectifReel(h), graine);
+  const cercles = cerclesDuClub(avecCreneaux, graine);
+  const effectif = completerPartenairesHabituels(alignerCreneauxSurCercles(avecCreneaux, cercles, graine), cle => aleaDeCle(`${graine}|${cle}`));
   const interclubs = genererInterclubs(h);
   const niveau = niveauJoueur(options.attributs, options.genre);
   // à l'arrivée, la cote officielle reflète le niveau réel
@@ -615,7 +621,7 @@ export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
     journal: [{ date: DEBUT_SAISON, type: "saison", texte: `${options.nom} rejoint le GAB, classé ${formatClassements(classements)}.` }],
     hasard: h.etat(),
     journee: null,
-    effectif, interclubs,
+    effectif, interclubs, cercles,
     // deux connaissances du mardi, rencontrées en tournoi la saison passée : partenaires possibles dès le départ
     relations: Object.fromEntries(connaissances.map(m => [m.id, { affinite: AFFINITE_CONNAISSANCE, seances: 0, matchs: 0 }])),
     messages: [
@@ -815,10 +821,12 @@ export function inscrire(p: Partie, tournoiId: string, disciplines: Discipline[]
       const nomT = libelleTournoi(t), disc = NOMS_DISCIPLINES[d];
       refus.push(non.motif === "pris" ? messageRefusPartenaire(membre, { nom: non.avec }, p.joueur.nom, nomT, disc, p.date)
         : non.motif === "pas-tournoi" ? messageRefusTournoi(membre, non.interclubs, p.joueur.nom, nomT, p.date)
+        : non.motif === "cercle" ? messageRefusCercle(membre, p.joueur.nom, nomT, p.date)
         : messageRefusDiscipline(membre, p.joueur.nom, nomT, disc, non.motif === "tableau-fort" ? NOMS_DISCIPLINES[non.tableau] : null, p.date));
       const pourquoi = non.motif === "pris" ? `est déjà inscrit·e avec ${non.avec} au ${nomT}`
         : non.motif === "pas-tournoi" ? `ne fera pas le ${nomT}${non.interclubs ? " (joue surtout en interclubs)" : ""}`
         : non.motif === "tableau-fort" ? `joue son ${NOMS_DISCIPLINES[non.tableau].toLowerCase()} le même jour au ${nomT}`
+        : non.motif === "cercle" ? `s'est déjà organisé·e avec ses amis pour le ${nomT}`
         : `ne joue pas trop le ${disc.toLowerCase()}`;
       journalRefus.push({ date: p.date, type: "relation", texte: `${membre.nom} ${pourquoi} : recherche d'un partenaire au choix en ${disc}.` });
       choixPartenaires[d] = AU_CHOIX;
@@ -935,7 +943,8 @@ export type RefusMembre =
   | { motif: "pris"; avec: string }
   | { motif: "pas-tournoi"; interclubs: boolean }
   | { motif: "discipline" }
-  | { motif: "tableau-fort"; tableau: Discipline };
+  | { motif: "tableau-fort"; tableau: Discipline }
+  | { motif: "cercle" };
 
 /**
  * la réponse d'un membre à qui le joueur propose un tableau : oui (null), ou
@@ -947,7 +956,9 @@ export type RefusMembre =
 export function refusDuMembre(p: Partie, t: Tournoi, d: Discipline, m: MembreClub): RefusMembre | null {
   if (!membreJoueCeTournoi(p, t, m)) return { motif: "pas-tournoi", interclubs: activiteTournois(m) < 1.5 && m.equipe != null };
   const r = p.relations?.[m.id];
-  const lien = 0.5 * auDelaDuSeuil(r?.affinite ?? 0) + 0.5 * Math.min(1, (r?.matchs ?? 0) / 12);
+  // la même bande rapproche aussi
+  const memeBande = cerclesDe(p).some(c => c.includes(m.id) && c.includes(ID_JOUEUR));
+  const lien = Math.min(1, 0.5 * auDelaDuSeuil(r?.affinite ?? 0) + 0.5 * Math.min(1, (r?.matchs ?? 0) / 12) + (memeBande ? 0.3 : 0));
   // son tableau fort tombe le même jour : il le joue
   const fort = tableauFort(m);
   if (fort && fort !== d && t.disciplines.includes(fort) && dateDuTableau(t, fort) === dateDuTableau(t, d) && peutSInscrire(classementsMembre(m)[fort], t)
@@ -956,9 +967,14 @@ export function refusDuMembre(p: Partie, t: Tournoi, d: Discipline, m: MembreClu
   if (aleaDeCle(`${p.graine}|${t.id}|${m.id}|${d}|gout`) >= gout(m, d) + (1 - gout(m, d)) * 0.5 * lien) return { motif: "discipline" };
   const pris = partenaireDejaPris(p, t, d, m);
   if (pris) return { motif: "pris", avec: pris.nom };
+  // une bande dont le joueur ne fait pas partie s'organise plutôt entre elle
+  const siens = cerclesDe(p).filter(c => c.includes(m.id));
+  if (siens.length && !siens.some(c => c.includes(ID_JOUEUR)) && aleaDeCle(`${p.graine}|${t.id}|${m.id}|cercle`) < CHANCE_ENTRE_SOI * (1 - lien)) return { motif: "cercle" };
   return null;
 }
 
+/** chance qu'un membre d'un cercle d'amis joue plutôt avec les siens (le joueur n'en fait pas partie) */
+export const CHANCE_ENTRE_SOI = 0.3;
 
 /** ce qu'on sait des habitudes d'un membre, pour la liste des partenaires */
 export function habitudesDuMembre(p: Partie, m: MembreClub, d: Discipline): string | null {
@@ -1402,8 +1418,16 @@ function membresAuTournoi(h: Hasard, p: Partie, t: Tournoi, d: Discipline, parte
       res.push({ noms: [a.nom, b.nom], cotes: [a.cotes[d], b.cotes[d]], niveau: (a.niveau[d] + b.niveau[d]) / 2, clubs: ["GAB38", "GAB38"] });
       pris.add(m.id).add(habituel.id);
     } else {
-      // un partenaire d'un autre club, d'à peu près son niveau
-      const autre = genererInscrit(h, "simple", d === "mixte" ? (m.genre === "homme" ? "femme" : "homme") : m.genre, [classementsMembre(m)[d]]);
+      // un partenaire d'un autre club : un vrai partenaire de la base, ou quelqu'un de ses cercles ; à défaut, un joueur d'à peu près son niveau
+      const genreP = d === "mixte" ? (m.genre === "homme" ? "femme" : "homme") : m.genre;
+      const reel = partenaireRegional(m, d, genreP, t, aleaDeCle(`${p.graine}|${t.id}|${m.id}|${d}|ext`));
+      if (reel) {
+        const [noms, cotes, clubs] = d === "mixte" && m.genre === "femme" ? [[reel.nom, m.nom], [reel.cotes[d], m.cotes[d]], [reel.club ?? "", "GAB38"]] : [[m.nom, reel.nom], [m.cotes[d], reel.cotes[d]], ["GAB38", reel.club ?? ""]];
+        res.push({ noms, cotes, niveau: (m.niveau[d] + reel.cotes[d]) / 2, clubs });
+        pris.add(m.id);
+        continue;
+      }
+      const autre = genererInscrit(h, "simple", genreP, [classementsMembre(m)[d]]);
       const cote = Math.max(400, m.cotes[d] + entier(h, -120, 120));
       const [noms, cotes, clubs] = d === "mixte" && m.genre === "femme" ? [[autre.noms[0], m.nom], [cote, m.cotes[d]], [autre.clubs[0], "GAB38"]] : [[m.nom, autre.noms[0]], [m.cotes[d], cote], ["GAB38", autre.clubs[0]]];
       res.push({ noms, cotes, niveau: (m.niveau[d] + cote) / 2, clubs });
@@ -1853,9 +1877,12 @@ function seancesEnClub(p: Partie, date: string): Partie {
   let relations = p.relations ?? {};
   const nouveaux: string[] = [];
   for (const c of creneaux) {
-    const r = renforcer(relations, rencontresDeSeance(disponibles(p, date), c.id, date, p.graine, valeur, p.joueur.profil === "jeune"), date);
-    relations = r.relations;
-    nouveaux.push(...r.nouveauxPartenaires);
+    const gains = rencontresDeSeance(disponibles(p, date), c.id, date, p.graine, valeur, p.joueur.profil === "jeune");
+    const r = renforcer(relations, gains, date);
+    // les amis de ceux avec qui il a joué, qu'il connaît déjà, l'apprécient un peu plus aussi
+    const parAmis = renforcer(r.relations, gainsDesAmis(p, r.relations, gains), date, false);
+    relations = parAmis.relations;
+    nouveaux.push(...r.nouveauxPartenaires, ...parAmis.nouveauxPartenaires);
   }
   const journal: Evenement[] = nouveaux.map(id => {
     const m = p.effectif.find(x => x.id === id)!;
@@ -1899,6 +1926,7 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
     partie = { ...partie, journal: [...partie.journal, { date, type: "info", texte: "Partiels pendant deux semaines : pas de midi ni de séance perso, et une séance du club sur deux." }] };
   }
   if (jourSemaine(date) === 3) partie = examinerSelection(miseAJourClassement(partie, date), date);
+  if (jourSemaine(date) === 0) partie = evoluerCercles(partie, date);
   partie = sonderPresences(gererAgenda(gererCreneaux(annoncerComposition(prevenirAbsencesIC(partie, date), date), date), date), date);
   const lendemain = plusJours(date, 1);
   if (lendemain > finSaison(partie.saison ?? 0)) {
@@ -2141,7 +2169,9 @@ function rapprocher(p: Partie, gains: { id: string; gain: number }[], date: stri
   // entre jeunes ou entre adultes, on se rapproche plus vite
   const jeune = p.joueur.profil === "jeune";
   gains = gains.map(g => ({ ...g, gain: gainSelonGeneration(g.gain, jeune, !!membreDe(p, g.id)?.jeune) }));
-  const r = renforcer(p.relations ?? {}, gains, date, false);
+  const r0 = renforcer(p.relations ?? {}, gains, date, false);
+  const r1 = renforcer(r0.relations, gainsDesAmis(p, r0.relations, gains), date, false);
+  const r = { relations: r1.relations, nouveauxPartenaires: [...r0.nouveauxPartenaires, ...r1.nouveauxPartenaires] };
   const journal: Evenement[] = r.nouveauxPartenaires.map(id => ({
     date, type: "relation" as const, texte: `${membreDe(p, id)!.nom} accepte désormais de jouer en tournoi avec toi (affinité ${SEUIL_PARTENAIRE}).`,
   }));
@@ -2189,7 +2219,7 @@ function vieDuJour(p: Partie, date: string, seances: SeanceProgrammee[]): Partie
   // le verre proposé par le joueur : presque personne au début, ceux qui l'apprécient ensuite
   const verre = social.sorties.find(x => x.date === date && x.proposeParJoueur);
   if (verre) {
-    const venus = venusAuVerre(presents, p.relations ?? {}, `${p.graine}|${date}`);
+    const venus = venusAuVerre(presents, p.relations ?? {}, `${p.graine}|${date}`, id => amisDe(p, id));
     let heure = "21:35";
     for (const id of venus) {
       heure = heureApres(heure, `${date}|${id}|verre`, 1, 6);
@@ -2206,7 +2236,7 @@ function vieDuJour(p: Partie, date: string, seances: SeanceProgrammee[]): Partie
     // au plus une invitation tous les dix jours
     && !(p.messages ?? []).some(m => m.action?.type === "invitation-verre" && m.date > plusJours(date, -10))) {
     // un membre qui apprécie le joueur l'invite à boire un verre le lendemain
-    const invitation = invitationVerre(presents, p.relations ?? {}, `${p.graine}|${date}`);
+    const invitation = invitationVerre(presents, p.relations ?? {}, `${p.graine}|${date}`, id => amisDe(p, id));
     if (invitation) recus.push(messageInvitationVerre(invitation.hote, p.joueur.nom, date, plusJours(date, 1), invitation.participants));
   }
 
@@ -2312,7 +2342,7 @@ export function repondre(p: Partie, id: string, choixId: string): Partie {
         // la sortie s'ajoute au programme du jour, et les présents se décident
         const jour = programmeDuJour(q, a.date);
         q = definirJour(q, a.date, { creneaux: jour.creneaux, perso: [...jour.perso, { ...groupe.seance }] });
-        const participants = participantsSortie(membresDuGroupe(groupe, q.effectif, q.graine), q.relations ?? {}, `${q.graine}|${a.date}|${groupe.fil}`);
+        const participants = participantsSortie(membresDuGroupe(groupe, q.effectif, q.graine), q.relations ?? {}, `${q.graine}|${a.date}|${groupe.fil}`, id => amisDe(q, id));
         const social = q.social ?? VIE_INITIALE;
         q = { ...q, social: { ...social, sorties: [...social.sorties, { date: a.date, type: "groupe", fil: groupe.fil, participants }] } };
         const auteur = membreDe(q, participants[0] ?? "");
@@ -3022,7 +3052,12 @@ export function saisonSuivante(p: Partie): Partie {
   const bilan = bilanInterclubs(p.interclubs);
   const niveaux = Object.fromEntries(bilan.map(b => [b.equipe, b.nouvelle]));
   // les équipes restent les mêmes, à un échange près entre équipes voisines
-  const effectif = affecterCreneaux(ajusterEquipes(evoluerEffectif(h, p.effectif)), p.graine + saison);
+  const reparti = affecterCreneaux(ajusterEquipes(evoluerEffectif(h, p.effectif)), p.graine + saison);
+  // les cercles sont recalculés (équipes et âges changent) ; le joueur garde sa place dans ceux qui ressemblent aux siens
+  const cerclesBruts = cerclesDuClub(reparti, p.graine + saison);
+  const effectif = alignerCreneauxSurCercles(reparti, cerclesBruts, p.graine + saison);
+  const siens = cerclesDe(p).filter(c => c.includes(ID_JOUEUR));
+  const cercles = cerclesBruts.map(c => (siens.some(s => s.filter(x => c.includes(x)).length >= Math.max(2, s.length / 2)) ? [...c, ID_JOUEUR] : c));
   const interclubs = genererInterclubs(h, niveaux, saison);
   const calendrier = genererCalendrier(h, [], saison, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL, weekendsInterclubsRegionaux(saison));
   // l'été estompe un peu les relations et la confiance de l'entraîneur
@@ -3046,7 +3081,7 @@ export function saisonSuivante(p: Partie): Partie {
     ...p,
     saison, date: debut, terminee: false, hasard: h.etat(),
     joueur: p.joueur.age != null ? { ...p.joueur, age: p.joueur.age + 1 } : p.joueur,
-    calendrier, interclubs, effectif, relations, entraineur,
+    calendrier, interclubs, effectif, relations, entraineur, cercles,
     blessuresMembres: blessuresDesMembres(creerHasard((p.graine + saison) ^ 0x5eed), effectif, debut, 300), depannage: null, compteurIC: COMPTEUR_VIDE,
     etat: { ...p.etat, forme: etePasse() },
     attributsDebutSaison: { ...p.etat.attributs },
@@ -3723,6 +3758,7 @@ export function incarnerMembre(nomMembre: string, graine: number): Partie {
     joueur: { nom: reel.nom, genre: reel.genre, profil, age: ageDeCategorie(reel.categorie), incarne: true, ...(membre.mute ? { mute: true } : {}) },
     cotes, classements, historiqueCotes: [{ date: base.date, cotes }],
     equipe: membre.equipe, effectif, selection: SELECTION_INITIALE,
+    cercles: (base.cercles ?? []).map(c => c.map(id => (id === membre.id ? ID_JOUEUR : id))),
     blessuresMembres: (base.blessuresMembres ?? []).filter(b => b.id !== membre.id),
     messages: [],
     journal: [
@@ -3816,5 +3852,109 @@ export function voterSondage(p: Partie, messageId: string, date: string): Partie
   const commeType = creneaux.length === type.creneaux.length && creneaux.every(c => type.creneaux.includes(c)) && JSON.stringify(jour.perso) === JSON.stringify(type.perso);
   const q = definirJour(p, date, commeType ? null : { ...jour, creneaux });
   return { ...q, messages: (q.messages ?? []).map(x => (x.id === messageId ? { ...x, lu: true } : x)) };
+}
+
+// ---------------------------------------------------------------- cercles d'amis
+
+const CERCLES_CALCULES = new WeakMap<object, string[][]>();
+/** les cercles d'amis du club (calculés à la volée pour une partie d'avant les cercles) */
+export function cerclesDe(p: Partie): string[][] {
+  if (p.cercles) return p.cercles;
+  let c = CERCLES_CALCULES.get(p.effectif);
+  if (!c) { c = cerclesDuClub(p.effectif, p.graine); CERCLES_CALCULES.set(p.effectif, c); }
+  return c;
+}
+
+/** les amis d'un membre (ou du joueur) : les autres membres de ses cercles */
+export const amisDe = (p: Partie, id: string): string[] => amisDans(cerclesDe(p), id);
+
+/** part d'un gain d'affinité qui rejaillit sur les amis du membre (ceux que le joueur connaît déjà) */
+export const PART_AMIS_D_AMIS = 0.2;
+
+/**
+ * ami d'ami : se rapprocher d'un membre rapproche un peu de ses amis que le
+ * joueur connaît déjà (pas de chaîne : seuls les amis directs du membre)
+ */
+export function gainsDesAmis(p: Partie, relations: Relations, gains: readonly { id: string; gain: number }[]): { id: string; gain: number }[] {
+  const directs = new Set(gains.map(g => g.id));
+  const parAmi = new Map<string, number>();
+  for (const g of gains) {
+    if (g.gain <= 0) continue;
+    for (const a of amisDe(p, g.id)) {
+      if (a === ID_JOUEUR || directs.has(a) || !(relations[a]?.affinite > 0)) continue;
+      parAmi.set(a, (parAmi.get(a) ?? 0) + g.gain * PART_AMIS_D_AMIS);
+    }
+  }
+  return [...parAmi].map(([id, gain]) => ({ id, gain: Math.round(gain * 10) / 10 })).filter(g => g.gain >= 0.1);
+}
+
+/** pour entrer dans un cercle : affinité avec une bonne part de ses membres */
+export const AFFINITE_CERCLE = 50, PART_CERCLE = 0.6;
+/** affinité moyenne sous laquelle le joueur s'éloigne d'un cercle */
+export const AFFINITE_QUITTE_CERCLE = 25;
+
+const prenomsDe = (p: Partie, ids: readonly string[]) => {
+  const noms = ids.map(id => prenomDe(membreDe(p, id)?.nom ?? "")).filter(Boolean);
+  return noms.length > 1 ? `${noms.slice(0, -1).join(", ")} et ${noms.at(-1)}` : noms[0] ?? "";
+};
+
+/** le fil WhatsApp d'un cercle (titre : les prénoms de ses premiers membres) */
+export function filCercle(p: Partie, cercle: readonly string[]) {
+  const membres = cercle.filter(id => id !== ID_JOUEUR).sort();
+  const titre = `${membres.slice(0, 3).map(id => prenomDe(membreDe(p, id)?.nom ?? "")).join(", ")}${membres.length > 3 ? " & co" : ""} 🏸`;
+  return { fil: `groupe-cercle-${membres[0]}`, titreFil: titre, canal: "whatsapp" as const };
+}
+
+/**
+ * chaque dimanche : le joueur entre dans un cercle quand une bonne part de
+ * ses membres l'apprécie (adultes entre eux, jeunes entre eux), et s'en
+ * éloigne quand l'affinité retombe
+ */
+function evoluerCercles(p: Partie, date: string): Partie {
+  const rel = p.relations ?? {};
+  const jeune = p.joueur.profil === "jeune";
+  const recus: Message[] = [];
+  const journal: Evenement[] = [];
+  const cercles = cerclesDe(p).map(c => {
+    const autres = c.filter(id => id !== ID_JOUEUR);
+    const membres = autres.map(id => membreDe(p, id)).filter((m): m is MembreClub => !!m);
+    if (!membres.length || membres.every(m => !!m.jeune !== jeune)) return c;
+    const dedans = c.includes(ID_JOUEUR);
+    if (!dedans && membres.filter(m => (rel[m.id]?.affinite ?? 0) >= AFFINITE_CERCLE).length >= Math.max(2, Math.ceil(PART_CERCLE * membres.length))) {
+      const base = filCercle(p, c);
+      const hote = [...membres].sort((a, b) => (rel[b.id]?.affinite ?? 0) - (rel[a.id]?.affinite ?? 0))[0];
+      recus.push(reponseDe(base, "", `${hote.nom} a ajouté ${p.joueur.nom}`, date, "19:30", `${base.fil}|ajout`));
+      recus.push(reponseDe(base, hote.nom, choisirTexte(`${date}|${base.fil}|bienvenue`, [
+        `Bienvenue ${prenomDe(p.joueur.nom)} ! 🍻`, `On t'a ajouté·e, comme ça tu sauras quand on sort 😄`, `Yes, ${prenomDe(p.joueur.nom)} est des nôtres ! 🙌`,
+      ]), date, "19:34", `${base.fil}|bienvenue`));
+      journal.push({ date, type: "relation", texte: `Tu fais désormais partie du groupe d'amis de ${prenomsDe(p, autres)}.` });
+      return [...c, ID_JOUEUR];
+    }
+    if (dedans && membres.reduce((t, m) => t + (rel[m.id]?.affinite ?? 0), 0) / membres.length < AFFINITE_QUITTE_CERCLE) {
+      journal.push({ date, type: "relation", texte: `Tu t'es éloigné·e du groupe d'amis de ${prenomsDe(p, autres)}.` });
+      return autres;
+    }
+    return c;
+  });
+  if (!journal.length) return p;
+  return recevoir({ ...p, cercles, journal: [...p.journal, ...journal] }, recus);
+}
+
+const choisirTexte = <T>(cle: string, variantes: readonly T[]): T => variantes[Math.floor(aleaDeCle(cle) * variantes.length)];
+
+/**
+ * le partenaire d'un autre club avec qui un membre joue ce tableau : un de
+ * ses vrais partenaires (base régionale), sinon un ami de ses cercles
+ * régionaux ; du bon genre, encore actif en tournoi, admis dans les séries
+ */
+function partenaireRegional(m: MembreClub, d: Discipline, genre: Genre, t: Tournoi, tirage: number): ProfilRegional | null {
+  const r = profilRegional(m.nom);
+  if (!r) return null;
+  const admis = (x: ProfilRegional | undefined): x is ProfilRegional => !!x && x.club !== "GAB38" && x.genre === genre && x.tournoisParSaison > 0
+    && peutSInscrire(classementDeCote(x.cotes[d], x.genre, d), t);
+  const vrais = r.partenaires.filter(q => q.tableau === d).map(q => PROFILS_REGIONAUX[q.index]).filter(admis);
+  const amis = amisRegionaux(m.nom).map(n => profilRegional(n)).filter(admis);
+  const choix = vrais.length ? vrais : amis;
+  return choix.length ? choix[Math.floor(tirage * choix.length)] : null;
 }
 

@@ -57,10 +57,36 @@ export const synergie = (affinite: number): number => Math.round(Math.max(-40, M
 const meilleurClassementMembre = (m: MembreClub): Classement =>
   DISCIPLINES.map(d => classementsMembre(m)[d]).reduce((a, b) => (rangClassement(b) > rangClassement(a) ? b : a));
 
+const profilAcces = (m: MembreClub) => ({ meilleurClassement: meilleurClassementMembre(m), genre: m.genre, equipe: m.equipe, jeune: m.jeune });
+
+/** chance qu'un membre suive aussi un créneau de ses amis (s'il lui est ouvert) */
+export const CHANCE_CRENEAU_DES_AMIS = 0.5;
+
+/**
+ * les amis s'entraînent ensemble : chaque membre suit aussi, une fois sur
+ * deux, les créneaux encadrés de ses amis (ceux de ses cercles) que son
+ * niveau lui ouvre, dans la limite de trois séances encadrées
+ */
+export function alignerCreneauxSurCercles(effectif: MembreClub[], cercles: readonly (readonly string[])[], graine: number): MembreClub[] {
+  const parId = new Map(effectif.map(m => [m.id, m]));
+  return effectif.map(m => {
+    const amis = [...new Set(cercles.filter(c => c.includes(m.id)).flat())].filter(x => x !== m.id).map(x => parId.get(x)).filter((x): x is MembreClub => !!x);
+    if (!amis.length) return m;
+    const ouverts = new Set(creneauxAccessibles(profilAcces(m)).filter(c => c.seance === "club-dirige").map(c => c.id));
+    const siens = [...(m.creneaux ?? [])];
+    const encadres = () => siens.filter(id => CRENEAUX_GAB.find(c => c.id === id)?.seance === "club-dirige").length;
+    for (const id of [...new Set(amis.flatMap(a => a.creneaux ?? []))].sort()) {
+      if (siens.includes(id) || !ouverts.has(id) || encadres() >= MAX_CRENEAUX_ENCADRES) continue;
+      if (aleaDeCle(`${graine}|${m.id}|${id}|amis`) < CHANCE_CRENEAU_DES_AMIS) siens.push(id);
+    }
+    return siens.length === (m.creneaux ?? []).length ? m : { ...m, creneaux: siens };
+  });
+}
+
 /** créneaux suivis par chaque membre : ceux que son niveau lui ouvre, 3 fois sur 4 ; le jeu libre du midi pour quelques adultes */
 export function affecterCreneaux(effectif: MembreClub[], graine: number): MembreClub[] {
   return effectif.map(m => {
-    const profil = { meilleurClassement: meilleurClassementMembre(m), genre: m.genre, equipe: m.equipe, jeune: m.jeune };
+    const profil = profilAcces(m);
     const creneaux = creneauxAccessibles(profil).filter(c => {
       const tirage = aleaDeCle(`${graine}|${m.id}|${c.id}|creneau`);
       if (c.seance === "jeu-libre") return !m.jeune && tirage < 0.12;

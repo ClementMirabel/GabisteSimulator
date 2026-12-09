@@ -587,6 +587,18 @@ export function messageRefusTournoi(m: MembreClub, interclubs: boolean, nomJoueu
   }, cle);
 }
 
+/** un membre qui joue avec ses amis habituels ce week-end-là */
+export function messageRefusCercle(m: MembreClub, nomJoueur: string, tournoi: string, date: string): Message {
+  const cle = `${date}|${m.id}|${tournoi}|refus-cercle`;
+  return message({
+    date, canal: "whatsapp", fil: m.id, titreFil: m.nom, de: m.nom, heure: heureDe(cle, 12, 22),
+    texte: choisirTexte(cle, [
+      `Ah désolé·e ${prenomDe(nomJoueur)}, pour le ${tournoi} on s'est déjà organisé entre amis 😅`,
+      `Merci ! Mais au ${tournoi} je joue avec mes potes habituels, on y va tous ensemble. Une prochaine fois ?`,
+    ]),
+  }, cle);
+}
+
 /** un membre qui décline : ce n'est pas sa discipline, ou son tableau fort tombe le même jour */
 export function messageRefusDiscipline(m: MembreClub, nomJoueur: string, tournoi: string, discipline: string, tableauFort: string | null, date: string): Message {
   const cle = `${date}|${m.id}|${tournoi}|refus-discipline`;

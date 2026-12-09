@@ -23,7 +23,8 @@ import type { Cotes } from "./cote.ts";
 import { choisir, entier, gaussienne, type Hasard } from "./hasard.ts";
 import { bonusPaire, type Aligne } from "./interclubs.ts";
 import { DISCIPLINES, classementDeCote, probaVictoire, type Discipline } from "./niveau.ts";
-import { PROFILS_REGIONAUX, type ProfilRegional } from "./regional.ts";
+import { PROFILS_REGIONAUX, profilRegional, type ProfilRegional } from "./regional.ts";
+import { amisRegionaux } from "./reseau.ts";
 import { complementarite, styleDeNom } from "./styles.ts";
 import { coteDansSerie, nomAleatoire, sigleClub, tirerMatch, type SetJoue } from "./tournoi.ts";
 
@@ -279,7 +280,11 @@ export function equipeReelle(h: Hasard, format: FormatEquipe, series: readonly C
   const graine = graines.find(p => (x -= p.tournoisParSaison) < 0) ?? graines[graines.length - 1];
   const manque = (g: Genre, equipe: ProfilRegional[]) => genres.filter(y => y === g).length - equipe.filter(p => p.genre === g).length;
   const equipe: ProfilRegional[] = [graine];
-  // les partenaires habituels de l'équipe, de proche en proche
+  // d'abord le cercle d'amis du meneur (base régionale), puis les partenaires habituels de l'équipe, de proche en proche
+  for (const nom of amisRegionaux(graine.nom)) {
+    const ami = profilRegional(nom);
+    if (ami && admis(ami) && !equipe.includes(ami) && manque(ami.genre, equipe) > 0) equipe.push(ami);
+  }
   for (let i = 0; i < equipe.length && equipe.length < genres.length; i++) {
     for (const q of equipe[i].partenaires) {
       const ami = PROFILS_REGIONAUX[q.index];
