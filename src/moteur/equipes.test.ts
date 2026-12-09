@@ -1,3 +1,4 @@
+import { ESTOMPE_HEBDO } from "./relations";
 import { describe, expect, it } from "vitest";
 import { ouvertureInscriptions, plusJours } from "./calendrier";
 import { FORMATS_EQUIPE, composerAuto, compositionConforme, equipeAdverse, equipeReelle, erreurComposition, genresManquants, jouerRencontreEquipes, simulerTournoiEquipes, type FormatEquipe } from "./equipes";
@@ -113,7 +114,9 @@ describe("tournois par équipes dans une partie", () => {
     p = definirCompositionEquipe(p, t.id, compo);
     const mesPlaces = Object.entries(compo).filter(([, ids]) => ids.includes("joueur")).map(([code]) => code);
     const avant = Object.fromEntries(amis.map(m => [m.id, p.relations[m.id].affinite]));
-    p = jusquA(p, plusJours(t.date, 1));
+    const semaines = Math.ceil((Date.parse(plusJours(t.date, 1)) - Date.parse(p.date)) / (7 * 864e5));
+    // sur deux jours pour un grand tableau (poules, puis tableau final le lendemain) : terminé au plus tard le dimanche soir
+    p = jusquA(p, plusJours(t.date, 2));
     const res = p.resultats.filter(r => r.date === t.date && r.tableau.startsWith("Par équipes"));
     expect(res.length).toBeGreaterThan(0);
     // il a joué exactement les matchs de sa composition, à chaque rencontre
@@ -121,7 +124,8 @@ describe("tournois par équipes dans une partie", () => {
     expect(lignes.length % mesPlaces.length).toBe(0);
     expect(lignes.every(l => mesPlaces.includes(l.tour.split(" · ")[1]))).toBe(true);
     expect(p.journal.some(e => e.date === t.date && e.texte.startsWith(t.nom))).toBe(true);
-    for (const m of amis) expect(p.relations[m.id].affinite).toBeGreaterThan(avant[m.id] - 1);
+    // à 80, une journée ensemble ne rapporte plus grand-chose : elle compense au moins une partie de l'estompe des semaines d'attente
+    for (const m of amis) expect(p.relations[m.id].affinite).toBeGreaterThan(avant[m.id] - 1 - ESTOMPE_HEBDO * semaines);
   }, 60000);
 
   it("le jour J, rencontre par rencontre : le capitaine compose selon l'adversaire, les rencontres jouées ne changent plus", () => {

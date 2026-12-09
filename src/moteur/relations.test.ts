@@ -5,7 +5,7 @@ import { DISCIPLINES } from "./niveau";
 import { complementariteAvec,
   AU_CHOIX, avancerJusquAuTournoi, avancerSemaine, inscriptionA, inscrire, nouvellePartie, partenairesPossibles, tournoisAVenir, type Partie,
 } from "./partie";
-import { SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, journeeEnPaire, synergie } from "./relations";
+import { SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, estomper, freinAffinite, journeeEnPaire, renforcer, seuilPartenaireAvec, synergie, type Relations } from "./relations";
 import { PROFIL_D7 } from "./scenarios";
 import { rangClassement } from "./classements";
 
@@ -50,6 +50,24 @@ describe("affinité", () => {
     expect(serie.gain).toBeLessThan(-7);
     expect(serie.serieDefaites).toBe(5);
     expect(journeeEnPaire({ affinite: 50, seances: 0, matchs: 0, serieDefaites: 3 }, [true], "poule").serieDefaites).toBe(0);
+  });
+
+  it("une relation se construit de plus en plus lentement : un gain est freiné par l'affinité acquise, une perte reste entière", () => {
+    expect(freinAffinite(0)).toBe(1);
+    expect(freinAffinite(50)).toBeCloseTo(0.25);
+    expect(renforcer({ a: { affinite: 50, seances: 0, matchs: 0 } }, [{ id: "a", gain: 4 }], "2026-10-01").relations.a.affinite).toBe(51);
+    expect(renforcer({ a: { affinite: 50, seances: 0, matchs: 0 } }, [{ id: "a", gain: -4 }], "2026-10-01").relations.a.affinite).toBe(46);
+    // à séances régulières seules (3 par semaine, un gain moyen de 2 une fois sur deux), on plafonne bien avant 90
+    let r: Relations = {};
+    for (let s = 0; s < 80; s++) { for (let k = 0; k < 3; k++) r = renforcer(r, [{ id: "a", gain: k === 1 ? 0 : 2 }], "2026-10-01").relations; r = estomper(r); }
+    expect(r.a.affinite).toBeGreaterThan(SEUIL_PARTENAIRE);
+    expect(r.a.affinite).toBeLessThan(75);
+  });
+
+  it("un membre plus fort exige plus d'affinité ; bien plus fort, il préfère un partenaire de son niveau", () => {
+    expect(seuilPartenaireAvec(1000, 1200)).toBe(SEUIL_PARTENAIRE);
+    expect(seuilPartenaireAvec(1200, 1000)).toBe(SEUIL_PARTENAIRE + 25);
+    expect(seuilPartenaireAvec(1600, 1000)).toBeGreaterThan(100);
   });
 
   it("synergie : neutre au seuil, bonus avec une forte affinité, malus au choix", () => {

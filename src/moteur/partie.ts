@@ -63,7 +63,7 @@ import {
 } from "./social.ts";
 import { ajusterEquipes, classementsMembre, completerPartenairesHabituels, effectifReel, evoluerEffectif, valeurIC, type MembreClub } from "./effectif.ts";
 import {
-  CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, affecterCreneaux, estomper, gainSelonGeneration, journeeEnPaire, presentsAuCreneau, renforcer, rencontresDeSeance, synergie,
+  CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, affecterCreneaux, seuilPartenaireAvec, estomper, gainSelonGeneration, journeeEnPaire, presentsAuCreneau, renforcer, rencontresDeSeance, synergie,
   type Relations,
 } from "./relations.ts";
 import { SUCCES, effetDuMatch, succesDebloques, versMatchDuJoueur, type MatchDuJoueur } from "./succes.ts";
@@ -871,11 +871,15 @@ export function refusPaire(t: Tournoi, moi: { classement: Classement; cote: numb
   return null;
 }
 
+/** la raison d'un membre plus fort qui ne connaît pas encore assez le joueur */
+const prefereSonNiveau = (exige: number) => (exige > 100 ? "préfère un partenaire de son niveau"
+  : `préfère un partenaire de son niveau, à moins de bien te connaître (affinité ${exige})`);
+
 export function partenairesPossibles(p: Partie, t: Tournoi, d: Discipline): MembreClub[] {
   if (d === "simple") return [];
   const genre = d === "mixte" ? (p.joueur.genre === "homme" ? "femme" : "homme") : p.joueur.genre;
   return disponibles(p, dateDuTableau(t, d))
-    .filter(m => m.genre === genre && (!t.jeunes || m.jeune) && (!t.veterans || /^vet/i.test(m.categorie)) && (p.relations?.[m.id]?.affinite ?? 0) >= SEUIL_PARTENAIRE
+    .filter(m => m.genre === genre && (!t.jeunes || m.jeune) && (!t.veterans || /^vet/i.test(m.categorie)) && (p.relations?.[m.id]?.affinite ?? 0) >= seuilPartenaireAvec(m.cotes[d], p.cotes[d])
       && !refusPaire(t, { classement: p.classements[d], cote: p.cotes[d] }, { classement: classementsMembre(m)[d], cote: m.cotes[d] }))
     .sort((a, b) => (p.relations[b.id]?.affinite ?? 0) - (p.relations[a.id]?.affinite ?? 0));
 }
@@ -897,6 +901,7 @@ function exterieursDuTournoi(p: Partie, t: Tournoi, d: Discipline): { partenaire
       partenaire: x,
       // un partenaire en retrait (changement de vie) joue bien moins : libre un week-end sur quatre environ
       raison: aleaDeCle(`${p.graine}|${t.id}|${x.id}|libre`) >= CHANCE_EXTERIEUR_LIBRE * (enRetraitParNom(x.nom) ? 0.45 : 1) ? "déjà pris ce week-end"
+        : (p.relations?.[x.id]?.affinite ?? 0) < seuilPartenaireAvec(x.cotes[d], p.cotes[d]) ? prefereSonNiveau(seuilPartenaireAvec(x.cotes[d], p.cotes[d]))
         : refusPaire(t, { classement: p.classements[d], cote: p.cotes[d] }, { classement: classementDeCote(x.cotes[d], x.genre, d), cote: x.cotes[d] }),
     }))
     .sort((a, b) => (p.relations[b.partenaire.id]?.affinite ?? 0) - (p.relations[a.partenaire.id]?.affinite ?? 0));
@@ -920,7 +925,9 @@ export function partenairesEmpeches(p: Partie, t: Tournoi, d: Discipline): { mem
     .filter(m => m.genre === genre && (!t.jeunes || m.jeune) && (p.relations?.[m.id]?.affinite ?? 0) >= SEUIL_PARTENAIRE)
     .flatMap(m => {
       const blessure = blessureDuMembre(p, m.id, date);
+      const exige = seuilPartenaireAvec(m.cotes[d], p.cotes[d]);
       const raison = blessure ? `blessé${m.genre === "femme" ? "e" : ""} (${blessure.nom.toLowerCase()})`
+        : (p.relations?.[m.id]?.affinite ?? 0) < exige ? prefereSonNiveau(exige)
         : t.veterans && !/^vet/i.test(m.categorie) ? "tournoi réservé aux vétérans"
         : refusPaire(t, { classement: p.classements[d], cote: p.cotes[d] }, { classement: classementsMembre(m)[d], cote: m.cotes[d] });
       return raison ? [{ membre: m, raison }] : [];
@@ -954,7 +961,7 @@ export function coequipiersPossibles(p: Partie, t: Tournoi): MembreClub[] {
   if (!t.parEquipes) return [];
   const genres = new Set(genresManquants(t.parEquipes.format, p.joueur.genre).flat());
   return disponibles(p, t.date)
-    .filter(m => genres.has(m.genre) && (p.relations?.[m.id]?.affinite ?? 0) >= SEUIL_PARTENAIRE
+    .filter(m => genres.has(m.genre) && (p.relations?.[m.id]?.affinite ?? 0) >= seuilPartenaireAvec(valeurIC(m), Math.max(...DISCIPLINES.map(d => p.cotes[d])))
       && DISCIPLINES.some(d => t.series.includes(classementsMembre(m)[d])))
     .sort((a, b) => (p.relations[b.id]?.affinite ?? 0) - (p.relations[a.id]?.affinite ?? 0));
 }

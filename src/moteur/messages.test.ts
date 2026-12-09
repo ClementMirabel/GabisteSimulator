@@ -1,3 +1,4 @@
+import { ESTOMPE_HEBDO, SEUIL_PARTENAIRE } from "./relations";
 import { describe, expect, it } from "vitest";
 import { plusJours } from "./calendrier";
 import { classementsMembre } from "./effectif";
@@ -40,7 +41,8 @@ describe("téléphone", () => {
     p = avancerSemaine(p);
     const whatsapp = p.messages!.filter(m => m.canal === "whatsapp" && !m.id.includes("connaissance") && habitues.some(h => h.id === m.fil));
     expect(whatsapp.length).toBeGreaterThan(0);
-    for (const m of whatsapp) expect(p.relations[m.fil].affinite).toBeGreaterThanOrEqual(40);
+    // le seuil est passé à la séance ; l'estompe de fin de semaine peut le faire repasser juste en dessous
+    for (const m of whatsapp) expect(p.relations[m.fil].affinite).toBeGreaterThanOrEqual(SEUIL_PARTENAIRE - ESTOMPE_HEBDO);
   });
 
   it("l'entraîneur salue un titre, une finale, un exploit ou un gros gain de points ; rien après un tournoi ordinaire", () => {

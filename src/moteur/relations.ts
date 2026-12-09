@@ -35,7 +35,21 @@ export const CHANCE_PARTENAIRE_AU_CHOIX = 0.4;
 /** effet sur la cote de niveau d'une paire qui ne se connaît pas (partenaire trouvé au choix) */
 export const SYNERGIE_AU_CHOIX = -60;
 /** baisse hebdomadaire de l'affinité */
-export const ESTOMPE_HEBDO = 0.3;
+export const ESTOMPE_HEBDO = 0.4;
+/**
+ * une relation se construit de plus en plus lentement : un gain est réduit
+ * selon l'affinité déjà acquise, (1 − a/100)². Les séances seules plafonnent
+ * vers 60-70 ; au-delà, il faut des tournois gagnés ensemble, des sorties.
+ */
+export const freinAffinite = (affinite: number) => Math.max(0.04, (1 - affinite / 100) ** 2);
+/**
+ * affinité qu'un membre plus fort exige pour jouer avec le joueur : le seuil,
+ * plus 1 point par 8 points de cote d'écart dans la discipline. Au-delà de
+ * 100, il préfère un partenaire de son niveau.
+ */
+export const ECART_PAR_POINT_EXIGE = 8;
+export const seuilPartenaireAvec = (coteMembre: number, coteJoueur: number) =>
+  Math.round(SEUIL_PARTENAIRE + Math.max(0, coteMembre - coteJoueur) / ECART_PAR_POINT_EXIGE);
 
 /** synergie d'une paire selon l'affinité, en points de cote : −40 à 0, neutre à 40, +60 à 100 */
 export const synergie = (affinite: number): number => Math.round(Math.max(-40, Math.min(60, affinite - 40)));
@@ -91,7 +105,7 @@ export function rencontresDeSeance(
   }));
 }
 
-/** ajoute de l'affinité ; renvoie aussi les membres qui viennent de passer le seuil de partenaire */
+/** ajoute de l'affinité (un gain freiné par celle déjà acquise) ; renvoie aussi les membres qui viennent de passer le seuil de partenaire */
 export function renforcer(
   relations: Relations, gains: { id: string; gain: number; matchs?: number; victoires?: number; serieDefaites?: number }[], date: string, seance = true,
 ): { relations: Relations; nouveauxPartenaires: string[]; partenairesPerdus: string[] } {
@@ -99,7 +113,9 @@ export function renforcer(
   const nouveauxPartenaires: string[] = [], partenairesPerdus: string[] = [];
   for (const { id, gain, matchs, victoires, serieDefaites } of gains) {
     const avant = suite[id] ?? { affinite: 0, seances: 0, matchs: 0 };
-    const affinite = Math.max(0, Math.min(100, avant.affinite + gain));
+    // un gain est freiné par l'affinité déjà acquise ; une perte reste entière
+    const effectif = gain > 0 ? gain * freinAffinite(avant.affinite) : gain;
+    const affinite = Math.round(Math.max(0, Math.min(100, avant.affinite + effectif)) * 10) / 10;
     if (avant.affinite < SEUIL_PARTENAIRE && affinite >= SEUIL_PARTENAIRE) nouveauxPartenaires.push(id);
     if (avant.affinite >= SEUIL_PARTENAIRE && affinite < SEUIL_PARTENAIRE) partenairesPerdus.push(id);
     suite[id] = {
