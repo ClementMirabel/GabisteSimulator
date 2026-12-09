@@ -40,7 +40,7 @@ import { complementarite, styleDeNom, styleProche, talentsDuStyle, type StyleJeu
 import { MOTIVATION, MOTIVATION_BASSE, MOTIVATION_DEPART, MOTIVATION_HABITUELLE, MOTIVATION_HAUTE, RETOUR_PAR_JOUR, SEUIL_ROUTINE, borneMotivation, effetMatch, multiplicateurXp } from "./motivation.ts";
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
 import { CALENDRIER_REGIONAL, DONNEES_CLUB } from "./donnees.ts";
-import { amisDans, amisRegionaux, cerclesDuClub } from "./reseau.ts";
+import { amisDans, amisRegionaux, cerclesDuClub, grapheDuClub } from "./reseau.ts";
 import { PROFILS_REGIONAUX, affiniteDePartenaire, enRetrait, profilRegional, reservoirAvecLeClub, type ProfilRegional } from "./regional.ts";
 import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
@@ -1148,15 +1148,21 @@ export function definirCompositionEquipe(p: Partie, tournoiId: string, compositi
  * complète une équipe au plus juste : des membres disponibles du genre qui
  * manque, de niveau voisin du premier ; null si on n'y arrive pas
  */
-function completerEquipe(p: Partie, t: Tournoi, format: FormatEquipe, genres: Genre[], reference: MembreClub, exclus: Set<string>): MembreClub[] | null {
+function completerEquipe(p: Partie, t: Tournoi, format: FormatEquipe, genres: Genre[], reference: MembreClub, exclus: Set<string>, noyau: readonly string[] = [reference.id]): MembreClub[] | null {
   const ajouts: MembreClub[] = [];
   const g = [...genres];
+  // on fait équipe entre amis : d'abord les plus liés à l'équipe déjà formée (cercles, matchs ensemble), puis le niveau
+  const graphe = grapheDe(p);
+  const amis = new Set(noyau.flatMap(id => amisDe(p, id)));
+  // quand le joueur est de l'équipe, ceux qui l'apprécient comptent aussi
+  const lien = (x: MembreClub) => [...noyau, ...ajouts.map(a => a.id)].reduce((s, id) => s + (graphe.get(x.id)?.get(id) ?? 0), 0) + (amis.has(x.id) ? 2 : 0)
+    + (noyau.includes(ID_JOUEUR) ? (p.relations?.[x.id]?.affinite ?? 0) / 25 : 0);
   for (let garde = 0; garde < 6 && !compositionConforme(format, g); garde++) {
     const h = g.filter(x => x === "homme").length, f = g.length - h;
     const voulu: Genre = format === "duo" ? g[0] : format === "duo-mixte" || format === "trio-mixte" ? (h === 0 ? "homme" : f === 0 ? "femme" : g[0]) : h < 2 ? "homme" : "femme";
     const m = disponibles(p, t.date)
-      .filter(x => x.genre === voulu && !exclus.has(x.id) && !ajouts.includes(x) && DISCIPLINES.some(d => t.series.includes(classementsMembre(x)[d])))
-      .sort((a, b) => Math.abs(valeurIC(a) - valeurIC(reference)) - Math.abs(valeurIC(b) - valeurIC(reference)))[0];
+      .filter(x => x.genre === voulu && !x.jeune === !reference.jeune && !exclus.has(x.id) && !ajouts.includes(x) && DISCIPLINES.some(d => t.series.includes(classementsMembre(x)[d])))
+      .sort((a, b) => lien(b) - lien(a) || Math.abs(valeurIC(a) - valeurIC(reference)) - Math.abs(valeurIC(b) - valeurIC(reference)))[0];
     if (!m) return null;
     ajouts.push(m); g.push(m.genre);
   }
@@ -1167,20 +1173,38 @@ function completerEquipe(p: Partie, t: Tournoi, format: FormatEquipe, genres: Ge
  * des équipes du club parmi les adversaires : des membres avec leur
  * partenaire habituel, complétées au plus juste (on fait équipe entre amis)
  */
-function equipesDuClub(p: Partie, t: Tournoi, format: FormatEquipe, exclus: Set<string>, nombre: number): EquipeTournoi[] {
+export function equipesDuClub(p: Partie, t: Tournoi, format: FormatEquipe, exclus: Set<string>, nombre: number): EquipeTournoi[] {
   const res: EquipeTournoi[] = [];
   const pris = new Set(exclus);
-  for (const m of disponibles(p, t.date)) {
+  const libres = disponibles(p, t.date);
+  const admis = (x: MembreClub) => !x.jeune && !pris.has(x.id) && libres.includes(x) && DISCIPLINES.some(d => t.series.includes(classementsMembre(x)[d]));
+  const nomEquipe = (membres: MembreClub[]) => `GAB38 · ${membres.slice(0, 2).map(x => x.nom.split(" ").filter(y => y === y.toUpperCase()).join(" ") || x.nom).join(" / ")}`;
+  // d'abord les cercles d'amis : deux amis qui jouent ce tournoi montent l'équipe, et la complètent entre amis
+  const cercles = [...cerclesDe(p)].sort((a, b) => aleaDeCle(`${p.graine}|${t.id}|${a[0]}`) - aleaDeCle(`${p.graine}|${t.id}|${b[0]}`));
+  for (const c of cercles) {
+    if (res.length >= nombre) break;
+    const dispo = c.map(id => membreDe(p, id)).filter((x): x is MembreClub => !!x && admis(x) && membreJoueCeTournoi(p, t, x));
+    if (dispo.length < 2) continue;
+    const [a, b] = dispo;
+    if ((format === "duo" && a.genre !== b.genre) || (format === "duo-mixte" && a.genre === b.genre)) continue;
+    const ajouts = completerEquipe(p, t, format, [a.genre, b.genre], a, new Set([...pris, a.id, b.id]), [a.id, b.id]);
+    if (!ajouts) continue;
+    const membres = [a, b, ...ajouts];
+    membres.forEach(x => pris.add(x.id));
+    res.push({ id: `club-${a.id}`, nom: nomEquipe(membres), joueurs: membres });
+  }
+  // puis des membres avec leur partenaire habituel
+  for (const m of libres) {
     if (res.length >= nombre) break;
     const hab = m.partenaireHabituel ? p.effectif.find(x => x.id === m.partenaireHabituel) : undefined;
     if (m.jeune || !hab || pris.has(m.id) || pris.has(hab.id) || !disponibles(p, t.date).includes(hab)) continue;
     if (![m, hab].every(x => DISCIPLINES.some(d => t.series.includes(classementsMembre(x)[d])))) continue;
     if ((format === "duo" && m.genre !== hab.genre) || (format === "duo-mixte" && m.genre === hab.genre)) continue;
-    const ajouts = completerEquipe(p, t, format, [m.genre, hab.genre], m, new Set([...pris, m.id, hab.id]));
+    const ajouts = completerEquipe(p, t, format, [m.genre, hab.genre], m, new Set([...pris, m.id, hab.id]), [m.id, hab.id]);
     if (!ajouts) continue;
     const membres = [m, hab, ...ajouts];
     membres.forEach(x => pris.add(x.id));
-    res.push({ id: `club-${m.id}`, nom: `GAB38 · ${membres.slice(0, 2).map(x => x.nom.split(" ").filter(y => y === y.toUpperCase()).join(" ") || x.nom).join(" / ")}`, joueurs: membres });
+    res.push({ id: `club-${m.id}`, nom: nomEquipe(membres), joueurs: membres });
   }
   return res;
 }
@@ -1211,7 +1235,8 @@ function proposerEquipe(p: Partie, date: string): Partie {
   const amis = coequipiersPossibles(p, t).filter(m => (p.relations[m.id]?.affinite ?? 0) >= AFFINITE_AMI_EQUIPE);
   for (const ami of amis) {
     // il complète au plus juste avec des membres de son niveau
-    const autres = completerEquipe(p, t, format, [p.joueur.genre, ami.genre], ami, new Set([ami.id]));
+    // il complète entre amis (les siens, et ceux qui apprécient le joueur), puis au niveau
+    const autres = completerEquipe(p, t, format, [p.joueur.genre, ami.genre], ami, new Set([ami.id]), [ami.id, ID_JOUEUR]);
     if (!autres) continue;
     // l'ami sait que l'équipe joue en interclubs la veille ou le lendemain
     const ic = [plusJours(t.date, -1), plusJours(t.date, 1)].find(d => { const r = rencontreDuJour(p, d); return r && !r.score; });
@@ -3956,5 +3981,13 @@ function partenaireRegional(m: MembreClub, d: Discipline, genre: Genre, t: Tourn
   const amis = amisRegionaux(m.nom).map(n => profilRegional(n)).filter(admis);
   const choix = vrais.length ? vrais : amis;
   return choix.length ? choix[Math.floor(tirage * choix.length)] : null;
+}
+
+const GRAPHES = new WeakMap<object, ReturnType<typeof grapheDuClub>>();
+/** le graphe des liens du club (calculé une fois par effectif) */
+function grapheDe(p: Partie) {
+  let g = GRAPHES.get(p.effectif);
+  if (!g) { g = grapheDuClub(p.effectif); GRAPHES.set(p.effectif, g); }
+  return g;
 }
 
