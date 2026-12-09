@@ -77,7 +77,7 @@ import {
   ANNONCE_DEPLACEMENT, ANNONCE_EVENEMENT, BOOST_DEPLACEMENT, AFFINITE_NOUVELLE_RENCONTRE, GAIN_EVENEMENT, annulationsDeLaSaison, enVacances, evenementsDeLaSaison, stagesDeLaSaison, type Stage,
 } from "./agenda.ts";
 import { EXPERIENCE_DE_DEPART, effetStress, pressionDuTour, pressionInterclubs, ressentiPression } from "./stress.ts";
-import { CURSEURS_PLAN, PLAN_NEUTRE, attributsConnus, bonusPlan, cibleDuPlan, coacher, ficheAdversaire, type Coaching, type PlanDeJeu, type Reperage } from "./coaching.ts";
+import { CURSEURS_PLAN, PLAN_NEUTRE, SEUILS_REPERAGE, attributsConnus, bonusPlan, cibleDuPlan, coacher, ficheAdversaire, type Coaching, type PlanDeJeu, type Reperage } from "./coaching.ts";
 import { QUALIFIES_FINALE, pointsDesConcurrents, rangAuCircuit } from "./circuitJeunes.ts";
 import { ageDeDepart, attributsDuProfil, enPartiels, parametresDuJoueur, periodesPartiels, type Profil } from "./profils.ts";
 import {
@@ -2206,7 +2206,7 @@ export function projeterForme(p: Partie, jours = 56): PointForme[] {
     const plan = planDuJour(p, d);
     const blesse = joueurBlesseLe(p, d);
     const ic = plan.interclubs && !plan.interclubs.score && !blesse ? plan.interclubs : undefined;
-    const charge = plan.tableau ? CHARGE_JOURNEE_TOURNOI : plan.equipes && !blesse ? chargeJourEquipes(plan.equipes, d)
+    const charge = plan.tableau ? (plan.tableau.tournoi.soiree ? CHARGE_SOIREE : CHARGE_JOURNEE_TOURNOI) : plan.equipes && !blesse ? chargeJourEquipes(plan.equipes, d)
       : ic ? CHARGE_RENCONTRE_IC * rencontresDuJour(p, d) : plan.seances.reduce((s, sp) => s + chargeSeance(chargeDe(sp)), 0);
     const evenement = plan.tableau ? `${libelleTournoi(plan.tableau.tournoi)}, ${NOMS_DISCIPLINES[plan.tableau.discipline]}`
       : plan.equipes ? `${libelleTournoi(plan.equipes)} (par équipes${surDeuxJours(plan.equipes.parEquipes?.equipes ?? 0) ? (d === plan.equipes.date ? ", poules" : ", tableau final si qualifiés") : ""})`
@@ -3544,8 +3544,8 @@ const jouentEnsemble = (a: string, b: string): boolean => {
 };
 
 export function connaissanceDe(p: Partie, nom: string): number {
-  // un match joué contre lui aujourd'hui est tout frais : il en apprend autant que deux matchs anciens
-  const propre = (p.reperage?.[nom]?.matchs ?? 0) + 2 * affrontesAujourdhui(p, nom);
+  // un match joué contre lui aujourd'hui compte déjà, avant d'être enregistré au soir
+  const propre = (p.reperage?.[nom]?.matchs ?? 0) + affrontesAujourdhui(p, nom);
   const reservoir = Object.values(DONNEES_CLUB.adversaires).flat().some(a => a.noms.includes(nom) && a.rencontres >= 3) ? 1 : 0;
   const deja = (p.interclubs?.poules ?? []).flatMap(po => po.rencontres).filter(r => r.jouee && (r.matchs ?? []).some(m => m.noms.some(c => c.includes(nom)))).length;
   // un membre du club : on le voit aux entraînements (son style au moins), davantage si on s'entraîne souvent avec lui, presque
@@ -3554,7 +3554,8 @@ export function connaissanceDe(p: Partie, nom: string): number {
   const seances = membre ? p.relations?.[membre.id]?.seances ?? 0 : 0;
   const club = !membre ? 0 : membre.equipe != null && membre.equipe === p.equipe ? 3 : seances >= 10 ? 2 : 1;
   // le partenaire du jour joue habituellement avec lui : il raconte tout de son jeu
-  const parLePartenaire = partenairesDuJour(p).some(x => jouentEnsemble(x, nom) || p.effectif.some(m => m.nom === x && m.partenaireHabituel === membre?.id)) ? 4 : 0;
+  // (un adversaire d'un autre club n'est le partenaire habituel de personne au club)
+  const parLePartenaire = partenairesDuJour(p).some(x => jouentEnsemble(x, nom) || (!!membre && p.effectif.some(m => m.nom === x && m.partenaireHabituel === membre.id))) ? SEUILS_REPERAGE.complet : 0;
   return Math.max(propre + Math.min(2, reservoir + Math.min(1, deja)) + club, parLePartenaire);
 }
 

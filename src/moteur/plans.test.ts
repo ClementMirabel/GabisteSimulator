@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { avancerJusquAuTournoi, inscrire, jouerMatchAvecPlan, jouerProchainMatch, nouvellePartie, prochainMatchDuJoueur, terminerJournee, tournoisAVenir, complementariteAvec, type Partie } from "./partie";
+import { avancerJusquAuTournoi, connaissanceDe, creneauTenuLe, inscrire, jouerMatchAvecPlan, jouerProchainMatch, nouvellePartie, prochainMatchDuJoueur, terminerJournee, tournoisAVenir, complementariteAvec, type Partie } from "./partie";
 import { PROFIL_D7 } from "./scenarios";
 import { complementarite } from "./styles";
+import { SEUILS_REPERAGE } from "./coaching";
+import { CRENEAUX_GAB } from "./club";
+import { jourSemaine, plusJours, vacancesScolaires } from "./calendrier";
 
 /** une journée de tournoi en cours, avec un match du joueur à jouer */
 function journeeDeTournoi(): Partie | null {
@@ -90,7 +93,8 @@ describe("plan de jeu, repérage et coaching en interclubs", () => {
     expect(ficheAdversaire("Jean DUPONT", 1500, "homme", "simple")).toEqual(f);
     expect(attributsConnus(f, 0).size).toBe(0);
     expect(attributsConnus(f, 2).size).toBe(3);
-    expect(attributsConnus(f, 4).size).toBe(14);
+    expect(attributsConnus(f, 4).size).toBe(3);
+    expect(attributsConnus(f, 5).size).toBe(14);
   });
 
   it("en double, insister sur le plus faible des deux rapporte, sur le plus fort coûte", async () => {
@@ -103,3 +107,21 @@ describe("plan de jeu, repérage et coaching en interclubs", () => {
 });
 
 
+
+describe("repérage d'un adversaire d'un autre club", () => {
+  it("un inconnu reste inconnu : aucun partenaire du club ne le connaît par défaut", () => {
+    const p = nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, 1);
+    expect(connaissanceDe(p, "Joueur INCONNU")).toBeLessThan(SEUILS_REPERAGE.complet);
+  });
+});
+
+describe("le jeu libre du midi", () => {
+  it("n'a pas lieu pendant les vacances scolaires", () => {
+    const p = nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, 1);
+    const midi = CRENEAUX_GAB.find(c => c.id.startsWith("midi-"))!;
+    const v = vacancesScolaires(0)[0];
+    let d = v.debut;
+    while (jourSemaine(d) !== midi.jour) d = plusJours(d, 1);
+    expect(creneauTenuLe(p, midi, d)).toBe(false);
+  });
+});

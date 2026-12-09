@@ -134,8 +134,8 @@ export function fichePaire(noms: string[], cotes: number[], genres: Genre[], d: 
 /** ce que le joueur sait d'un adversaire : matchs joués contre lui, et attributs que des coéquipiers lui ont révélés */
 export interface Reperage { matchs: number; reveles?: Attribut[] }
 
-/** degré de connaissance : 1 = son style, 2 = ses points forts et faibles, 4 = toute sa fiche */
-export const SEUILS_REPERAGE = { style: 1, forces: 2, complet: 4 } as const;
+/** degré de connaissance : 1 = son style, 2 = ses points forts et faibles, 5 = toute sa fiche */
+export const SEUILS_REPERAGE = { style: 1, forces: 2, complet: 5 } as const;
 
 /** les attributs connus d'un adversaire, selon le degré de connaissance (matchs + ce que savent les coéquipiers) */
 export function attributsConnus(fiche: FicheAdversaire, connaissance: number, reveles: readonly Attribut[] = []): Set<Attribut> {
