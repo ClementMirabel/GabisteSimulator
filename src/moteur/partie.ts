@@ -41,6 +41,7 @@ import { MOTIVATION, MOTIVATION_BASSE, MOTIVATION_DEPART, MOTIVATION_HABITUELLE,
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
 import { CALENDRIER_REGIONAL, DONNEES_CLUB } from "./donnees.ts";
 import { amisDans, amisRegionaux, cerclesDuClub, grapheDuClub } from "./reseau.ts";
+import { classementsLigue, ligueInitiale, ligueSuivante } from "./ligue.ts";
 import { CLUBS_REGIONAUX, PROFILS_REGIONAUX, affiniteDePartenaire, enRetrait, profilRegional, reservoirAvecLeClub, type ProfilRegional } from "./regional.ts";
 import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
@@ -82,6 +83,7 @@ import { ageDeDepart, attributsDuProfil, enPartiels, parametresDuJoueur, periode
 import {
   CODES_IC, ID_JOUEUR, alignerComposition, bilanInterclubs, erreurCompositionIC, suiteDuCalendrier, type CompositionIC, composer, composerPourGagner, pointsDuMatch, sansMutesEnTrop, tempsDeJeuDansLaPoule, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type MatchIC, type BilanEquipeIC, type CodeMatch, type CodeMatchIC, type Interclubs,
   type PouleIC, type RencontreIC, weekendsInterclubsRegionaux,
+  classementPoule as classementPouleIC,
 } from "./interclubs.ts";
 import { DEPARTEMENTS_AURA, TAILLES_SOIREE, composerTableau, genererInscrit, simulerTableau, tirerSet, type ConfigTableau, type Inscrit, type JoueurInscrit, type MatchJoue, type ResultatTournoi } from "./tournoi.ts";
 
@@ -590,7 +592,8 @@ export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
   const avecCreneaux = affecterCreneaux(effectifReel(h), graine);
   const cercles = cerclesDuClub(avecCreneaux, graine);
   const effectif = completerPartenairesHabituels(alignerCreneauxSurCercles(avecCreneaux, cercles, graine), cle => aleaDeCle(`${graine}|${cle}`));
-  const interclubs = genererInterclubs(h);
+  // les interclubs de 2026-2027 : les vraies poules, et la ligue régionale pour les montées et descentes
+  const interclubs = genererInterclubs(h, undefined, 0, ligueInitiale(graine));
   const niveau = niveauJoueur(options.attributs, options.genre);
   // à l'arrivée, la cote officielle reflète le niveau réel
   const cotes = ajusterCotes(Object.fromEntries(DISCIPLINES.map(d => [d, Math.round(niveau[d].cote)])) as Cotes, options.genre);
@@ -3116,7 +3119,14 @@ export function saisonSuivante(p: Partie): Partie {
   const effectif = alignerCreneauxSurCercles(reparti, cerclesBruts, p.graine + saison);
   const siens = cerclesDe(p).filter(c => c.includes(ID_JOUEUR));
   const cercles = cerclesBruts.map(c => (siens.some(s => s.filter(x => c.includes(x)).length >= Math.max(2, s.length / 2)) ? [...c, ID_JOUEUR] : c));
-  const interclubs = genererInterclubs(h, niveaux, saison);
+  // la ligue régionale de la saison suivante : montées et descentes de toutes les poules (celles du club jouées, les autres simulées)
+  const ligue = p.interclubs.ligue
+    ? ligueSuivante(p.interclubs.ligue, classementsLigue(p.interclubs.ligue, p.graine, n => {
+      const q = p.interclubs.poules.find(x => x.equipeGab === n);
+      return q ? classementPouleIC(q).map(l => l.equipe.code ?? "") : null;
+    }), niveaux, p.graine)
+    : null;
+  const interclubs = genererInterclubs(h, niveaux, saison, ligue);
   const calendrier = genererCalendrier(h, [], saison, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL, weekendsInterclubsRegionaux(saison));
   // l'été estompe un peu les relations et la confiance de l'entraîneur
   let relations = p.relations ?? {};
@@ -4035,6 +4045,21 @@ const DEPARTEMENTS: Record<string, { lat: number; lon: number }> = {
 };
 
 let lieuxDesClubs: Map<string, { lat: number; lon: number }> | null = null;
+const sansAccents = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+let lieuxDesVilles: Map<string, { lat: number; lon: number }> | null = null;
+/** les coordonnées d'un lieu de rencontre : sa ville si on la connaît (villes du jeu, villes des tournois), sinon son département */
+export function coordonneesDuLieu(lieu: { cp?: string; ville?: string }): { lat: number; lon: number } | null {
+  if (!lieuxDesVilles) {
+    lieuxDesVilles = new Map();
+    for (const v of [...VILLES, ...CALENDRIER_REGIONAL.tournois.map(t => ({ nom: t.ville, lat: t.lat, lon: t.lon })), ...CALENDRIER_REGIONAL.equipes.map(t => ({ nom: t.ville, lat: t.lat, lon: t.lon }))]) {
+      if (!lieuxDesVilles.has(sansAccents(v.nom))) lieuxDesVilles.set(sansAccents(v.nom), { lat: v.lat, lon: v.lon });
+    }
+  }
+  const ville = lieu.ville && lieuxDesVilles.get(sansAccents(lieu.ville).replace(/^st /, "saint "));
+  if (ville) return ville;
+  return lieu.cp ? DEPARTEMENTS[lieu.cp.slice(0, 2)] ?? null : null;
+}
+
 /** où joue un club : là où il organise ses tournois, sinon sa ville, sinon la préfecture de son département (fin du sigle) */
 export function lieuDuClub(sigle: string): { lat: number; lon: number } | null {
   if (!lieuxDesClubs) {
@@ -4059,6 +4084,9 @@ export function lieuDeLaRencontre(p: Partie, equipe: number, date: string): { la
   const po = pouleDeLEquipe(p, equipe);
   const rs = po?.rencontres.filter(x => x.date === date && [x.domicile, x.exterieur].includes(`gab-${equipe}`)) ?? [];
   if (!po || !rs.length) return null;
+  // le vrai lieu (ICBaD), quand on le connaît
+  const reel = rs.map(r => r.lieu && coordonneesDuLieu(r.lieu)).find(Boolean);
+  if (reel) return reel;
   const hotes = [...new Set(rs.map(r => r.domicile))].sort();
   const hote = hotes[Math.floor(aleaDeCle(`${p.graine}|${po.equipeGab}|${date}|salle`) * hotes.length)];
   if (hote.startsWith("gab-")) return GRENOBLE;

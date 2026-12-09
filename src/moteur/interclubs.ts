@@ -60,6 +60,9 @@ import { plusJours } from "./calendrier.ts";
 import { DISCIPLINES, classementDeCote, probaVictoire, type Discipline } from "./niveau.ts";
 import { coteDansSerie, nomAleatoire, sigleClub, tirerMatch, type SetJoue } from "./tournoi.ts";
 import { complementarite, styleDeNom, type StyleJeu } from "./styles.ts";
+import interclubsReels from "../donnees/interclubs-reels.json" with { type: "json" };
+import { classementsLigue, codeGab, equipeAuRang, equipeDuClub, type EquipeLigue, type Ligue } from "./ligue.ts";
+import { aleaDeCle } from "./club.ts";
 
 export type CodeMatchIC = "SH1" | "SH2" | "SD1" | "SD2" | "DH1" | "DD1" | "DX1" | "DX2";
 export const CODES_IC: readonly CodeMatchIC[] = ["SH1", "SH2", "SD1", "SD2", "DH1", "DD1", "DX1", "DX2"];
@@ -94,6 +97,8 @@ export interface EquipeIC {
   groupe?: string;
   /** ce que l'équipe représente dans un barrage (« 6e de R2 A ») */
   role?: string;
+  /** code réel de l'équipe (« 69-BACLY-1 »), pour la ligue régionale */
+  code?: string;
 }
 
 export interface MatchIC {
@@ -122,6 +127,8 @@ export interface RencontreIC {
   phase?: "phase2" | "barrage" | "finale";
   /** ce qui se joue (barrages) */
   libelle?: string;
+  /** lieu réel de la rencontre (ICBaD), quand on le connaît */
+  lieu?: { salle: string; cp?: string; ville?: string };
 }
 
 /** les barrages de fin de saison de l'équipe du GAB */
@@ -159,6 +166,8 @@ export interface PouleIC {
 
 export interface Interclubs {
   poules: PouleIC[];
+  /** la ligue régionale de la saison (vraies poules, montées et descentes), quand on la tient */
+  ligue?: Ligue;
 }
 
 interface Division {
@@ -384,13 +393,13 @@ const rangMeilleur = (p: ProfilRegional) => Math.max(...DISCIPLINES.map(d => CLA
  * départementale, des clubs de l'Isère ; en nationale, la moitié de la poule au
  * plus (les autres clubs viennent d'autres régions, hors des données)
  */
-function equipesReelles(h: Hasard, div: Division, nombre: number, prises: Set<string>): EquipeIC[] {
+function equipesReelles(h: Hasard, div: Division, nombre: number, prises: Set<string>, exclues: ReadonlySet<string> = new Set()): EquipeIC[] {
   const niveau = niveauDivision(div.division);
   if (niveau === "national") nombre = Math.min(nombre, Math.floor(div.nombre / 2));
   const cible = div.series.reduce((s, c) => s + CLASSEMENTS.indexOf(c as never), 0) / div.series.length;
   const force = (e: EquipeDeClub) => e.hommes.slice(0, 4).reduce((s, p) => s + rangMeilleur(p), 0) / 4;
   const possibles = equipesDesClubs()
-    .filter(e => !prises.has(`${e.club}|${e.numero}`) && (niveau !== "departemental" || e.club.endsWith("38")))
+    .filter(e => !prises.has(`${e.club}|${e.numero}`) && !exclues.has(`${e.club}|${e.numero}`) && (niveau !== "departemental" || e.club.endsWith("38")))
     .map(e => ({ e, ecart: Math.abs(force(e) - cible) + h.suivant() * 0.3 }))
     .filter(x => x.ecart <= 1)
     .sort((a, b) => a.ecart - b.ecart);
@@ -433,19 +442,140 @@ function calendrierPoule(div: Division, equipes: EquipeIC[], prefixe = ""): Renc
   })));
 }
 
-export function genererInterclubs(h: Hasard, niveaux?: Record<number, NiveauIC>, saison = 0): Interclubs {
+/** les vraies poules du club pour une saison (ICBaD), quand on les a : par numéro d'équipe du GAB */
+interface PouleReelle {
+  titre: string; equipesGab: string[];
+  equipes: { nom: string; code: string; club?: string; numero?: number }[];
+  rencontres: { id: string; journee: number; date: string | null; heure: string | null; domicile: string; exterieur: string; lieu?: { salle: string; cp?: string; ville?: string } }[];
+  /** division en deux phases : les autres poules de la phase 1 */
+  autresPoules?: { titre: string; equipes: PouleReelle["equipes"]; rencontres: PouleReelle["rencontres"] }[];
+}
+const INTERCLUBS_REELS = interclubsReels as unknown as { saison: number; poules: PouleReelle[] };
+/** saison du jeu (0 = 2026-2027) dont on a les vraies rencontres */
+export const SAISON_REELLE = INTERCLUBS_REELS.saison - 2026;
+
+/**
+ * la vraie poule d'une équipe du GAB : les vraies équipes adverses (leurs
+ * joueurs d'après la base régionale quand le club est de la ligue, générés
+ * sinon) et le vrai calendrier (dates, journées, domicile, lieu). Les
+ * résultats restent à jouer.
+ */
+/**
+ * une vraie équipe de la région : ses joueurs d'après la base régionale (même
+ * club, numéro le plus proche, pas déjà engagée ailleurs), générés sinon
+ */
+function equipeICReelle(h: Hasard, div: Division, e: EquipeLigue, id: string, n: number, prises: Set<string>, extra: Partial<EquipeIC> = {}): EquipeIC {
+  const nom = e.numero && e.numero > 1 ? `${e.nom} ${e.numero}` : e.nom;
+  const duClub = equipesDesClubs().filter(x => x.club === e.club && !prises.has(`${x.club}|${x.numero}`))
+    .sort((a, b) => Math.abs(a.numero - (e.numero ?? 1)) - Math.abs(b.numero - (e.numero ?? 1)))[0];
+  if (duClub) {
+    prises.add(`${duClub.club}|${duClub.numero}`);
+    const joueurs = [...duClub.hommes, ...duClub.femmes].map((p, i): JoueurAdverse => {
+      const niveau = {} as Cotes;
+      for (const d of DISCIPLINES) niveau[d] = Math.max(400, Math.round(p.cotes[d] + gaussienne(h, 0, 100)));
+      return { id: `a${div.equipe}-r${n}-${i}`, nom: p.nom, genre: p.genre, cotes: { ...p.cotes }, niveau };
+    });
+    return { id, nom, sigle: e.club ?? e.code, gab: null, joueurs, code: e.code, ...extra };
+  }
+  const genere = equipeAdverse(h, div, choisir(h, div.villes), n);
+  return { ...genere, id, nom, sigle: e.club ?? genere.sigle, code: e.code, ...extra };
+}
+
+function pouleReelle(h: Hasard, div: Division, prises: Set<string>): { equipes: EquipeIC[]; rencontres: RencontreIC[] } | null {
+  const reelle = INTERCLUBS_REELS.poules.find(p => p.equipesGab.some(c => c.endsWith(`-GAB-${div.equipe}`)));
+  if (!reelle) return null;
+  const code = reelle.equipesGab.find(c => c.endsWith(`-GAB-${div.equipe}`))!;
+  const ids = new Map<string, string>([[code, `gab-${div.equipe}`]]);
+  // en deux phases, chaque poule de la phase 1 est un groupe (« 1A », « 1B ») : la phase 2 se forme d'après leurs classements
+  const groupe = (titre: string) => (div.phase2 ? { groupe: `1${titre.match(/Poule (\w)\s*$/)?.[1] ?? "A"}` } : {});
+  const equipes: EquipeIC[] = [{ id: `gab-${div.equipe}`, nom: `Grenoble Alpes Badminton ${div.equipe}`, sigle: "GAB38", gab: div.equipe, joueurs: [], code, ...groupe(reelle.titre) }];
+  const autres = div.phase2 ? reelle.autresPoules ?? [] : [];
+  const toutes = [...reelle.equipes.filter(x => x.code !== code).map(e => ({ e, titre: reelle.titre })), ...autres.flatMap(a => a.equipes.map(e => ({ e, titre: a.titre })))];
+  toutes.forEach(({ e, titre }, n) => {
+    const id = `e${div.equipe}-${n}`;
+    ids.set(e.code, id);
+    equipes.push(equipeICReelle(h, div, e, id, n, prises, groupe(titre)));
+  });
+  const rencontres = [reelle, ...autres].flatMap(p => p.rencontres).filter(r => r.date && ids.has(r.domicile) && ids.has(r.exterieur)).map((r): RencontreIC => ({
+    id: `${div.equipe}-${r.id}`, date: r.date!, journee: r.journee, domicile: ids.get(r.domicile)!, exterieur: ids.get(r.exterieur)!, jouee: false,
+    ...(r.lieu ? { lieu: r.lieu } : {}),
+  }));
+  return { equipes, rencontres };
+}
+
+/**
+ * une division en deux phases dans la ligue (PR1, PR2) : la poule du club
+ * (« 1A ») et l'autre (« 1B »), avec leurs vraies équipes ; la phase 2 se
+ * formera d'après leurs classements
+ */
+function deuxPoulesDeLaLigue(h: Hasard, div: Division, ligue: Ligue, prises: Set<string>): { equipes: EquipeIC[]; rencontres: RencontreIC[] } | null {
+  const poules = (ligue.divisions as Record<string, EquipeLigue[][]>)[div.division];
+  const nous = poules?.find(p => p.some(e => e.code === codeGab(div.equipe)));
+  const autre = poules?.find(p => p !== nous);
+  if (!nous || !autre) return null;
+  let n = 0;
+  const a: EquipeIC[] = [{ id: `gab-${div.equipe}`, nom: `Grenoble Alpes Badminton ${div.equipe}`, sigle: "GAB38", gab: div.equipe, joueurs: [], code: codeGab(div.equipe), groupe: "1A" },
+    ...nous.filter(e => e.code !== codeGab(div.equipe)).map(e => equipeICReelle(h, div, e, `e${div.equipe}-${n}`, n++, prises, { groupe: "1A" }))];
+  const b = autre.map(e => equipeICReelle(h, div, e, `e${div.equipe}-${n}`, n++, prises, { groupe: "1B" }));
+  if (a.length !== 4 || b.length !== 4) return null;
+  return { equipes: [...a, ...b], rencontres: [...calendrierPoule(div, a, "A"), ...calendrierPoule(div, b, "B")] };
+}
+
+/** la poule d'une équipe du GAB dans la ligue (saisons suivantes) : ses vraies équipes, un calendrier généré */
+function pouleDeLaLigue(h: Hasard, div: Division, ligue: Ligue, prises: Set<string>): EquipeIC[] | null {
+  const poules = (ligue.divisions as Record<string, EquipeLigue[][]>)[div.division];
+  const poule = poules?.find(p => p.some(e => e.code === codeGab(div.equipe)));
+  if (!poule) return null;
+  // une poule de la ligue peut être plus grande que le format par défaut (D1 à 6) : on la prend entière
+  const autres = poule.filter(e => e.code !== codeGab(div.equipe)).slice(0, Math.max(div.nombre, poule.length) - 1);
+  // une poule nationale incomplète : les montants des autres régions, qu'on ne connaît pas, sont générés
+  const manquent = Math.max(0, div.nombre - 1 - autres.length);
+  return [
+    { id: `gab-${div.equipe}`, nom: `Grenoble Alpes Badminton ${div.equipe}`, sigle: "GAB38", gab: div.equipe, joueurs: [], code: codeGab(div.equipe) },
+    ...autres.map((e, n) => equipeICReelle(h, div, e, `e${div.equipe}-${n}`, n, prises)),
+    ...Array.from({ length: manquent }, (_, k) => equipeAdverse(h, div, choisir(h, div.villes), autres.length + k)),
+  ];
+}
+
+export function genererInterclubs(h: Hasard, niveaux?: Record<number, NiveauIC>, saison = 0, ligue?: Ligue | null): Interclubs {
   const divisions = niveaux ? DIVISIONS.map(d => divisionPour(d.equipe, niveaux[d.equipe] ?? (d.division as NiveauIC), saison)) : DIVISIONS;
   // les équipes réelles des clubs de la région déjà engagées (une équipe ne joue que dans une division)
   const prises = new Set<string>();
+  const clubsDeLaLigue = new Set(ligue ? Object.values(ligue.divisions).flat(2).map(e => equipeDuClub(e)).filter((x): x is NonNullable<typeof x> => !!x).map(x => `${x.club}|${x.numero}`) : []);
   return {
+    ...(ligue ? { ligue } : {}),
     poules: divisions.map(div => {
+      // la saison dont on a les vraies poules : vrais adversaires, vrai calendrier
+      const reelle = saison === SAISON_REELLE && !div.deuxPoules ? pouleReelle(h, div, prises) : null;
+      // les saisons suivantes, en régionale : la poule de la ligue (vraies équipes, montées et descentes)
+      const deLaLigue = !reelle && ligue && !div.deuxPoules && !div.phase2 ? pouleDeLaLigue(h, div, ligue, prises) : null;
+      const deuxDeLaLigue = !reelle && ligue && div.phase2 ? deuxPoulesDeLaLigue(h, div, ligue, prises) : null;
+      if (deuxDeLaLigue) {
+        return {
+          equipeGab: div.equipe, division: div.division, libelle: div.libelle, saison, ...(div.barrages ? { datesBarrage: div.barrages } : {}),
+          phase2: div.phase2, equipes: deuxDeLaLigue.equipes, rencontres: deuxDeLaLigue.rencontres,
+        };
+      }
+      if (deLaLigue && deLaLigue.length >= 4) {
+        return {
+          equipeGab: div.equipe, division: div.division, libelle: div.libelle, saison, ...(div.barrages ? { datesBarrage: div.barrages } : {}),
+          ...(div.codes ? { codes: div.codes } : {}), equipes: deLaLigue, rencontres: calendrierPoule({ ...div, nombre: deLaLigue.length }, deLaLigue),
+        };
+      }
+      if (reelle) {
+        return {
+          equipeGab: div.equipe, division: div.division, libelle: div.libelle, saison, ...(div.barrages ? { datesBarrage: div.barrages } : {}),
+          ...(div.codes ? { codes: div.codes } : {}), ...(div.phase2 ? { phase2: div.phase2 } : {}), equipes: reelle.equipes, rencontres: reelle.rencontres,
+        };
+      }
       const gab: EquipeIC = { id: `gab-${div.equipe}`, nom: `Grenoble Alpes Badminton ${div.equipe}`, sigle: "GAB38", gab: div.equipe, joueurs: [] };
       // tirage des villes adverses (mélange de Fisher-Yates)
       const melange = [...div.villes];
       for (let i = melange.length - 1; i > 0; i--) { const j = entier(h, 0, i); [melange[i], melange[j]] = [melange[j], melange[i]]; }
       const villes = melange.slice(0, div.nombre - 1);
       // de vraies équipes de clubs de la région quand il y en a au bon niveau, des équipes générées pour compléter
-      const reelles = equipesReelles(h, div, div.nombre - 1, prises);
+      // les équipes engagées dans la ligue régionale ne jouent pas aussi ailleurs
+      const reelles = equipesReelles(h, div, div.nombre - 1, prises, clubsDeLaLigue);
       const equipes = [gab, ...reelles, ...villes.slice(reelles.length).map((v, i) => equipeAdverse(h, div, v, reelles.length + i))];
       const base = {
         equipeGab: div.equipe, division: div.division, libelle: div.libelle, saison, ...(div.barrages ? { datesBarrage: div.barrages } : {}),
@@ -756,7 +886,7 @@ export function jouerRencontres(
     });
     return { ...poule, rencontres };
   });
-  return { interclubs: { poules }, points, jouees };
+  return { interclubs: { ...ic, poules }, points, jouees };
 }
 
 export interface LigneClassementIC {
@@ -843,8 +973,31 @@ export function preparerPhase2(poule: PouleIC): PouleIC {
 
 // ---------------------------------------------------------------- barrages de mai
 
-/** une équipe adverse de barrage, au niveau d'une division */
-function adversaireBarrage(h: Hasard, poule: PouleIC, niveau: NiveauIC, role: string): EquipeIC {
+/**
+ * un adversaire de barrage réel : d'après le rôle (« 3e de R1 (autre poule) »,
+ * « 6e de R2 », « 2e de R3 »…), l'équipe classée à cette place dans la ligue
+ * (classements simulés hors des poules du club) ; null si on ne la connaît pas
+ */
+function adversaireBarrageReel(h: Hasard, poule: PouleIC, niveau: NiveauIC, role: string, toutes: readonly PouleIC[], ligue: Ligue | undefined, exclus: ReadonlySet<string>): EquipeIC | null {
+  if (!ligue) return null;
+  const rangs = /perdant du barrage de maintien/.test(role) ? [6, 7] : /barrage d'accession|barrages des 2es/.test(role) ? [2, 3] : /^1er/.test(role) ? [1]
+    : /^3e ou 4e/.test(role) ? [3, 4] : [Number(role.match(/^(\d+)e/)?.[1] ?? 0)];
+  if (!rangs[0]) return null;
+  const classementJoue = (n: number) => {
+    const q = toutes.find(x => x.equipeGab === n);
+    return q ? classementPoule(q).map(l => l.equipe.code ?? "") : null;
+  };
+  const classements = classementsLigue(ligue, ligue.graine ?? 0, classementJoue);
+  const cle = `${ligue.graine ?? 0}|${poule.equipeGab}|${role}|barrage`;
+  const rang = rangs[Math.floor(aleaDeCle(cle) * rangs.length)];
+  const e = equipeAuRang(classements, niveau, rang, codeGab(poule.equipeGab), cle, exclus);
+  if (!e) return null;
+  const div = { ...FORMATS[niveau], equipe: poule.equipeGab, division: niveau };
+  return { ...equipeICReelle(h, div, e, `e${poule.equipeGab}-b${100 + poule.equipes.filter(x => x.role).length}`, 100 + poule.equipes.filter(x => x.role).length, new Set()), role };
+}
+
+/** une équipe adverse de barrage générée, au niveau d'une division */
+function adversaireBarrageGenere(h: Hasard, poule: PouleIC, niveau: NiveauIC, role: string): EquipeIC {
   const f = FORMATS[niveau];
   const prises = poule.equipes.map(e => e.nom);
   const villes = f.villes.filter(v => !prises.some(n => n.endsWith(v)));
@@ -860,7 +1013,14 @@ const rangDans = (poule: PouleIC, id: string) => classementPoule(poule).findInde
  * résultat, et note l'issue (ICR AURA art. 2 et annexes 2 à 5 ; le champion
  * de PR1 joue l'accession à la R3)
  */
-export function avancerBarrages(h: Hasard, poule: PouleIC, toutes: readonly PouleIC[]): PouleIC {
+export function avancerBarrages(h: Hasard, poule: PouleIC, toutes: readonly PouleIC[], ligue?: Ligue): PouleIC {
+  // les adversaires de barrage : les vraies équipes de la ligue à ce rang quand on les connaît, jamais deux fois la même
+  const dejaPris = new Set(poule.equipes.map(e => e.code).filter((c): c is string => !!c));
+  const adversaireBarrage = (h: Hasard, poule: PouleIC, niveau: NiveauIC, role: string) => {
+    const reel = adversaireBarrageReel(h, poule, niveau, role, toutes, ligue, dejaPris);
+    if (reel?.code) dejaPris.add(reel.code);
+    return reel ?? adversaireBarrageGenere(h, poule, niveau, role);
+  };
   if (!poule.datesBarrage || poule.barrage?.issue) return poule;
   if (poule.phase2 && !poule.groupes) return poule;
   if (!poule.rencontres.filter(r => r.phase !== "barrage").every(r => r.jouee)) return poule;
@@ -1026,7 +1186,7 @@ export function suiteDuCalendrier(h: Hasard, ic: Interclubs, effectif: readonly 
   // les joueurs du club qui ont joué la rencontre (dépanneurs et joueur compris)
   const duClub: Aligne[] = [...effectif, ...(joueur ? [joueur.aligne] : [])];
   const avecOr = ic.poules.map(po => ({ ...po, rencontres: po.rencontres.map(r => mixteEnOr(h, po, r, duClub)) }));
-  return { poules: avecOr.map(po => avancerFinale(avancerBarrages(h, preparerPhase2(po), avecOr))) };
+  return { ...ic, poules: avecOr.map(po => avancerFinale(avancerBarrages(h, preparerPhase2(po), avecOr, ic.ligue))) };
 }
 
 /**
