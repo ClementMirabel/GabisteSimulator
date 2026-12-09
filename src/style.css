@@ -791,12 +791,14 @@ button { border-radius: 3px; }
 .tel-sondage > summary::-webkit-details-marker { display: none; }
 .tel-sondage-corps { display: grid; gap: 0.3rem; margin: 0.4rem 0; padding: 0.5rem 0.6rem; background: var(--surface-2); border: 1px solid var(--bordure); border-radius: 8px; font-size: 0.8rem; }
 .tel-sondage-corps label { display: flex; gap: 0.4rem; align-items: center; }
-.tel-sondage-presence { display: grid; gap: 0.3rem; margin: 0.4rem 0 0.1rem; min-width: 13rem; }
-.tel-option { position: relative; display: grid; grid-template-columns: 1.1rem 1fr auto; align-items: center; gap: 0.45rem; padding: 0.3rem 0.45rem 0.45rem; font-size: 0.8rem; text-align: left; border-radius: 6px; background: var(--surface); overflow: hidden; }
-.tel-case { width: 1.1rem; height: 1.1rem; border: 2px solid var(--discret); border-radius: 50%; display: grid; place-items: center; font-size: 0.7rem; line-height: 1; }
+.tel-sondage-presence { display: flex; flex-direction: column; gap: 0.3rem; margin: 0.4rem 0 0.1rem; width: 15rem; }
+.tel-option { position: relative; display: flex; align-items: center; gap: 0.5rem; width: 100%; box-sizing: border-box; padding: 0.35rem 0.55rem 0.55rem; font-size: 0.8rem; text-align: left; border: 1px solid var(--bordure); border-radius: 6px; background: var(--surface); color: var(--texte); }
+.tel-option:disabled { opacity: 0.55; }
+.tel-case { flex: none; width: 1.1rem; height: 1.1rem; border: 2px solid var(--discret); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; line-height: 1; box-sizing: border-box; }
 .tel-option.coche .tel-case { background: var(--ok); border-color: var(--ok); color: #fff; }
-.tel-option-votes { color: var(--discret); font-variant-numeric: tabular-nums; }
-.tel-option-barre { position: absolute; left: 0.45rem; right: 0.45rem; bottom: 0.18rem; height: 3px; border-radius: 2px; background: linear-gradient(to right, var(--ok) var(--part), var(--bordure) var(--part)); }
+.tel-option-libelle { flex: 1; white-space: nowrap; }
+.tel-option-votes { flex: none; color: var(--discret); font-variant-numeric: tabular-nums; }
+.tel-option-barre { position: absolute; left: 0.55rem; right: 0.55rem; bottom: 0.2rem; height: 3px; border-radius: 2px; background: linear-gradient(to right, var(--ok) var(--part), var(--bordure) var(--part)); }
 
 /* boîte de réception : canaux bien distincts, discussions en bulles, ouverture sur les derniers messages */
 .canal { display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 4px; font-size: 0.85rem; color: #fff; }
