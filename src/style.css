@@ -252,7 +252,7 @@ table.matchs tr.d td:nth-child(3) { color: var(--ko); }
 .lt-nom b:first-child { font-size: 0.98rem; }
 .lt-date { font-size: 0.9rem; }
 .lt-series { font-size: 0.8rem; margin-bottom: 0.15rem; }
-.lt-tableaux { display: grid; gap: 0.2rem; }
+.lt-tableaux { display: grid; gap: 0.2rem; min-width: 0; }
 .lt-discipline { display: grid; grid-template-columns: auto 6.5rem 1fr 3.4rem auto; gap: 0.4rem; align-items: center; font-size: 0.85rem; cursor: pointer; }
 .lt-discipline.verrou { cursor: default; color: var(--discret); }
 .lt-compte { font-size: 0.8rem; }
@@ -479,7 +479,7 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .disque-affinite.partenaire { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px hsl(var(--teinte) 70% 45%); }
 .table-club tr.partant td:first-child { box-shadow: inset 3px 0 0 var(--ok); }
 .ligne-partenaire { padding-left: 1.6rem; margin: -0.1rem 0 0.2rem; }
-.choix-partenaire { font-size: 0.8rem; max-width: 100%; }
+.choix-partenaire { font-size: 0.8rem; width: 100%; max-width: 15rem; min-width: 0; }
 .partenaire-choisi { font-size: 0.8rem; color: var(--discret); }
 .journal li.ev-relation, .evenements .ev-relation { color: var(--accent); }
 

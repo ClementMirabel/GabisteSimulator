@@ -19,7 +19,7 @@ import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
 import { DISCIPLINES, SEUILS_COTE, classementDeCote, probaVictoire, type Discipline } from "../moteur/niveau.ts";
 import type { Cotes } from "../moteur/cote.ts";
 import {
-  avancerJour, avancerJusquAuTournoi, etatSondage, voterSondage, habitudesDuMembre, candidatsIC, compositionProposeeIC, coequipiersPossibles, definirCompositionEquipe, definirCompositionIC, prochaineRencontreCapitaine, equipeAuTournoi, joueursDeLEquipe, monterEquipe, quitterEquipe, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
+  avancerJour, avancerJusquAuTournoi, etatSondage, voterSondage, candidatsIC, compositionProposeeIC, coequipiersPossibles, definirCompositionEquipe, definirCompositionIC, prochaineRencontreCapitaine, equipeAuTournoi, joueursDeLEquipe, monterEquipe, quitterEquipe, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
   lectureForme, lireFil, modifiable, etatSelection, jouerMatchAvecPlan, adversairesDuProchainMatch, complementariteAvec, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
   conflitsInterclubs, pressionDuProchainMatch, categorieJeune, placerPointJoueur, incarnerMembre, membresIncarnables, classementCircuitJeunes, commencerMatchIC, jouerSetIC, finirMatchEnCoursIC, ficheAdversaireIC, tableauxDeTournoi, rencontreAVenir,
@@ -972,7 +972,7 @@ function ligneTournoi(p: Partie, t: Tournoi): string {
     const actuel = partenaireDe(d);
     return `<select class="choix-partenaire" data-action="partenaire" data-tournoi="${t.id}" data-discipline="${d}" title="Partenaire">
       <option value="${AU_CHOIX}" ${actuel === AU_CHOIX ? "selected" : ""}>Au choix (${Math.round(CHANCE_PARTENAIRE_AU_CHOIX * 100)} % de chances, malus)</option>
-      ${possibles.map(m => { const h = habitudesDuMembre(p, m, d); return `<option value="${m.id}" ${actuel === m.id ? "selected" : ""}>${esc(nomComplet(m.nom))} · ${classementsMembre(m)[d]} ${m.cotes[d]} · affinité ${Math.round(p.relations[m.id]?.affinite ?? 0)}${h ? ` · ${esc(h)}` : ""}</option>`; }).join("")}
+      ${possibles.map(m => `<option value="${m.id}" ${actuel === m.id ? "selected" : ""}>${esc(nomComplet(m.nom))} · ${classementsMembre(m)[d]} ${m.cotes[d]} · affinité ${Math.round(p.relations[m.id]?.affinite ?? 0)}</option>`).join("")}
       ${(() => {
         // ceux qui t'apprécient mais ne peuvent pas jouer ce tournoi : visibles, grisés, avec la raison
         const exterieurs = exterieursPossibles(p, t, d);
@@ -980,7 +980,7 @@ function ligneTournoi(p: Partie, t: Tournoi): string {
           ...exterieursEmpeches(p, t, d).map(x => ({ nom: `${x.partenaire.nom} (${x.partenaire.club})`, raison: x.raison }))];
         return (exterieurs.length ? `<optgroup label="Partenaires d'autres clubs">${exterieurs.map(x =>
           `<option value="${x.id}" ${actuel === x.id ? "selected" : ""}>${esc(nomComplet(x.nom))} (${esc(x.club)}) · ${classementDeCote(x.cotes[d], x.genre, d)} ${x.cotes[d]} · affinité ${Math.round(p.relations[x.id]?.affinite ?? 0)}</option>`).join("")}</optgroup>` : "")
-          + (empeches.length ? `<optgroup label="Indisponibles pour ce tournoi">${empeches.map(x => `<option disabled>${esc(nomComplet(x.nom))} · ${esc(x.raison)}</option>`).join("")}</optgroup>` : "");
+          + (empeches.length ? `<optgroup label="Indisponibles pour ce tournoi">${empeches.map(x => `<option disabled title="${esc(x.raison)}">${esc(nomComplet(x.nom))}</option>`).join("")}</optgroup>` : "");
       })()}
     </select>`;
   };
