@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { jourSemaine, plusJours, vacancesScolaires } from "./calendrier";
 import { dateDuTableau } from "./calendrier";
-import { activiteTournois, avancerJourAuto, avancerJusquAuTournoi, etatInscription, gout, inscrire, nouvellePartie, partenaireDejaPris, partenairesPossibles, refusDuMembre, tableauFort, terminerJournee, tournoisAVenir, type Partie } from "./partie";
+import { activiteTournois, avancerJourAuto, avancerJusquAuTournoi, etatInscription, gout, inscrire, nouvellePartie, partenaireDejaPris, partenairesPossibles, refusDuMembre, repondre, tableauFort, terminerJournee, tournoisAVenir, type Partie } from "./partie";
 import { profilRegional } from "./regional";
 import { PROFIL_D7 } from "./scenarios";
 
@@ -100,5 +100,33 @@ describe("ce qu'un membre accepte vraiment de jouer", () => {
     if (!m) return;
     const d = m.genre === p.joueur.genre ? "double" : "mixte";
     expect(taux(avec(p, m.id, 50), m, d, "pas-tournoi")).toBeGreaterThan(0.6);
+  });
+});
+
+describe("sorties de groupe et interclubs", () => {
+  it("un dimanche d'interclubs de son équipe, le joueur décline d'office la sortie running", () => {
+    let verifiees = 0;
+    for (const g of [1, 2, 3, 4, 5, 6]) {
+      let p: Partie = partie(g);
+      p = { ...p, social: { groupes: ["groupe-running"], sorties: [] } };
+      while (p.date < "2026-12-21") p = avancerJourAuto(p);
+      const dimanchesIC = new Set(p.interclubs.poules.filter(po => po.equipeGab === p.equipe).flatMap(po => po.rencontres.filter(r => [r.domicile, r.exterieur].includes(`gab-${p.equipe}`)).map(r => r.date)));
+      for (const m of (p.messages ?? []).filter(x => x.action?.type === "sortie" && dimanchesIC.has((x.action as { date: string }).date))) {
+        expect(m.reponse).toBe("non");
+        verifiees++;
+      }
+      if (verifiees >= 2) break;
+    }
+    expect(verifiees).toBeGreaterThan(0);
+  }, 600000);
+
+  it("une sortie proposée avant de s'inscrire à un tournoi par équipes le même jour ne peut plus être acceptée", () => {
+    let p: Partie = partie();
+    const t = p.calendrier.find(x => x.parEquipes && x.date > "2026-10-01")!;
+    p = { ...p, equipesTournoi: [{ tournoiId: t.id, capitaine: "joueur", coequipiers: [], envoyee: p.date }] };
+    const m = { id: "test-sortie", date: p.date, canal: "whatsapp" as const, fil: "groupe-running", titreFil: "Running", de: "Quelqu'un", texte: "Sortie ?", heure: "18:00",
+      choix: [{ id: "oui", libelle: "Oui" }, { id: "non", libelle: "Non" }], action: { type: "sortie" as const, groupe: "groupe-running", date: t.date } };
+    p = { ...p, messages: [...(p.messages ?? []), m] };
+    expect(() => repondre(p, "test-sortie", "oui")).toThrow(/par équipes/);
   });
 });

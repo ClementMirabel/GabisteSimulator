@@ -2329,6 +2329,12 @@ function vieDuJour(p: Partie, date: string, seances: SeanceProgrammee[]): Partie
   // sorties prévues ce jour-là (groupes, verres acceptés)
   for (const x of social.sorties.filter(x => x.date === date && !x.proposeParJoueur && x.participants.length)) {
     const groupe = GROUPES.find(g => g.fil === x.fil);
+    // une sortie de groupe un jour de compétition (inscrit depuis) : le joueur la manque
+    const plan = groupe ? planDuJour(p, date) : null;
+    if (plan && (plan.tableau || plan.equipes || (plan.interclubs && !plan.interclubs.score))) {
+      journal.push({ date, type: "relation", texte: `${groupe!.titre} : sortie manquée, tu étais en compétition.` });
+      continue;
+    }
     gains.push(...x.participants.map(id => ({ id, gain: groupe ? GAIN_SORTIE : GAIN_VERRE })));
     journal.push({
       date, type: "relation",
@@ -2347,12 +2353,17 @@ function vieDuJour(p: Partie, date: string, seances: SeanceProgrammee[]): Partie
     const membres = membresDuGroupe(g, p.effectif, p.graine);
     if (g.lancement === date && membres[0]) recus.push(annonceGroupe(g, membres[0], date));
     const dimanche = plusJours(date, (7 + g.jour - jourSemaine(date)) % 7 || 7);
-    if (jourSemaine(date) === 1 && social.groupes.includes(g.fil) && !enTreve(dimanche) && sortieProposee(g, dimanche, p.graine) && membres.length) {
-      const proposition = messageSortie(g, membres[Math.floor(aleaDeCle(`${p.graine}|${dimanche}|${g.fil}|auteur`) * membres.length)], date, dimanche);
-      // un tournoi ce dimanche-là : le joueur décline d'office
-      if (planDuJour(p, dimanche).tableau) {
+    // celui qui propose n'a pas de rencontre d'interclubs ce dimanche-là
+    const libres = membres.filter(m => !equipeJoueLe(p, m.equipe, dimanche));
+    if (jourSemaine(date) === 1 && social.groupes.includes(g.fil) && !enTreve(dimanche) && sortieProposee(g, dimanche, p.graine) && libres.length) {
+      const proposition = messageSortie(g, libres[Math.floor(aleaDeCle(`${p.graine}|${dimanche}|${g.fil}|auteur`) * libres.length)], date, dimanche);
+      // un tournoi, un tournoi par équipes ou les interclubs ce dimanche-là : le joueur décline d'office
+      const plan = planDuJour(p, dimanche);
+      const pris = plan.tableau ? "j'ai un tournoi dimanche 🏸" : plan.equipes ? "j'ai un tournoi par équipes dimanche 🏸"
+        : plan.interclubs && !plan.interclubs.score ? "j'ai les interclubs dimanche 🏸" : null;
+      if (pris) {
         recus.push({ ...proposition, reponse: "non", lu: true },
-          messageDuJoueur({ fil: g.fil, titreFil: g.titre, canal: "whatsapp" }, p.joueur.nom, "Pas cette fois, j'ai un tournoi dimanche 🏸", date, heureApres(proposition.heure, `${proposition.id}|tournoi`, 5, 60), `${proposition.id}|tournoi`));
+          messageDuJoueur({ fil: g.fil, titreFil: g.titre, canal: "whatsapp" }, p.joueur.nom, `Pas cette fois, ${pris}`, date, heureApres(proposition.heure, `${proposition.id}|tournoi`, 5, 60), `${proposition.id}|tournoi`));
       } else recus.push(proposition);
     }
   }
@@ -2389,7 +2400,13 @@ export function repondre(p: Partie, id: string, choixId: string): Partie {
   if (reponseExpiree(m, p.date)) throw new Error("C'est passé, trop tard pour répondre.");
   const a = m.action;
   const groupe = a?.type === "rejoindre" || a?.type === "sortie" ? GROUPES.find(g => g.fil === a.groupe) : undefined;
-  if (a?.type === "sortie" && choixId === "oui" && planDuJour(p, a.date).tableau) throw new Error("Tu joues un tournoi ce jour-là.");
+  if (a?.type === "sortie" && choixId === "oui") {
+    // inscrit depuis la proposition : un tournoi, un tournoi par équipes ou les interclubs ce jour-là
+    const plan = planDuJour(p, a.date);
+    if (plan.tableau) throw new Error("Tu joues un tournoi ce jour-là.");
+    if (plan.equipes) throw new Error("Tu joues un tournoi par équipes ce jour-là.");
+    if (plan.interclubs && !plan.interclubs.score) throw new Error("Tu joues les interclubs ce jour-là.");
+  }
   if (a?.type === "invitation-verre" && choixId === "oui" && occupeLeSoir(p, a.date)) throw new Error("Tu joues un tournoi ce soir-là : pas de verre possible.");
 
   const base = { fil: m.fil, titreFil: m.titreFil, canal: m.canal };
@@ -2428,7 +2445,9 @@ export function repondre(p: Partie, id: string, choixId: string): Partie {
         // la sortie s'ajoute au programme du jour, et les présents se décident
         const jour = programmeDuJour(q, a.date);
         q = definirJour(q, a.date, { creneaux: jour.creneaux, perso: [...jour.perso, { ...groupe.seance }] });
-        const participants = participantsSortie(membresDuGroupe(groupe, q.effectif, q.graine), q.relations ?? {}, `${q.graine}|${a.date}|${groupe.fil}`, id => amisDe(q, id));
+        // ceux dont l'équipe joue en interclubs ce jour-là ne viennent pas
+        const disponiblesSortie = membresDuGroupe(groupe, q.effectif, q.graine).filter(m => !equipeJoueLe(q, m.equipe, a.date));
+        const participants = participantsSortie(disponiblesSortie, q.relations ?? {}, `${q.graine}|${a.date}|${groupe.fil}`, id => amisDe(q, id));
         const social = q.social ?? VIE_INITIALE;
         q = { ...q, social: { ...social, sorties: [...social.sorties, { date: a.date, type: "groupe", fil: groupe.fil, participants }] } };
         const auteur = membreDe(q, participants[0] ?? "");
