@@ -14,8 +14,10 @@
  *    DH, DD et deux mixtes, ou SH, SD et deux mixtes. À 2-2, la rencontre se
  *    décide aux sets, puis aux points.
  *
- * Déroulé d'une journée : poules de 4 (chacun contre chacun), puis les deux
- * premiers de chaque poule en tableau final (quarts, demies, finale).
+ * Déroulé : avec 4 ou 5 équipes, une poule unique (chacun contre chacun)
+ * sur une journée. Au-delà, des poules de 4 le samedi, puis les deux premiers
+ * de chaque poule en tableau final (quarts, demies, finale) le dimanche :
+ * à 8 équipes, 3 rencontres le samedi et 2 le dimanche pour les finalistes.
  */
 import type { Classement } from "./classements.ts";
 import type { Genre } from "./club.ts";
@@ -308,6 +310,8 @@ export function equipeReelle(h: Hasard, format: FormatEquipe, series: readonly C
 
 export interface RencontreTournoiEquipes {
   tour: string;
+  /** jour du tournoi : 0 le premier (poules), 1 le lendemain (tableau final) */
+  jour: 0 | 1;
   adversaire: string;
   /** l'équipe adverse (pour composer en fonction d'elle) */
   adversaireJoueurs: Aligne[];
@@ -326,6 +330,21 @@ export interface BilanTournoiEquipes {
   equipes: number;
 }
 
+/** équipes jusqu'auxquelles le tournoi se joue en poule unique, sur une journée */
+export const POULE_UNIQUE_MAX = 5;
+/** le tournoi se joue-t-il sur deux jours (poules puis tableau final le lendemain) ? */
+export const surDeuxJours = (equipes: number) => equipes > POULE_UNIQUE_MAX;
+/** matchs joués par un joueur dans une rencontre (deux au plus par joueur, presque toujours deux) */
+export const MATCHS_PAR_RENCONTRE = 2;
+/** rencontres possibles de son équipe chaque jour (poule, puis tableau final si elle se qualifie) */
+export function rencontresParJour(equipes: number): [number, number] {
+  if (!surDeuxJours(equipes)) return [equipes - 1, 0];
+  let nPoules = 2;
+  while (nPoules * 2 * 4 <= equipes) nPoules *= 2;
+  const parPoule = Math.ceil(equipes / nPoules);
+  return [parPoule - 1, Math.log2(nPoules * 2)];
+}
+
 /**
  * le tournoi, de la première poule à la finale : l'équipe du joueur est
  * `equipes[0]` ; les autres rencontres se jouent aussi (classements de poule).
@@ -335,9 +354,10 @@ export interface BilanTournoiEquipes {
  * déjà jouées.
  */
 export function simulerTournoiEquipes(h: Hasard, equipes: readonly EquipeTournoi[], format: FormatEquipe, compoNous?: (k: number) => Composition | undefined): BilanTournoiEquipes {
-  // un nombre de poules en puissance de 2, pour un tableau final complet (deux qualifiés par poule)
-  let nPoules = 2;
-  while (nPoules * 2 * 4 <= equipes.length) nPoules *= 2;
+  // une poule unique pour un petit tableau ; sinon un nombre de poules en puissance de 2, pour un tableau final complet (deux qualifiés par poule)
+  const unique = !surDeuxJours(equipes.length);
+  let nPoules = unique ? 1 : 2;
+  while (!unique && nPoules * 2 * 4 <= equipes.length) nPoules *= 2;
   const poules: EquipeTournoi[][] = Array.from({ length: nPoules }, () => []);
   // répartition en serpentin (les équipes arrivent dans un ordre quelconque)
   equipes.forEach((e, i) => poules[Math.floor(i / nPoules) % 2 === 0 ? i % nPoules : nPoules - 1 - (i % nPoules)].push(e));
@@ -347,9 +367,10 @@ export function simulerTournoiEquipes(h: Hasard, equipes: readonly EquipeTournoi
   const compoDe = (e: EquipeTournoi) => (e.id === equipes[0].id ? compoNous?.(miennes.length) : undefined) ?? compos.get(e.id);
   const jouer = (a: EquipeTournoi, b: EquipeTournoi) => jouerRencontreEquipes(h, a.joueurs, b.joueurs, format, compoDe(a), compoDe(b));
   const noter = (tour: string, a: EquipeTournoi, b: EquipeTournoi, r: ReturnType<typeof jouerRencontreEquipes>) => {
-    if (a.id === equipes[0].id) miennes.push({ tour, adversaire: b.nom, adversaireJoueurs: b.joueurs, matchs: r.matchs, score: r.score, victoire: r.vainqueur === 0 });
+    const jour: 0 | 1 = tour === "Poule" ? 0 : 1;
+    if (a.id === equipes[0].id) miennes.push({ tour, jour, adversaire: b.nom, adversaireJoueurs: b.joueurs, matchs: r.matchs, score: r.score, victoire: r.vainqueur === 0 });
     else if (b.id === equipes[0].id) miennes.push({
-      tour, adversaire: a.nom, adversaireJoueurs: a.joueurs, score: [r.score[1], r.score[0]], victoire: r.vainqueur === 1,
+      tour, jour, adversaire: a.nom, adversaireJoueurs: a.joueurs, score: [r.score[1], r.score[0]], victoire: r.vainqueur === 1,
       matchs: r.matchs.map(m => ({ ...m, joueurs: [m.joueurs[1], m.joueurs[0]], sets: m.sets.map(s => ({ a: s.b, b: s.a })), vainqueur: (1 - m.vainqueur) as 0 | 1 })),
     });
   };
@@ -368,6 +389,8 @@ export function simulerTournoiEquipes(h: Hasard, equipes: readonly EquipeTournoi
     if (ici >= 0) rangPoule = ici + 1;
     qualifies.push(classement.slice(0, 2));
   }
+  // poule unique : le classement de la poule fait le palmarès
+  if (unique) return { rencontres: miennes, stade: rangPoule === 1 ? "vainqueur" : "poule", rangPoule, equipes: equipes.length };
   // tableau final : les premiers de poule contre les deuxièmes d'une autre poule
   let tableau: EquipeTournoi[] = [];
   for (let i = 0; i < qualifies.length; i++) tableau.push(qualifies[i][0], qualifies[(i + 1) % qualifies.length][1]);

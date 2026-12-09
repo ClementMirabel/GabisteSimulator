@@ -1,10 +1,10 @@
 import { ESTOMPE_HEBDO } from "./relations";
 import { describe, expect, it } from "vitest";
 import { ouvertureInscriptions, plusJours } from "./calendrier";
-import { FORMATS_EQUIPE, composerAuto, compositionConforme, equipeAdverse, equipeReelle, erreurComposition, genresManquants, jouerRencontreEquipes, simulerTournoiEquipes, type FormatEquipe } from "./equipes";
+import { FORMATS_EQUIPE, composerAuto, compositionConforme, equipeAdverse, equipeReelle, erreurComposition, genresManquants, jouerRencontreEquipes, rencontresParJour, simulerTournoiEquipes, surDeuxJours, type FormatEquipe } from "./equipes";
 import { creerHasard } from "./hasard";
 import { profilRegional } from "./regional";
-import { avancerJour, avancerJourAuto, bilanJourneeEquipes, coequipiersPossibles, definirCompositionEquipe, equipeAuTournoi, jouerRencontreDuJourEquipes, joueursDeLEquipe, monterEquipe, nouvellePartie, prochaineRencontreEquipes, repondre, type Partie } from "./partie";
+import { avancerJour, avancerJourAuto, bilanJourneeEquipes, chargeJourEquipes, coequipiersPossibles, tournoiEquipesDuJour, definirCompositionEquipe, equipeAuTournoi, jouerRencontreDuJourEquipes, joueursDeLEquipe, monterEquipe, nouvellePartie, prochaineRencontreEquipes, repondre, type Partie } from "./partie";
 import { PROFIL_D7 } from "./scenarios";
 
 const jusquA = (p: Partie, date: string) => { while (p.date < date && !p.terminee) p = avancerJourAuto(p); return p; };
@@ -83,11 +83,11 @@ describe("formats d'équipe", () => {
 describe("tournois par équipes dans une partie", () => {
   const partie = () => nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, 5);
 
-  it("le calendrier en compte six à huit, d'une journée, sans tableau individuel", () => {
+  it("le calendrier en compte plusieurs, de 4 (poule unique) à 16 équipes, sans tableau individuel", () => {
     const p = partie();
     const equipes = p.calendrier.filter(t => t.parEquipes);
     expect(equipes.length).toBeGreaterThanOrEqual(4);
-    expect(equipes.every(t => t.disciplines.length === 0 && [8, 16].includes(t.parEquipes!.equipes))).toBe(true);
+    expect(equipes.every(t => t.disciplines.length === 0 && [4, 8, 16].includes(t.parEquipes!.equipes))).toBe(true);
   });
 
   it("le joueur monte son équipe avec des amis, joue la journée : résultats, points en attente, coéquipiers plus proches", () => {
@@ -189,5 +189,35 @@ describe("vraies équipes de la région", () => {
     const noms = equipes.flatMap(e => e!.joueurs.map(j => j.nom));
     expect(new Set(noms).size).toBe(noms.length);
     expect(equipes.every(e => e!.joueurs.every(j => profilRegional(j.nom)?.club !== "GAB38"))).toBe(true);
+  });
+});
+
+describe("tournoi par équipes sur un ou deux jours", () => {
+  it("4 ou 5 équipes : une poule unique sur une journée ; au-delà, poules le samedi et tableau final le dimanche", () => {
+    expect(rencontresParJour(4)).toEqual([3, 0]);
+    expect(rencontresParJour(8)).toEqual([3, 2]);
+    expect(rencontresParJour(16)).toEqual([3, 3]);
+    const h = creerHasard(3);
+    const equipes = (n: number) => Array.from({ length: n }, (_, k) => equipeAdverse(h, "duo-mixte", ["D7", "D8"], k));
+    const petit = simulerTournoiEquipes(creerHasard(1), equipes(4), "duo-mixte");
+    expect(petit.rencontres).toHaveLength(3);
+    expect(petit.rencontres.every(r => r.jour === 0)).toBe(true);
+    // à 8 : 3 rencontres de poule le samedi ; le dimanche seulement pour les qualifiés (demie, puis finale)
+    for (let g = 1; g < 20; g++) {
+      const b = simulerTournoiEquipes(creerHasard(g), equipes(8), "duo-mixte");
+      expect(b.rencontres.filter(r => r.jour === 0)).toHaveLength(3);
+      expect(b.rencontres.filter(r => r.jour === 1).length).toBeLessThanOrEqual(2);
+      if (b.stade === "finale" || b.stade === "vainqueur") expect(b.rencontres.filter(r => r.jour === 1)).toHaveLength(2);
+    }
+  });
+
+  it("la page entraînement prévoit la vraie charge de chaque jour : deux matchs par rencontre", () => {
+    let p = nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, 5);
+    const t = p.calendrier.find(x => x.parEquipes && surDeuxJours(x.parEquipes.equipes) && x.date > "2026-10-20")!;
+    p = { ...p, equipesTournoi: [{ tournoiId: t.id, capitaine: "joueur", coequipiers: [], envoyee: p.date }] };
+    const match = 35 * 8;
+    expect(chargeJourEquipes(t, t.date)).toBe(rencontresParJour(t.parEquipes!.equipes)[0] * 2 * match);
+    expect(chargeJourEquipes(t, plusJours(t.date, 1))).toBe(rencontresParJour(t.parEquipes!.equipes)[1] * 2 * match);
+    expect(tournoiEquipesDuJour(p, plusJours(t.date, 1))?.id).toBe(t.id);
   });
 });

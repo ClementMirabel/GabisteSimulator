@@ -369,7 +369,7 @@ function placerEquipesRegionaux(h: Hasard, equipes: readonly TournoiEquipesRegio
       id: `equipes-${date}-${i}`, nom: e.nom, ville: e.ville, distance: e.distance, lat: e.lat, lon: e.lon, date, competition: "tournoi",
       // un tournoi par équipes s'ouvre largement vers le bas : de NC jusqu'aux meilleurs qu'on y croise
       series: seriesDesNiveaux(["NC", e.niveaux[1]]), disciplines: [], inscrits: {}, capacite: {}, gros: false, complet: {},
-      joueursClub: e.distance < 30 ? entier(g, 2, 12) : entier(g, 0, 5), parEquipes: { format: e.format, equipes: choisir(g, [8, 16, 16]) },
+      joueursClub: e.distance < 30 ? entier(g, 2, 12) : entier(g, 0, 5), parEquipes: { format: e.format, equipes: choisir(g, [4, 8, 8, 16]) },
     }];
   });
 }
@@ -530,7 +530,7 @@ function genererTournoisEquipes(h: Hasard, saison: number): Tournoi[] {
     const lieu = choisir(g, proches);
     // le « 2 gars 2 filles » (4 à 6 joueurs) est le plus courant dans la région, en doubles surtout
     const format = choisir<FormatEquipe>(g, ["quatuor-doubles", "quatuor-doubles", "quatuor-simples", "trio-mixte", "trio-mixte", "duo-mixte", "duo"]);
-    const equipes = choisir(g, [8, 16, 16]);
+    const equipes = choisir(g, [4, 8, 8, 16]);
     // des séries larges : chacun forme son équipe ; on écarte les plus hautes et les plus basses
     const premier = entier(g, 0, 3);
     const series = toutes.slice(premier, toutes.length - entier(g, 0, 2));
