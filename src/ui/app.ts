@@ -1350,8 +1350,7 @@ function ongletInterclubsClub(p: Partie): string {
   const classement = classementPouleIC(poule);
   const rangGab = classement.findIndex(l => l.equipe.id === gab.id) + 1;
   const rencontres = poule.rencontres.filter(r => r.domicile === gab.id || r.exterieur === gab.id);
-  const membres = p.effectif.filter(m => m.equipe === equipeIC);
-  // matchs joués et gagnés par joueur de l'équipe
+  // matchs joués et gagnés par joueur ayant joué pour l'équipe (titulaires, dépanneurs et renforts)
   const bilan = new Map<string, { j: number; v: number }>();
   for (const r of rencontres.filter(x => x.matchs)) {
     const k = r.domicile === gab.id ? 0 : 1;
@@ -1361,6 +1360,9 @@ function ongletInterclubsClub(p: Partie): string {
       bilan.set(id, b);
     }
   }
+  // l'effectif : les membres de l'équipe, puis tous ceux d'autres équipes qui y ont joué cette saison
+  const membres = [...p.effectif.filter(m => m.equipe === equipeIC), ...p.effectif.filter(m => m.equipe !== equipeIC && bilan.has(m.id))];
+  const moiDedans = p.equipe === equipeIC || bilan.has("joueur");
   const scoreGab = (r: (typeof rencontres)[number]) => (r.domicile === gab.id ? r.score! : [r.score![1], r.score![0]]);
   return `<div class="selecteur-equipes">${DIVISIONS.map(d => `<button class="${d.equipe === equipeIC ? "actif" : ""}" data-action="voir-equipe" data-equipe="${d.equipe}">Équipe ${d.equipe}<span>${d.division}</span></button>`).join("")}</div>
   <div class="grille-club">
@@ -1383,15 +1385,15 @@ function ongletInterclubsClub(p: Partie): string {
         <h2>Effectif de l'équipe ${equipeIC}</h2>
         <table class="table-tournois">
           <tr><th>Joueur</th>${DISCIPLINES.map(d => `<th>${NOMS_DISCIPLINES[d]}</th>`).join("")}<th class="num">Matchs</th></tr>
-          ${membres.sort((a, b) => (a.genre === b.genre ? 0 : a.genre === "homme" ? -1 : 1)).map(m => {
+          ${membres.sort((a, b) => Number(a.equipe !== equipeIC) - Number(b.equipe !== equipeIC) || (a.genre === b.genre ? 0 : a.genre === "homme" ? -1 : 1)).map(m => {
             const cl = classementsMembre(m), b = bilan.get(m.id);
-            return `<tr><td><b>${esc(nomComplet(m.nom))}</b> <span class="discret">${m.genre === "homme" ? "H" : "F"}</span></td>
+            return `<tr><td><b>${esc(nomComplet(m.nom))}</b> <span class="discret">${m.genre === "homme" ? "H" : "F"}${m.equipe !== equipeIC ? ` · ${m.equipe ? `équipe ${m.equipe}` : "sans équipe"}, en renfort` : ""}</span></td>
               ${DISCIPLINES.map(d => `<td><span class="badge-classement niveau-${niveauClassement(cl[d])}">${cl[d]}</span> <span class="discret num">${m.cotes[d]}</span></td>`).join("")}
               <td class="num">${b ? `${b.v} V / ${b.j - b.v} D` : "–"}</td></tr>`;
           }).join("")}
-          ${p.equipe === equipeIC ? (() => {
+          ${moiDedans ? (() => {
             const b = bilan.get("joueur");
-            return `<tr class="moi"><td><b>${esc(p.joueur.nom)}</b> <span class="discret">${p.joueur.genre === "homme" ? "H" : "F"} · toi</span></td>
+            return `<tr class="moi"><td><b>${esc(p.joueur.nom)}</b> <span class="discret">${p.joueur.genre === "homme" ? "H" : "F"} · toi${p.equipe !== equipeIC ? `, ${p.equipe ? `équipe ${p.equipe} aujourd'hui` : "en renfort"}` : ""}</span></td>
               ${DISCIPLINES.map(d => `<td><span class="badge-classement niveau-${niveauClassement(p.classements[d])}">${p.classements[d]}</span> <span class="discret num">${p.cotes[d]}</span></td>`).join("")}
               <td class="num">${b ? `${b.v} V / ${b.j - b.v} D` : "–"}</td></tr>`;
           })() : ""}
