@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { jourSemaine, plusJours, vacancesScolaires } from "./calendrier";
-import { avancerJourAuto, avancerJusquAuTournoi, etatInscription, inscrire, nouvellePartie, partenaireDejaPris, partenairesPossibles, terminerJournee, tournoisAVenir, type Partie } from "./partie";
+import { dateDuTableau } from "./calendrier";
+import { activiteTournois, avancerJourAuto, avancerJusquAuTournoi, etatInscription, gout, inscrire, nouvellePartie, partenaireDejaPris, partenairesPossibles, refusDuMembre, tableauFort, terminerJournee, tournoisAVenir, type Partie } from "./partie";
+import { profilRegional } from "./regional";
 import { PROFIL_D7 } from "./scenarios";
 
 const partie = (graine = 1) => nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, graine);
@@ -45,8 +47,9 @@ describe("refus des partenaires déjà pris", () => {
       for (let i = 0; i < 30; i++) p = avancerJourAuto(p);
       for (const t of tournoisAVenir(p).filter(x => x.disciplines.includes("double") && x.series.includes("D7") && x.date > plusJours(p.date, 15) && etatInscription(p, x, "double") === "ouverte")) {
         for (const m of partenairesPossibles(p, t, "double")) {
-          const habituel = partenaireDejaPris(p, t, "double", m);
-          if (!habituel) continue;
+          const non = refusDuMembre(p, t, "double", m);
+          if (non?.motif !== "pris") continue;
+          const habituel = { nom: non.avec };
           const q = inscrire(p, t.id, ["double"], { double: m.id });
           const ins = q.inscriptions.find(x => x.tournoiId === t.id)!;
           expect(ins.statuts.double).toBe("recherche");
@@ -65,5 +68,37 @@ describe("refus des partenaires déjà pris", () => {
     const tournois = p.calendrier.filter(t => t.disciplines.includes("double"));
     const pris = (affinite: number) => tournois.filter(t => partenaireDejaPris({ ...p, relations: { [m.id]: { affinite, seances: 10, matchs: 0 } } }, t, "double", m)).length;
     expect(pris(95)).toBeLessThan(pris(40));
+  });
+});
+
+describe("ce qu'un membre accepte vraiment de jouer", () => {
+  const p = partie();
+  const tournois = p.calendrier.filter(t => !t.jeunes && !t.parEquipes);
+  const avec = (q: Partie, id: string, affinite: number, matchs = 0): Partie => ({ ...q, relations: { ...q.relations, [id]: { affinite, seances: 10, matchs } } });
+  const taux = (q: Partie, m: Partie["effectif"][number], d: "double" | "mixte", motif: string, ts = tournois.filter(t => t.disciplines.includes(d))) =>
+    ts.filter(t => refusDuMembre(q, t, d, m)?.motif === motif).length / Math.max(1, ts.length);
+
+  it("un pur joueur de simple refuse le plus souvent le double, même s'il t'apprécie ; les matchs ensemble l'adoucissent", () => {
+    const m = p.effectif.find(x => profilRegional(x.nom)?.etiquettes.includes("Simpleur pur") && activiteTournois(x) >= 5);
+    if (!m) return;
+    expect(gout(m, "double")).toBeLessThan(0.2);
+    const d = m.genre === p.joueur.genre ? "double" : "mixte";
+    expect(taux(avec(p, m.id, 50), m, d, "discipline")).toBeGreaterThan(0.5);
+    expect(taux(avec(p, m.id, 100, 20), m, d, "discipline")).toBeLessThan(taux(avec(p, m.id, 50), m, d, "discipline"));
+  });
+
+  it("quand le mixte tombe le même jour que son tableau fort, un membre joue son tableau", () => {
+    const m = p.effectif.find(x => x.genre === "femme" && tableauFort(x) === "simple" && activiteTournois(x) >= 5);
+    if (!m) return;
+    const memeJour = tournois.filter(t => t.disciplines.includes("simple") && t.disciplines.includes("mixte") && dateDuTableau(t, "simple") === dateDuTableau(t, "mixte"));
+    if (!memeJour.length) return;
+    expect(taux(avec(p, m.id, 50), m, "mixte", "tableau-fort", memeJour)).toBeGreaterThan(0.5);
+  });
+
+  it("un membre qui ne fait presque que les interclubs refuse la plupart des tournois", () => {
+    const m = p.effectif.find(x => !x.jeune && activiteTournois(x) < 1);
+    if (!m) return;
+    const d = m.genre === p.joueur.genre ? "double" : "mixte";
+    expect(taux(avec(p, m.id, 50), m, d, "pas-tournoi")).toBeGreaterThan(0.6);
   });
 });

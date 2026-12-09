@@ -45,9 +45,10 @@ import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
   messageConnaissance, messageInvitationVerre, messageVerreApresIC, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
-  PRESIDENT, messageFinaleJeunes, messageSondagePresence, messageAnnulation, messageEvenement, messageStage, messagePlanningJeunes, messageRenfort, messagePropositionTournoi,
+  PRESIDENT, messageFinaleJeunes, messageSondagePresence, messageRefusTournoi, messageRefusDiscipline, messageAnnulation, messageEvenement, messageStage, messagePlanningJeunes, messageRenfort, messagePropositionTournoi,
   messageInvitationCreneau, reponseInvitationCreneau, texteDemandeCreneaux, reponseDemandeCreneaux,
   filEquipe, messagesAbsenceIC, messageMotivation, messageRefusPartenaire, messageVoyage, messageBlessure, messageComposition, messageDepannage, messageInvitationEquipe, messageCapitanat, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
+  prenomDe,
 } from "./messages.ts";
 import {
   DEPANNAGES_SOUTIEN, MINIMUM_PAR_GENRE, SELECTION_INITIALE, SEMAINES_TRIMESTRE, auDessusDesTitulaires, entraineurSoutient, equipeAuDessus, niveauProche, partenaireSoutien, titulairesVises,
@@ -807,12 +808,19 @@ export function inscrire(p: Partie, tournoiId: string, disciplines: Discipline[]
     const voulu = partenaires[d] ?? avant?.partenaires?.[d] ?? AU_CHOIX;
     if (voulu !== AU_CHOIX && !partenairesPossibles(p, t, d).some(m => m.id === voulu) && !exterieursPossibles(p, t, d).some(x => x.id === voulu))
       throw new Error(`ce partenaire ne peut pas jouer le ${NOMS_DISCIPLINES[d]} avec toi à ce tournoi`);
-    // un membre déjà inscrit avec son partenaire habituel refuse : on cherche quelqu'un au choix
+    // un membre déjà inscrit avec son partenaire habituel, ou qui ne fait pas ce tournoi, refuse : on cherche quelqu'un au choix
     const membre = voulu !== AU_CHOIX && avant?.partenaires?.[d] !== voulu ? p.effectif.find(m => m.id === voulu) : undefined;
-    const habituel = membre ? partenaireDejaPris(p, t, d, membre) : null;
-    if (membre && habituel) {
-      refus.push(messageRefusPartenaire(membre, habituel, p.joueur.nom, libelleTournoi(t), NOMS_DISCIPLINES[d], p.date));
-      journalRefus.push({ date: p.date, type: "relation", texte: `${membre.nom} est déjà inscrit·e avec ${habituel.nom} au ${libelleTournoi(t)} : recherche d'un partenaire au choix en ${NOMS_DISCIPLINES[d]}.` });
+    const non = membre ? refusDuMembre(p, t, d, membre) : null;
+    if (membre && non) {
+      const nomT = libelleTournoi(t), disc = NOMS_DISCIPLINES[d];
+      refus.push(non.motif === "pris" ? messageRefusPartenaire(membre, { nom: non.avec }, p.joueur.nom, nomT, disc, p.date)
+        : non.motif === "pas-tournoi" ? messageRefusTournoi(membre, non.interclubs, p.joueur.nom, nomT, p.date)
+        : messageRefusDiscipline(membre, p.joueur.nom, nomT, disc, non.motif === "tableau-fort" ? NOMS_DISCIPLINES[non.tableau] : null, p.date));
+      const pourquoi = non.motif === "pris" ? `est déjà inscrit·e avec ${non.avec} au ${nomT}`
+        : non.motif === "pas-tournoi" ? `ne fera pas le ${nomT}${non.interclubs ? " (joue surtout en interclubs)" : ""}`
+        : non.motif === "tableau-fort" ? `joue son ${NOMS_DISCIPLINES[non.tableau].toLowerCase()} le même jour au ${nomT}`
+        : `ne joue pas trop le ${disc.toLowerCase()}`;
+      journalRefus.push({ date: p.date, type: "relation", texte: `${membre.nom} ${pourquoi} : recherche d'un partenaire au choix en ${disc}.` });
       choixPartenaires[d] = AU_CHOIX;
       continue;
     }
@@ -831,21 +839,136 @@ export function inscrire(p: Partie, tournoiId: string, disciplines: Discipline[]
   return recevoir({ ...p, inscriptions: [...p.inscriptions.filter(x => x.tournoiId !== tournoiId), nouvelle], journal: [...p.journal, ...journalRefus] }, refus);
 }
 
-/** chance qu'un membre soit déjà inscrit avec son partenaire habituel (moindre s'il apprécie beaucoup le joueur) */
+/** chance de base qu'un membre fidèle soit déjà inscrit avec son partenaire habituel (sans données de matchs) */
 export const CHANCE_DEJA_PRIS = 0.5;
+/** fidélité maximale : une paire installée (une vingtaine de matchs ensemble) ne se sépare presque jamais */
+export const FIDELITE_MAX = 0.85;
+
+/** tournois par saison d'un membre : base régionale, sinon historique du club, sinon presque aucun */
+export function activiteTournois(m: MembreClub): number {
+  const r = profilRegional(m.nom)?.tournoisParSaison;
+  if (r != null) return r;
+  habitudesClub ??= new Map(DONNEES_CLUB.membres.flatMap(x => (!x.anonyme && x.habitudes ? [[x.nom, x.habitudes.tournoisParSaison] as const] : [])));
+  return habitudesClub.get(m.nom) ?? 0.3;
+}
+let habitudesClub: Map<string, number> | undefined;
+
+/** ce qu'apporte l'affinité au-delà du seuil, de 0 à 1 */
+const auDelaDuSeuil = (affinite: number) => Math.max(0, Math.min(1, (affinite - SEUIL_PARTENAIRE) / 60));
+
+/**
+ * le partenaire habituel d'un membre dans une discipline, et sa fidélité :
+ * d'après les matchs ensemble de la base régionale (un club ou l'autre),
+ * sinon le partenaire habituel connu au club
+ */
+export function partenaireFidele(p: Partie, m: MembreClub, d: Discipline): { nom: string; membre?: MembreClub; fidelite: number } | null {
+  if (d === "simple") return null;
+  const q = (profilRegional(m.nom)?.partenaires ?? []).filter(x => x.tableau === d).sort((a, b) => b.matchs - a.matchs)[0];
+  const nomRegional = q ? PROFILS_REGIONAUX[q.index]?.nom : undefined;
+  if (q && nomRegional && q.matchs >= 3) {
+    // le joueur incarné est lui-même ce partenaire : la fidélité joue pour lui
+    if (nomRegional === p.joueur.nom) return null;
+    return { nom: nomRegional, membre: p.effectif.find(x => x.nom === nomRegional), fidelite: Math.min(FIDELITE_MAX, 0.35 + q.matchs / 40) };
+  }
+  const h = m.partenaireHabituel ? p.effectif.find(x => x.id === m.partenaireHabituel) : undefined;
+  if (!h || (h.genre === m.genre ? "double" : "mixte") !== d) return null;
+  return { nom: h.nom, membre: h, fidelite: CHANCE_DEJA_PRIS };
+}
 
 /**
  * le partenaire habituel avec qui un membre est déjà inscrit à ce tournoi,
- * s'il l'est : même discipline, tous deux admis et disponibles ; toujours la
- * même réponse pour un même tournoi
+ * s'il l'est : tous deux admis et disponibles ; plus la paire est fidèle,
+ * plus c'est probable. L'affinité avec le joueur et les matchs déjà joués
+ * ensemble l'atténuent, sans l'effacer. Toujours la même réponse pour un même tournoi.
  */
-export function partenaireDejaPris(p: Partie, t: Tournoi, d: Discipline, m: MembreClub): MembreClub | null {
-  const h = m.partenaireHabituel ? p.effectif.find(x => x.id === m.partenaireHabituel) : undefined;
-  if (!h || d === "simple" || (h.genre === m.genre ? "double" : "mixte") !== d) return null;
-  if (!t.disciplines.includes(d) || !peutSInscrire(classementsMembre(h)[d], t) || blessureDuMembre(p, h.id, dateDuTableau(t, d))) return null;
-  const affinite = p.relations?.[m.id]?.affinite ?? 0;
-  const chance = CHANCE_DEJA_PRIS * (1 - Math.max(0, Math.min(1, (affinite - SEUIL_PARTENAIRE) / 60)));
-  return aleaDeCle(`${p.graine}|${t.id}|${m.id}|deja-pris`) < chance ? h : null;
+export function partenaireDejaPris(p: Partie, t: Tournoi, d: Discipline, m: MembreClub): { nom: string } | null {
+  const f = partenaireFidele(p, m, d);
+  if (!f || !t.disciplines.includes(d)) return null;
+  if (f.membre && (!peutSInscrire(classementsMembre(f.membre)[d], t) || blessureDuMembre(p, f.membre.id, dateDuTableau(t, d)))) return null;
+  const r = p.relations?.[m.id];
+  const ensemble = Math.min(1, (r?.matchs ?? 0) / 12);
+  const chance = f.fidelite * (1 - 0.6 * auDelaDuSeuil(r?.affinite ?? 0)) * (1 - 0.7 * ensemble);
+  return aleaDeCle(`${p.graine}|${t.id}|${m.id}|deja-pris`) < chance ? { nom: f.nom } : null;
+}
+
+/**
+ * un membre a-t-il envie de jouer ce tournoi ? Un habitué des tournois
+ * presque toujours ; un joueur qui ne fait que les interclubs presque jamais.
+ * Un ami motive un peu, des matchs déjà joués ensemble aussi.
+ */
+export function membreJoueCeTournoi(p: Partie, t: Tournoi, m: MembreClub): boolean {
+  const r = p.relations?.[m.id];
+  const chance = Math.min(0.95, Math.min(0.9, 0.08 + activiteTournois(m) / 10) + 0.2 * auDelaDuSeuil(r?.affinite ?? 0) + 0.1 * Math.min(1, (r?.matchs ?? 0) / 12));
+  return aleaDeCle(`${p.graine}|${t.id}|${m.id}|envie`) < chance;
+}
+
+/**
+ * le goût d'un membre pour une discipline de double, de 0 à 1 : d'après son
+ * profil public (simpleur pur, doubleur pur, mixte avant tout…), sinon d'après
+ * la part de ses matchs de double et de mixte avec ses partenaires
+ */
+export function gout(m: MembreClub, d: Discipline): number {
+  if (d === "simple") return 1;
+  const r = profilRegional(m.nom);
+  const e = new Set(r?.etiquettes ?? []);
+  if (e.has("Simpleur pur")) return 0.12;
+  if (e.has("Simpleur qui fait du double")) return d === "double" ? 0.45 : 0.2;
+  if (e.has("Doubleur pur")) return d === "double" ? 1 : 0.35;
+  if (e.has("Mixte avant tout")) return d === "mixte" ? 1 : 0.4;
+  if (e.has("Double et mixte") || e.has("Complet")) return 1;
+  const parts = { double: 0, mixte: 0 };
+  for (const q of r?.partenaires ?? []) parts[q.tableau] += q.matchs;
+  const total = parts.double + parts.mixte;
+  return total < 6 ? 0.8 : Math.min(1, 0.2 + 1.6 * (parts[d] / total));
+}
+
+/** le tableau fort d'un membre, s'il en a un net : simpleur, doubleur, mixte avant tout, ou meilleur dans une discipline */
+export function tableauFort(m: MembreClub): Discipline | null {
+  const e = new Set(profilRegional(m.nom)?.etiquettes ?? []);
+  if (e.has("Simpleur pur") || e.has("Simpleur qui fait du double") || e.has("Meilleur en simple")) return "simple";
+  if (e.has("Doubleur pur") || e.has("Meilleur en double")) return "double";
+  if (e.has("Mixte avant tout") || e.has("Meilleur en mixte")) return "mixte";
+  return null;
+}
+
+export type RefusMembre =
+  | { motif: "pris"; avec: string }
+  | { motif: "pas-tournoi"; interclubs: boolean }
+  | { motif: "discipline" }
+  | { motif: "tableau-fort"; tableau: Discipline };
+
+/**
+ * la réponse d'un membre à qui le joueur propose un tableau : oui (null), ou
+ * non parce qu'il ne fait pas ce tournoi, qu'il joue son tableau fort ce
+ * jour-là, que cette discipline n'est pas la sienne, ou qu'il est déjà
+ * inscrit avec son partenaire habituel. Une forte affinité et des matchs
+ * déjà joués ensemble adoucissent chaque refus, sans l'effacer.
+ */
+export function refusDuMembre(p: Partie, t: Tournoi, d: Discipline, m: MembreClub): RefusMembre | null {
+  if (!membreJoueCeTournoi(p, t, m)) return { motif: "pas-tournoi", interclubs: activiteTournois(m) < 1.5 && m.equipe != null };
+  const r = p.relations?.[m.id];
+  const lien = 0.5 * auDelaDuSeuil(r?.affinite ?? 0) + 0.5 * Math.min(1, (r?.matchs ?? 0) / 12);
+  // son tableau fort tombe le même jour : il le joue
+  const fort = tableauFort(m);
+  if (fort && fort !== d && t.disciplines.includes(fort) && dateDuTableau(t, fort) === dateDuTableau(t, d) && peutSInscrire(classementsMembre(m)[fort], t)
+    && aleaDeCle(`${p.graine}|${t.id}|${m.id}|tableau-fort`) < 0.85 * (1 - 0.5 * lien)) return { motif: "tableau-fort", tableau: fort };
+  // une discipline qu'il joue peu
+  if (aleaDeCle(`${p.graine}|${t.id}|${m.id}|${d}|gout`) >= gout(m, d) + (1 - gout(m, d)) * 0.5 * lien) return { motif: "discipline" };
+  const pris = partenaireDejaPris(p, t, d, m);
+  if (pris) return { motif: "pris", avec: pris.nom };
+  return null;
+}
+
+
+/** ce qu'on sait des habitudes d'un membre, pour la liste des partenaires */
+export function habitudesDuMembre(p: Partie, m: MembreClub, d: Discipline): string | null {
+  const notes: string[] = [];
+  if (activiteTournois(m) < 1.5) notes.push(m.equipe != null ? "joue surtout en interclubs" : "fait peu de tournois");
+  const g = gout(m, d);
+  if (g < 0.5) notes.push(tableauFort(m) === "simple" ? "surtout joueur de simple" : `joue peu en ${NOMS_DISCIPLINES[d].toLowerCase()}`);
+  const f = partenaireFidele(p, m, d);
+  if (f && f.fidelite >= 0.6) notes.push(`fidèle à ${prenomDe(f.nom)}`);
+  return notes.length ? notes.join(", ") : null;
 }
 
 /**
@@ -1266,8 +1389,7 @@ function membresAuTournoi(h: Hasard, p: Partie, t: Tournoi, d: Discipline, parte
   const pris = new Set<string>();
   const res: Inscrit[] = [];
   // les membres qui font des tournois viennent bien plus souvent (tournois par saison : base régionale, sinon historique du club)
-  const habitudes = new Map(DONNEES_CLUB.membres.flatMap(m => (!m.anonyme && m.habitudes ? [[m.nom, m.habitudes.tournoisParSaison] as const] : [])));
-  const activite = (m: MembreClub) => profilRegional(m.nom)?.tournoisParSaison ?? habitudes.get(m.nom) ?? 0.3;
+  const activite = activiteTournois;
   // tirage pondéré sans remise : clé aléatoire élevée à la puissance 1 / poids
   const cle = (m: MembreClub) => Math.pow(aleaDeCle(`${p.graine}|${t.id}|${d}|${m.id}`), 1 / Math.max(0.05, activite(m)));
   for (const m of [...libres].sort((a, b) => cle(b) - cle(a))) {
@@ -3216,7 +3338,7 @@ function proposerTournoiEntreMembres(p: Partie, date: string): Partie {
   for (const t of proches) {
     for (const d of ["double", "mixte"] as const) {
       if (!t.disciplines.includes(d) || etatInscription(p, t, d) !== "ouverte" || planDuJour(p, dateDuTableau(t, d)).tableau) continue;
-      for (const m of partenairesPossibles(p, t, d)) if (!partenaireDejaPris(p, t, d, m)) idees.push({ t, d, m });
+      for (const m of partenairesPossibles(p, t, d)) if (!refusDuMembre(p, t, d, m)) idees.push({ t, d, m });
     }
   }
   if (!idees.length) return p;

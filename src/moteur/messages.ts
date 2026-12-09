@@ -561,13 +561,44 @@ export function messageDepannage(
 }
 
 /** un membre sollicité est déjà inscrit avec son partenaire habituel */
-export function messageRefusPartenaire(m: MembreClub, habituel: MembreClub, nomJoueur: string, tournoi: string, discipline: string, date: string): Message {
+export function messageRefusPartenaire(m: MembreClub, habituel: { nom: string }, nomJoueur: string, tournoi: string, discipline: string, date: string): Message {
   const cle = `${date}|${m.id}|${tournoi}|refus`;
   return message({
     date, canal: "whatsapp", fil: m.id, titreFil: m.nom, de: m.nom, heure: heureDe(cle, 12, 22),
     texte: choisirTexte(cle, [
       `Ah zut ${prenomDe(nomJoueur)}, je suis déjà inscrit·e en ${discipline} avec ${prenomDe(habituel.nom)} au ${tournoi} 😕 On se fait le suivant ?`,
       `Désolé·e, pour le ${tournoi} je joue déjà avec ${prenomDe(habituel.nom)}, on fait tous nos tournois ensemble. Une prochaine fois !`,
+    ]),
+  }, cle);
+}
+
+/** un membre qui ne fera pas ce tournoi : il ne joue presque qu'en interclubs, ou ce week-end ne lui dit rien */
+export function messageRefusTournoi(m: MembreClub, interclubs: boolean, nomJoueur: string, tournoi: string, date: string): Message {
+  const cle = `${date}|${m.id}|${tournoi}|refus-tournoi`;
+  return message({
+    date, canal: "whatsapp", fil: m.id, titreFil: m.nom, de: m.nom, heure: heureDe(cle, 12, 22),
+    texte: choisirTexte(cle, interclubs ? [
+      `C'est gentil ${prenomDe(nomJoueur)} ! Mais je ne fais quasiment pas de tournois, moi c'est surtout les interclubs 😅`,
+      `Merci de penser à moi ! Les tournois c'est pas trop mon truc, je garde mes week-ends pour les interclubs 🙂`,
+    ] : [
+      `Ah ce week-end-là je ne pourrai pas pour le ${tournoi}, désolé·e 😕`,
+      `Le ${tournoi} ? Pas cette fois, j'ai déjà prévu autre chose. Une prochaine fois !`,
+    ]),
+  }, cle);
+}
+
+/** un membre qui décline : ce n'est pas sa discipline, ou son tableau fort tombe le même jour */
+export function messageRefusDiscipline(m: MembreClub, nomJoueur: string, tournoi: string, discipline: string, tableauFort: string | null, date: string): Message {
+  const cle = `${date}|${m.id}|${tournoi}|refus-discipline`;
+  const d = discipline.toLowerCase();
+  return message({
+    date, canal: "whatsapp", fil: m.id, titreFil: m.nom, de: m.nom, heure: heureDe(cle, 12, 22),
+    texte: choisirTexte(cle, tableauFort ? [
+      `Merci ${prenomDe(nomJoueur)} ! Mais au ${tournoi} le ${d} tombe le même jour que le ${tableauFort.toLowerCase()}, et je préfère faire mon ${tableauFort.toLowerCase()} 😉`,
+      `Ah, ça tombe en même temps que mon ${tableauFort.toLowerCase()} au ${tournoi}, je reste sur mon tableau. Désolé·e !`,
+    ] : [
+      `C'est sympa ${prenomDe(nomJoueur)}, mais le ${d} c'est vraiment pas mon truc 😅`,
+      `Je ne joue presque jamais en ${d}, je vais passer pour le ${tournoi}. Merci quand même !`,
     ]),
   }, cle);
 }
