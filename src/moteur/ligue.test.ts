@@ -89,3 +89,22 @@ describe("le comité de l'Isère dans la ligue", () => {
     expect(suivante.divisions.PR1.flat().some(e => e.code === codeGab(6))).toBe(true);
   });
 });
+
+describe("montées et descentes : jamais deux divisions d'un coup", () => {
+  it("chaque équipe de la saison suivante vient de sa division ou d'une division voisine ; les compléments seulement en D1", () => {
+    const ligue = ligueInitiale(2)!;
+    const suivante = ligueSuivante(ligue, classementsLigue(ligue, 2, () => null), { 1: "N2", 2: "N3", 3: "PN", 4: "R1", 5: "R2", 6: "PR2" }, 2);
+    const ordreAvant = ["Top 12", "N1", "N2", "N3", "PN", "R1", "R2", "R3", "PR1", "PR2", "D1"];
+    const ordreApres = ["Élite 1", "Élite 2", "N1", "N2", "N3", "PN", "R1", "R2", "R3", "PR1", "PR2", "D1"];
+    // le rang d'une division dans l'échelle commune (Top 12 au niveau de l'Élite 1, N1 sous l'Élite 2)
+    const rang = (d: string, apres: boolean) => (apres ? ordreApres.indexOf(d) : d === "Top 12" ? 0 : ordreAvant.indexOf(d) + 1);
+    const ou = new Map(Object.entries(ligue.divisions).flatMap(([d, ps]) => ps.flat().map(e => [e.code, d] as const)));
+    for (const d of ["PN", "R1", "R2", "R3", "PR1", "PR2", "D1"]) {
+      for (const e of suivante.divisions[d].flat()) {
+        const avant = ou.get(e.code);
+        if (!avant) { expect(d).toBe("D1"); continue; }
+        expect(Math.abs(rang(avant, false) - rang(d, true))).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+});

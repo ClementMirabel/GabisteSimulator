@@ -34,7 +34,6 @@ const FORMAT_COMITE: Record<DivisionComite, { poules: number; taille: number }> 
 /** l'échelle des divisions de la ligue, de la plus haute à la plus basse */
 export const echelleLigue = (saison: number): string[] => [...(saison === 0 ? ["Top 12", "N1", "N2", "N3"] : ["Élite 1", "Élite 2", "N1", "N2", "N3"]), ...DIVISIONS_LIGUE, ...DIVISIONS_COMITE];
 const formatFixe = (d: string) => (FORMAT_LIGUE as Record<string, { poules: number; taille: number }>)[d] ?? (FORMAT_COMITE as Record<string, { poules: number; taille: number }>)[d];
-const estRegionale = (d: string): d is DivisionLigue => (DIVISIONS_LIGUE as readonly string[]).includes(d);
 const estComite = (d: string): d is DivisionComite => (DIVISIONS_COMITE as readonly string[]).includes(d);
 /** équipes par poule en nationale */
 const TAILLE_NATIONALE = 6;
@@ -75,9 +74,16 @@ export const numeroGab = (code: string): number | null => { const m = code.match
 export function ligueInitiale(graine = 0): Ligue | null {
   if (!REELS.region?.length) return null;
   const divisions: Record<string, EquipeLigue[][]> = {};
+  // un même code dans deux divisions (ICBaD : deux équipes distinctes) : celle de la division la plus basse est distinguée
+  const vus = new Set<string>();
   for (const p of [...(REELS.national ?? []), ...REELS.region, ...(REELS.comite ?? [])]) {
     const d = divisionDuTitre(p.titre);
-    if (d) (divisions[d] ??= []).push(p.equipes.map(e => ({ code: e.code, nom: e.nom, ...(e.club ? { club: e.club } : {}), ...(e.numero ? { numero: e.numero } : {}) })));
+    if (!d) continue;
+    (divisions[d] ??= []).push(p.equipes.map(e => {
+      const code = vus.has(e.code) ? `${e.code}·${d}` : e.code;
+      vus.add(e.code);
+      return { code, nom: e.nom, ...(e.club ? { club: e.club } : {}), ...(e.numero ? { numero: e.numero } : {}) };
+    }));
   }
   return { saison: REELS.saison - 2026, graine, divisions };
 }
@@ -239,7 +245,7 @@ export function ligueSuivante(ligue: Ligue, classements: Record<string, EquipeLi
       const gab = numeroGab(e.code);
       if (gab != null) { placer(e, divisionsGab[gab] ?? d, i, d); return; }
       const rang = i + 1;
-      if (passage && !estRegionale(d)) {
+      if (passage && !formatFixe(d)) {
         // le passage aux ICN 2027-2028
         const vers = d === "Top 12" ? (rang <= 2 || ((rang === 3 || rang === 4) && passage.top12n1.has(e.code)) ? "Élite 1" : "Élite 2")
           : d === "N1" ? (rang === 1 && passage.top12n1.has(e.code) ? "Élite 1" : rang === 1 || (rang === 2 && passage.n1.has(e.code)) ? "Élite 2" : "N1")
@@ -268,15 +274,25 @@ export function ligueSuivante(ligue: Ligue, classements: Record<string, EquipeLi
     // en nationale, autant de poules qu'avant (les montants des autres régions, qu'on ne connaît pas, complètent dans le jeu)
     if (!formatFixe(d)) { divisions[d] = poulesGeographiques(equipes, d === "Élite 1" ? 1 : d === "Élite 2" ? 2 : ligue.divisions[d]?.length ?? 0); return; }
     const { poules, taille } = formatFixe(d);
+    const dessous = suivanteEchelle[k + 1];
     // trop d'équipes : les dernières descendent (jamais celles du GAB, déjà placées par leur bilan)
     while (equipes.length > poules * taille) {
       const i = equipes.map(e => numeroGab(e.code) == null).lastIndexOf(true);
       const [sortie] = equipes.splice(i, 1);
-      const dessous = suivanteEchelle[k + 1];
       // elle ne descend que si elle y a sa place (une équipe hors de l'Isère quitte la ligue au lieu d'aller en Pré-Régionale)
       if (dessous && admise(sortie, dessous)) parDivision.get(dessous)!.push({ e: sortie, rang: -1 });
     }
-    // pas assez : de vraies équipes de la région, d'un niveau proche de la division, pas encore engagées
+    // pas assez : les meilleures équipes de la division du dessous montent en plus (repêchage), dans l'ordre de leur classement ;
+    // ni celles du GAB (placées par leur bilan) ni celles qui viennent d'y descendre
+    if (equipes.length < poules * taille && dessous) {
+      const candidates = parDivision.get(dessous)!.filter(x => x.rang >= 0 && numeroGab(x.e.code) == null && admise(x.e, d)).sort((a, b) => a.rang - b.rang);
+      for (const x of candidates) {
+        if (equipes.length >= poules * taille) break;
+        equipes.push(x.e);
+        parDivision.set(dessous, parDivision.get(dessous)!.filter(y => y !== x));
+      }
+    }
+    // au bas de l'échelle seulement : de vraies équipes de l'Isère d'un niveau proche, pas encore engagées
     if (equipes.length < poules * taille) {
       const forces = equipes.map(force).filter((f): f is number => f != null);
       const cible = forces.length ? forces.reduce((a, b) => a + b, 0) / forces.length : 1500;
