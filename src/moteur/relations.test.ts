@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { plusJours, clotureInscriptions, dateDuTableau } from "./calendrier";
 import { classementsMembre } from "./effectif";
 import { DISCIPLINES } from "./niveau";
-import { complementariteAvec,
+import { complementariteAvec, refusDuMembre,
   AU_CHOIX, avancerJusquAuTournoi, avancerSemaine, inscriptionA, inscrire, nouvellePartie, partenairesPossibles, tournoisAVenir, type Partie,
 } from "./partie";
 import { SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, estomper, freinAffinite, journeeEnPaire, renforcer, seuilPartenaireAvec, synergie, type Relations } from "./relations";
@@ -92,7 +92,8 @@ describe("partenaires en tournoi", () => {
   it("avec un partenaire du club : son vrai niveau et la synergie de la paire jouent au tirage", () => {
     let p = partie();
     const t = tournoiDouble(p);
-    const ami = p.effectif.find(m => m.genre === "homme" && classementsMembre(m).double === "D7")!;
+    // un ami de son niveau qui accepte ce tableau (le double est bien sa discipline, il est libre)
+    const ami = p.effectif.find(m => m.genre === "homme" && classementsMembre(m).double === "D7" && !refusDuMembre(lier(p, m.id, 90), t, "double", m))!;
     p = inscrire(lier(p, ami.id, 90), t.id, ["double"], { double: ami.id });
     expect(inscriptionA(p, t.id)!.statuts.double).toBe("envoyee");
     p = avancerJusquAuTournoi(p);
