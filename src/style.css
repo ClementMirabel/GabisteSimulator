@@ -448,6 +448,11 @@ table.matchs th { text-align: left; font-weight: 600; color: var(--discret); fon
 .legende-series i { display: inline-block; width: 0.9rem; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 0.3rem; }
 .legende-series i.pointille { background: repeating-linear-gradient(90deg, var(--discret) 0 3px, transparent 3px 6px); }
 .courbe-forme .trace.projection { stroke-dasharray: 5 4; }
+.courbe-forme .semaine rect { fill: transparent; }
+.courbe-forme .semaine.paire rect { fill: var(--surface-2); }
+.courbe-forme .semaine line { stroke: var(--bordure); stroke-dasharray: 2 3; }
+.courbe-forme .semaine text { font-size: 9px; fill: var(--discret); }
+table.matchs tr.ligne-semaine td { background: var(--surface-2); font-weight: 600; font-size: 0.78rem; color: var(--discret); padding-top: 0.35rem; }
 .courbe .grille line { stroke: var(--bordure); }
 .courbe .grille text { font-size: 10px; fill: var(--discret); text-anchor: end; }
 .courbe .aujourdhui line { stroke: var(--texte); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.6; }

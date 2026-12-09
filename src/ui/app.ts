@@ -690,7 +690,18 @@ function courbeForme(p: Partie, passe: PointForme[], futur: PointForme[]): strin
   for (let i = 1; i < etiquettes.length; i++) etiquettes[i].y = Math.max(etiquettes[i].y, etiquettes[i - 1].y + 14);
   const labels = etiquettes.map(({ s, y }) => `<g class="etiquette"><circle cx="${L - dr + 10}" cy="${(y - 3.5).toFixed(1)}" r="4" style="fill:${s.couleur}"></circle><text x="${L - dr + 18}" y="${y.toFixed(1)}">${s.nom} ${dernier[s.cle]}</text></g>`).join("");
   const mois: string[] = [];
-  for (let d = debut; d <= fin; d = plusJours(d, 1)) if (d.endsWith("-01")) mois.push(`<text class="mois" x="${X(d).toFixed(1)}" y="${H - 10}">${MOIS_COURTS[Number(d.slice(5, 7)) - 1]}</text>`);
+  for (let d = debut; d <= fin; d = plusJours(d, 1)) if (d.endsWith("-01")) mois.push(`<text class="mois" x="${X(d).toFixed(1)}" y="${H - 3}">${MOIS_COURTS[Number(d.slice(5, 7)) - 1]}</text>`);
+  // les semaines, du lundi au dimanche : une bande sur deux, un trait chaque lundi, la date du lundi sous l'axe
+  const semaines: string[] = [];
+  let lundi = debut;
+  while (jourDe(lundi).getUTCDay() !== 1) lundi = plusJours(lundi, -1);
+  for (let k = 0; lundi <= fin; k++, lundi = plusJours(lundi, 7)) {
+    const demi = (L - g - dr) / total / 2;
+    const x0 = Math.max(g, X(lundi) - demi), x1 = Math.min(L - dr, X(plusJours(lundi, 7)) - demi);
+    if (x1 <= x0) continue;
+    semaines.push(`<g class="semaine${k % 2 ? " paire" : ""}"><rect x="${x0.toFixed(1)}" y="${h}" width="${(x1 - x0).toFixed(1)}" height="${H - h - b}"></rect>
+      ${lundi >= debut ? `<line x1="${x0.toFixed(1)}" x2="${x0.toFixed(1)}" y1="${h}" y2="${H - b}"></line><text x="${(x0 + 3).toFixed(1)}" y="${H - b + 11}">${jourDe(lundi).getUTCDate()}</text>` : ""}</g>`);
+  }
   const tournois = tous.filter(x => x.tournoi).map(x => `<g class="marque-tournoi"><path d="M${X(x.date).toFixed(1)},${H - b - 2} l-5,9 l10,0 z"></path><title>${dateCourte(x.date)} : ${esc(x.tournoi!)} · forme ${x.forme}</title></g>`).join("");
   const zones = tous.map((x, i) => {
     const debutZone = i ? (X(tous[i - 1].date) + X(x.date)) / 2 : g;
@@ -698,6 +709,7 @@ function courbeForme(p: Partie, passe: PointForme[], futur: PointForme[]): strin
     return `<rect class="zone" x="${debutZone.toFixed(1)}" y="${h}" width="${Math.max(1, finZone - debutZone).toFixed(1)}" height="${H - h - b}"><title>${dateCourte(x.date)}${x.date >= p.date ? " (prévu)" : ""} : forme ${x.forme} · condition ${x.condition} · fatigue ${x.fatigue} · charge ${x.charge}${x.tournoi ? ` · ${esc(x.tournoi)}` : ""}</title></rect>`;
   }).join("");
   return `<svg class="courbe courbe-forme" viewBox="0 0 ${L} ${H}" role="img" aria-label="Forme, condition et fatigue : historique et projection sur 8 semaines">
+    ${semaines.join("")}
     ${grille}
     <line class="axe" x1="${g}" x2="${L - dr}" y1="${H - b}" y2="${H - b}"></line>
     ${mois.join("")}
@@ -757,7 +769,7 @@ function blocFormeEtCharge(p: Partie): string {
     </div>
     <details class="donnees"><summary>Voir les données</summary>
       <table class="matchs"><tr><th>Date</th><th class="num">Forme</th><th class="num">Condition</th><th class="num">Fatigue</th><th class="num">Charge</th><th></th></tr>
-      ${[...passe, ...futur].map(x => `<tr><td>${dateCourte(x.date)}${x.date >= p.date ? " <span class=\"discret\">prévu</span>" : ""}</td><td class="num">${x.forme}</td><td class="num">${x.condition}</td><td class="num">${x.fatigue}</td><td class="num">${x.charge}</td><td>${x.tournoi ? esc(x.tournoi) : ""}</td></tr>`).join("")}</table>
+      ${[...passe, ...futur].map(x => `${jourDe(x.date).getUTCDay() === 1 ? `<tr class="ligne-semaine"><td colspan="6">Semaine du ${dateCourte(x.date)}</td></tr>` : ""}<tr><td>${dateCourte(x.date)}${x.date >= p.date ? " <span class=\"discret\">prévu</span>" : ""}</td><td class="num">${x.forme}</td><td class="num">${x.condition}</td><td class="num">${x.fatigue}</td><td class="num">${x.charge}</td><td>${x.tournoi ? esc(x.tournoi) : ""}</td></tr>`).join("")}</table>
     </details>
   </section>`;
 }
