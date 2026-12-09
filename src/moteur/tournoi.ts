@@ -9,7 +9,7 @@
  * hebdomadaire, 03.06 § 3.1).
  */
 import { effetStress, pressionDuTour, type Mental } from "./stress.ts";
-import { CLASSEMENTS, type Classement } from "./classements.ts";
+import { CLASSEMENTS, rangClassement, type Classement } from "./classements.ts";
 import { aleaDeCle, type Genre } from "./club.ts";
 import type { AdversaireConnu } from "./donnees.ts";
 import { COEFFICIENTS_COMPETITION, COTE_MAX, COTE_MIN, pointsMatchDouble, pointsMatchSimple, type TypeCompetition } from "./cote.ts";
@@ -253,7 +253,12 @@ function rangesParSerie(connus: readonly AdversaireConnu[], discipline: Discipli
     const genreSerie = discipline === "mixte" ? "homme" : genre;
     for (const a of connus) {
       if (discipline !== "mixte" && !a.genres.every(g => g === genre)) continue;
-      const serie = classementDeCote(moyenneCotes(a.cotes), genreSerie, discipline);
+      // une paire : la règle du +1000 (RGC 3.2.1.5) écarte les paires trop déséquilibrées, et elle joue dans la série de son meilleur joueur
+      const bas = Math.min(...a.cotes), haut = Math.max(...a.cotes);
+      if (a.cotes.length === 2 && bas < 1800 && haut - bas > 1000) continue;
+      const serie = a.cotes.length === 2
+        ? [0, 1].map(i => classementDeCote(a.cotes[i], a.genres[i] ?? genreSerie, discipline)).sort((x, y) => rangClassement(y) - rangClassement(x))[0]
+        : classementDeCote(moyenneCotes(a.cotes), genreSerie, discipline);
       const liste = ranges.get(serie);
       if (liste) liste.push(a); else ranges.set(serie, [a]);
     }
