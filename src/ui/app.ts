@@ -1377,7 +1377,7 @@ function ongletInterclubsClub(p: Partie): string {
   const membres = [...p.effectif.filter(m => m.equipe === equipeIC), ...p.effectif.filter(m => m.equipe !== equipeIC && bilan.has(m.id))];
   const moiDedans = p.equipe === equipeIC || bilan.has("joueur");
   const scoreGab = (r: (typeof rencontres)[number]) => (r.domicile === gab.id ? r.score! : [r.score![1], r.score![0]]);
-  return `<div class="selecteur-equipes">${DIVISIONS.map(d => `<button class="${d.equipe === equipeIC ? "actif" : ""}" data-action="voir-equipe" data-equipe="${d.equipe}">Équipe ${d.equipe}<span>${d.division}</span></button>`).join("")}</div>
+  return `<div class="selecteur-equipes">${DIVISIONS.map(d => `<button class="${d.equipe === equipeIC ? "actif" : ""}" data-action="voir-equipe" data-equipe="${d.equipe}">Équipe ${d.equipe}<span>${p.interclubs.poules.find(x => x.equipeGab === d.equipe)?.division ?? d.division}</span></button>`).join("")}</div>
   <div class="grille-club">
     <div>
       <section class="carte">
