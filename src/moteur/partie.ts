@@ -20,7 +20,7 @@
  */
 import type { Attributs } from "./attributs.ts";
 import {
-  DEBUT_SAISON, clotureInscriptions, dateDeSaison, dateDuTableau, debutSaison, samediProche, enTreve, finSaison, genererCalendrier, jourSemaine, libelleSaison, libelleTournoi, ouvertureInscriptions,
+  DEBUT_SAISON, GRENOBLE, VILLES, distanceKm, clotureInscriptions, dateDeSaison, dateDuTableau, debutSaison, samediProche, enTreve, finSaison, genererCalendrier, jourSemaine, libelleSaison, libelleTournoi, ouvertureInscriptions,
   peutSInscrire, plusJours, type Tournoi,
 } from "./calendrier.ts";
 import { rangClassement, type Classement } from "./classements.ts";
@@ -41,7 +41,7 @@ import { MOTIVATION, MOTIVATION_BASSE, MOTIVATION_DEPART, MOTIVATION_HABITUELLE,
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
 import { CALENDRIER_REGIONAL, DONNEES_CLUB } from "./donnees.ts";
 import { amisDans, amisRegionaux, cerclesDuClub, grapheDuClub } from "./reseau.ts";
-import { PROFILS_REGIONAUX, affiniteDePartenaire, enRetrait, profilRegional, reservoirAvecLeClub, type ProfilRegional } from "./regional.ts";
+import { CLUBS_REGIONAUX, PROFILS_REGIONAUX, affiniteDePartenaire, enRetrait, profilRegional, reservoirAvecLeClub, type ProfilRegional } from "./regional.ts";
 import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
@@ -2918,7 +2918,7 @@ function annoncerComposition(p: Partie, date: string): Partie {
   if (jourSemaine(demain) === 0 && !(p.social?.sorties ?? []).some(x => x.date === demain)) {
     const coequipiers = presents.filter(j => j.id !== ID_JOUEUR).map(j => membreDe(p, j.id)).filter((m): m is MembreClub => !!m && !m.jeune);
     const auteur = coequipiers.find(m => m.id !== capitaine.id) ?? capitaine;
-    if (coequipiers.length) recus.push(messageVerreApresIC(auteur, equipe, r.poule.division, date, demain, [auteur.id, ...coequipiers.filter(m => m.id !== auteur.id).map(m => m.id).slice(0, 5)]));
+    if (coequipiers.length) recus.push(messageVerreApresIC(auteur, equipe, r.poule.division, date, demain, participantsVerreIC(p, demain, auteur, coequipiers)));
   }
   // remplaçant : l'équipe du dessous, si elle joue aussi demain et si le règlement le permet encore, lui propose de venir
   const dessous = equipe + 1;
@@ -4024,3 +4024,77 @@ function grapheDe(p: Partie) {
   return g;
 }
 
+/** chance de venir au verre d'après interclubs : coéquipier du jour, joueur d'une autre équipe du club (avant la distance), ami venu en plus */
+export const VERRE_IC = { coequipier: 0.65, autreEquipe: 0.3, ami: 0.12, max: 15, samedi: 0.6 };
+
+/** préfectures des départements de la région (pour situer un club qu'on ne sait pas mieux placer) */
+const DEPARTEMENTS: Record<string, { lat: number; lon: number }> = {
+  "01": { lat: 46.205, lon: 5.225 }, "03": { lat: 46.566, lon: 3.333 }, "07": { lat: 44.735, lon: 4.599 }, "15": { lat: 44.926, lon: 2.444 },
+  "26": { lat: 44.933, lon: 4.892 }, "38": { lat: 45.30, lon: 5.50 }, "42": { lat: 45.439, lon: 4.387 }, "43": { lat: 45.043, lon: 3.885 },
+  "63": { lat: 45.778, lon: 3.087 }, "69": { lat: 45.764, lon: 4.836 }, "73": { lat: 45.564, lon: 5.918 }, "74": { lat: 45.899, lon: 6.129 },
+};
+
+let lieuxDesClubs: Map<string, { lat: number; lon: number }> | null = null;
+/** où joue un club : là où il organise ses tournois, sinon sa ville, sinon la préfecture de son département (fin du sigle) */
+export function lieuDuClub(sigle: string): { lat: number; lon: number } | null {
+  if (!lieuxDesClubs) {
+    lieuxDesClubs = new Map();
+    for (const t of [...CALENDRIER_REGIONAL.tournois, ...CALENDRIER_REGIONAL.equipes]) if (t.club && !lieuxDesClubs.has(t.club)) lieuxDesClubs.set(t.club, { lat: t.lat, lon: t.lon });
+  }
+  const connu = lieuxDesClubs.get(sigle);
+  if (connu) return connu;
+  const ville = CLUBS_REGIONAUX[sigle]?.ville;
+  const v = ville && VILLES.find(x => x.nom.toLowerCase() === ville.toLowerCase());
+  if (v) return v;
+  return DEPARTEMENTS[sigle.match(/(\d{2})$/)?.[1] ?? ""] ?? null;
+}
+
+/**
+ * où une équipe du club a joué ce jour-là. En régionale, les rencontres du
+ * jour sont regroupées dans une seule salle : celle d'un des clubs qui
+ * reçoivent (le GAB environ une journée sur deux), toujours la même pour une
+ * même journée. Une seule rencontre : chez celui qui reçoit.
+ */
+export function lieuDeLaRencontre(p: Partie, equipe: number, date: string): { lat: number; lon: number } | null {
+  const po = pouleDeLEquipe(p, equipe);
+  const rs = po?.rencontres.filter(x => x.date === date && [x.domicile, x.exterieur].includes(`gab-${equipe}`)) ?? [];
+  if (!po || !rs.length) return null;
+  const hotes = [...new Set(rs.map(r => r.domicile))].sort();
+  const hote = hotes[Math.floor(aleaDeCle(`${p.graine}|${po.equipeGab}|${date}|salle`) * hotes.length)];
+  if (hote.startsWith("gab-")) return GRENOBLE;
+  return lieuDuClub(po.equipes.find(e => e.id === hote)?.sigle ?? "");
+}
+
+/** envie de rejoindre le verre selon la distance entre là où l'on a joué et le lieu du verre */
+export const parDistance = (km: number) => (km <= 15 ? 1 : km <= 40 ? 0.7 : km <= 80 ? 0.4 : km <= 150 ? 0.2 : 0.05);
+
+/**
+ * le verre du dimanche soir après les interclubs, là où l'équipe du joueur a
+ * joué : il réunit surtout des joueurs qui ont joué ce week-end, les
+ * coéquipiers d'abord ; ceux des autres équipes du club d'autant plus qu'ils
+ * ont joué près de là (ceux du samedi, rentrés chez eux, depuis Grenoble) ;
+ * pas tous ; et au plus un ami venu en plus (un proche d'un participant), rarement
+ */
+export function participantsVerreIC(p: Partie, date: string, auteur: MembreClub, coequipiers: readonly MembreClub[]): string[] {
+  const cle = `${p.graine}|${date}|verre-ic`;
+  const venus = [auteur.id, ...coequipiers.filter(m => m.id !== auteur.id && aleaDeCle(`${cle}|${m.id}`) < VERRE_IC.coequipier).map(m => m.id)];
+  const nous = equipeDuJour(p, date);
+  const lieu = (nous != null ? lieuDeLaRencontre(p, nous, date) : null) ?? GRENOBLE;
+  const samedi = plusJours(date, -1);
+  // l'envie de chaque autre équipe du club qui a joué ce week-end : selon la distance au lieu du verre
+  const envie = new Map<number, number>();
+  for (const po of p.interclubs.poules) {
+    const e = po.equipeGab;
+    if (e == null || e === nous) continue;
+    const ici = lieuDeLaRencontre(p, e, date);
+    if (ici) envie.set(e, VERRE_IC.autreEquipe * parDistance(distanceKm(ici, lieu)));
+    else if (lieuDeLaRencontre(p, e, samedi)) envie.set(e, VERRE_IC.autreEquipe * VERRE_IC.samedi * parDistance(distanceKm(GRENOBLE, lieu)));
+  }
+  const presentsLeJour = (m: MembreClub) => lieuDeLaRencontre(p, m.equipe!, date) ? !absentIC(p, m.id, date) : !absentIC(p, m.id, samedi);
+  for (const m of disponibles(p, date).filter(x => !x.jeune && x.equipe != null && envie.has(x.equipe) && !venus.includes(x.id) && presentsLeJour(x))) {
+    if (aleaDeCle(`${cle}|${m.id}`) < envie.get(m.equipe!)!) venus.push(m.id);
+  }
+  // au plus un extérieur : un ami proche d'un participant
+  const ami = venus.flatMap(id => amisDe(p, id)).find(id => id !== ID_JOUEUR && !venus.includes(id) && !membreDe(p, id)?.jeune && aleaDeCle(`${cle}|${id}|ami`) < VERRE_IC.ami);
+  return [...venus.slice(0, VERRE_IC.max - (ami ? 1 : 0)), ...(ami ? [ami] : [])];
+}
