@@ -457,6 +457,8 @@ export const creneauxDisponibles = (p: Partie): Creneau[] => {
 /** un créneau du club a-t-il lieu ce jour-là ? (salle prise par la mairie, ou par un événement du club) */
 export function creneauTenuLe(p: Partie, c: Creneau, date: string): boolean {
   const saison = p.saison ?? 0;
+  // le jeu libre du midi n'a pas lieu pendant les vacances scolaires
+  if (c.id.startsWith("midi-") && enVacances(date, saison)) return false;
   const soir = c.debut >= "17:00";
   if (annulationsDeLaSaison(p.graine, saison).some(a => a.date === date && a.salle === c.salle && (a.plage === "journee" || soir))) return false;
   return !(soir && c.salle === "Halle Clemenceau" && evenementsDe(p).some(e => e.date === date && e.occupeClemenceau));
@@ -1660,7 +1662,8 @@ function appliquerJournee(p: Partie, j: JourneeTournoi): { partie: Partie; match
   const t = tournoiDe(p, j.tournoiId)!;
   const d = j.discipline, r = j.resultat, tirage = j.tirage;
   const mesMatchs = r.matchs.filter((m): m is MatchJoue & { pointsJoueur: number } => m.pointsJoueur != null);
-  const matchs = mesMatchs.map(m => ({ id: "match-competition", duree: Math.round(m.duree), discipline: d }));
+  // une soirée conviviale : des matchs courts et sans enjeu, une charge bien plus légère qu'en tournoi
+  const matchs = mesMatchs.map(m => ({ id: "match-competition", duree: Math.round(m.duree * (t.soiree ? PART_CHARGE_SOIREE : 1)), discipline: d }));
   const resultat: ResultatTableau = {
     date: j.date, tournoi: libelleTournoi(t), tableau: tirage.nom, discipline: d, stade: r.stade,
     teteDeSerie: tirage.teteDeSerie, inscrits: tirage.inscrits, numeroTableau: tirage.numero, nombreTableaux: tirage.nombreTableaux,
@@ -2146,6 +2149,10 @@ export function planDuJour(p: Partie, date: string): PlanDuJour {
 
 /** charge estimée d'une journée de tournoi : 3 à 4 matchs d'environ 28 minutes à intensité 8 */
 export const CHARGE_JOURNEE_TOURNOI = Math.round(3.5 * 28 * 8);
+/** une soirée conviviale : des matchs comptés pour moitié de leur durée (courts, sans enjeu) */
+export const PART_CHARGE_SOIREE = 0.5;
+/** charge estimée d'une soirée conviviale : une poule de 4 à 5, soit 3 à 4 matchs, légers */
+export const CHARGE_SOIREE = Math.round(3.5 * 28 * 8 * PART_CHARGE_SOIREE);
 /** charge estimée d'une rencontre d'interclubs : 2 matchs */
 export const CHARGE_RENCONTRE_IC = Math.round(2 * 28 * 8);
 /** charge estimée d'une journée de tournoi par équipes à 8 (3 rencontres de poule, 2 matchs chacune) ; voir chargeJourEquipes */
