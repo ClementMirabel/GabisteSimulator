@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classementSimule, classementsLigue, codeGab, equipeAuRang, FORMAT_LIGUE, ligueInitiale, ligueSuivante, numeroGab, DIVISIONS_LIGUE } from "./ligue";
+import { bilanPassage, classementSimule, classementsLigue, codeGab, equipeAuRang, FORMAT_LIGUE, ligueInitiale, ligueSuivante, numeroGab, rangCommun, DIVISIONS_LIGUE, type Ligue } from "./ligue";
 
 describe("la ligue régionale", () => {
   const ligue = ligueInitiale(1)!;
@@ -91,7 +91,7 @@ describe("le comité de l'Isère dans la ligue", () => {
 });
 
 describe("montées et descentes : jamais deux divisions d'un coup", () => {
-  it("chaque équipe de la saison suivante vient de sa division ou d'une division voisine ; les compléments seulement en D1", () => {
+  it("chaque équipe de la saison suivante vient de sa division ou d'une division voisine ; les compléments seulement en R3 et en D1", () => {
     const ligue = ligueInitiale(2)!;
     const suivante = ligueSuivante(ligue, classementsLigue(ligue, 2, () => null), { 1: "N2", 2: "N3", 3: "PN", 4: "R1", 5: "R2", 6: "PR2" }, 2);
     const ordreAvant = ["Top 12", "N1", "N2", "N3", "PN", "R1", "R2", "R3", "PR1", "PR2", "D1"];
@@ -102,8 +102,89 @@ describe("montées et descentes : jamais deux divisions d'un coup", () => {
     for (const d of ["PN", "R1", "R2", "R3", "PR1", "PR2", "D1"]) {
       for (const e of suivante.divisions[d].flat()) {
         const avant = ou.get(e.code);
-        if (!avant) { expect(d).toBe("D1"); continue; }
+        // un complément : en R3, un champion d'un autre comité (hors de l'Isère) ; en D1, une équipe de l'Isère
+        if (!avant) {
+          expect(["R3", "D1"]).toContain(d);
+          expect(e.code.startsWith("38-")).toBe(d === "D1");
+          continue;
+        }
         expect(Math.abs(rang(avant, false) - rang(d, true))).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+});
+
+describe("passage d'une saison à l'autre : listing avant et après", () => {
+  const ligue0 = ligueInitiale(3)!;
+  const gab = { 1: "N2", 2: "N3", 3: "PN", 4: "R1", 5: "R2", 6: "PR2" };
+  const ligue1 = ligueSuivante(ligue0, classementsLigue(ligue0, 3, () => null), gab, 3);
+  const ligue2 = ligueSuivante(ligue1, classementsLigue(ligue1, 3, () => null), gab, 3);
+  const passages: [string, Ligue, Ligue][] = [["2026 → 2027", ligue0, ligue1], ["2027 → 2028", ligue1, ligue2]];
+  const listing = (l: Ligue) => new Map(Object.entries(l.divisions).flatMap(([d, ps]) => ps.flat().map(e => [e.code, { d, e }] as const)));
+  const AURA = ["01", "03", "07", "15", "26", "38", "42", "43", "63", "69", "73", "74"];
+
+  it.each(passages)("%s : aucune équipe en double, et chaque sortie de la ligue a une raison", (_, avant, apres) => {
+    const codes = Object.values(apres.divisions).flat(2).map(e => e.code);
+    expect(new Set(codes).size).toBe(codes.length);
+    const ap = listing(apres);
+    for (const [code, { d }] of listing(avant)) {
+      if (ap.has(code)) continue;
+      // on ne quitte la ligue que par le bas de la nationale (hors de la région), le bas de la R3 (hors de l'Isère) ou le bas de la D1
+      const dep = code.split("-")[0];
+      const raison = (d === "N3" && !AURA.includes(dep)) || (d === "R3" && dep !== "38") || d === "D1";
+      expect(raison, `${code} sort de la ligue depuis ${d}`).toBe(true);
+    }
+  });
+
+  it.each(passages)("%s : les comptes de chaque division sont cohérents (restent + montent + descendent + sortent, restent + arrivent)", (_, avant, apres) => {
+    const formats: Record<string, number> = { PN: 16, R1: 16, R2: 16, R3: 24, PR1: 8, PR2: 8, D1: 18 };
+    for (const b of bilanPassage(avant, apres)) {
+      expect(b.restent + b.montent + b.descendent + b.sortent, b.division).toBe(b.avant);
+      // une division qui existe avant et après (le Top 12 devient l'Élite 1 : pas de « restent » côté Élite 1)
+      if (formats[b.division]) {
+        expect(b.restent + b.arrivent, b.division).toBe(b.apres);
+        expect(b.apres, b.division).toBe(formats[b.division]);
+        // le comité n'est pas aspiré vers le haut : la plupart de ses équipes restent ou descendent
+        if (["PR1", "PR2"].includes(b.division)) expect(b.montent, b.division).toBeLessThanOrEqual(3);
+      }
+    }
+    // les divisions régionales font bien monter et descendre du monde
+    const r1 = bilanPassage(avant, apres).find(b => b.division === "R1")!;
+    expect(r1.montent).toBeGreaterThan(0);
+    expect(r1.descendent).toBeGreaterThan(0);
+  });
+
+  it.each([["2026", ligue0], ["2027", ligue1], ["2028", ligue2]] as [string, Ligue][])("%s : une équipe 1 d'un club n'est jamais sous son équipe 2", (_, l) => {
+    const parClub = new Map<string, { numero: number; rang: number }[]>();
+    for (const [d, ps] of Object.entries(l.divisions)) for (const e of ps.flat()) {
+      if (!e.club || e.club === "GAB38" || e.numero == null) continue;
+      parClub.set(e.club, [...(parClub.get(e.club) ?? []), { numero: e.numero, rang: rangCommun(d) }]);
+    }
+    for (const [club, equipes] of parClub) {
+      const tri = [...equipes].sort((a, b) => a.numero - b.numero);
+      for (let i = 1; i < tri.length; i++) expect(tri[i].rang, `${club} ${tri[i].numero}`).toBeGreaterThanOrEqual(tri[i - 1].rang);
+    }
+  });
+});
+
+describe("hiérarchie des équipes d'un club sur plusieurs parties", () => {
+  it("sur six graines et deux passages, une équipe n'est jamais au-dessus de l'équipe de numéro inférieur de son club", () => {
+    const gab = { 1: "N2", 2: "N3", 3: "PN", 4: "R1", 5: "R2", 6: "PR2" };
+    for (const g of [1, 2, 3, 4, 5, 6]) {
+      let l = ligueInitiale(g)!;
+      for (let s = 0; s < 2; s++) {
+        l = ligueSuivante(l, classementsLigue(l, g, () => null), gab, g);
+        const parClub = new Map<string, { numero: number; rang: number }[]>();
+        for (const [d, ps] of Object.entries(l.divisions)) for (const e of ps.flat()) {
+          if (!e.club || e.club === "GAB38" || e.numero == null) continue;
+          parClub.set(e.club, [...(parClub.get(e.club) ?? []), { numero: e.numero, rang: rangCommun(d) }]);
+        }
+        for (const [club, equipes] of parClub) {
+          const tri = [...equipes].sort((a, b) => a.numero - b.numero);
+          for (let i = 1; i < tri.length; i++) expect(tri[i].rang, `graine ${g}, saison ${s + 1}, ${club} ${tri[i].numero}`).toBeGreaterThanOrEqual(tri[i - 1].rang);
+        }
+        const codes = Object.values(l.divisions).flat(2).map(e => e.code);
+        expect(new Set(codes).size).toBe(codes.length);
       }
     }
   });

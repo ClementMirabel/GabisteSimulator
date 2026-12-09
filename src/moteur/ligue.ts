@@ -265,9 +265,24 @@ export function ligueSuivante(ligue: Ligue, classements: Record<string, EquipeLi
   });
   // les équipes du GAB qui arrivent dans la ligue (de départementale)
   for (const [n, d] of Object.entries(divisionsGab)) if (!destination.has(codeGab(Number(n)))) placer({ code: codeGab(Number(n)), nom: "Grenoble Alpes Badminton", club: "GAB38", numero: Number(n) }, d, 0);
+  // la hiérarchie du club : une équipe ne finit jamais au-dessus de l'équipe de numéro inférieur de son club (même niveau permis) ;
+  // si elle devait monter au-dessus d'elle, ou si celle-ci descend sous elle, elle se retrouve à son niveau
+  const parClub = new Map<string, { e: EquipeLigue; d: string; rang: number }[]>();
+  for (const x of destination.values()) if (x.e.club && x.e.club !== "GAB38" && x.e.numero != null) parClub.set(x.e.club, [...(parClub.get(x.e.club) ?? []), x]);
+  for (const equipes of parClub.values()) {
+    equipes.sort((a, b) => (a.e.numero ?? 0) - (b.e.numero ?? 0));
+    for (let i = 1; i < equipes.length; i++) {
+      const dessus = equipes[i - 1], x = equipes[i];
+      if (rangCommun(x.d) < rangCommun(dessus.d) && admise(x.e, dessus.d)) {
+        destination.set(x.e.code, { ...x, d: dessus.d, rang: suivanteEchelle.indexOf(dessus.d) > suivanteEchelle.indexOf(x.d) ? -2 : x.rang });
+        equipes[i] = { ...x, d: dessus.d };
+      }
+    }
+  }
   const parDivision = new Map<string, { e: EquipeLigue; rang: number }[]>(suivanteEchelle.map(d => [d, []]));
   for (const { e, d, rang } of destination.values()) parDivision.get(d)!.push({ e, rang });
   const dansLaLigue = new Set([...destination.values()].map(x => x.e.club && `${x.e.club}|${x.e.numero}`));
+  const codesPris = new Set([...destination.values()].map(x => x.e.code));
   const divisions: Record<string, EquipeLigue[][]> = {};
   suivanteEchelle.forEach((d, k) => {
     const equipes = parDivision.get(d)!.sort((a, b) => a.rang - b.rang).map(x => x.e);
@@ -275,41 +290,83 @@ export function ligueSuivante(ligue: Ligue, classements: Record<string, EquipeLi
     if (!formatFixe(d)) { divisions[d] = poulesGeographiques(equipes, d === "Élite 1" ? 1 : d === "Élite 2" ? 2 : ligue.divisions[d]?.length ?? 0); return; }
     const { poules, taille } = formatFixe(d);
     const dessous = suivanteEchelle[k + 1];
-    // trop d'équipes : les dernières descendent (jamais celles du GAB, déjà placées par leur bilan)
+    // trop d'équipes : les dernières descendent (jamais celles du GAB, déjà placées par leur bilan, ni une équipe qui laisserait
+    // au-dessus d'elle une équipe de numéro plus élevé de son club)
     while (equipes.length > poules * taille) {
-      const i = equipes.map(e => numeroGab(e.code) == null).lastIndexOf(true);
+      const laisse = (e: EquipeLigue) => equipes.some(x => x !== e && x.club && x.club === e.club && (x.numero ?? 0) > (e.numero ?? 0));
+      let i = equipes.map(e => numeroGab(e.code) == null && !laisse(e)).lastIndexOf(true);
+      if (i < 0) i = equipes.map(e => numeroGab(e.code) == null).lastIndexOf(true);
       const [sortie] = equipes.splice(i, 1);
       // elle ne descend que si elle y a sa place (une équipe hors de l'Isère quitte la ligue au lieu d'aller en Pré-Régionale)
       if (dessous && admise(sortie, dessous)) parDivision.get(dessous)!.push({ e: sortie, rang: -1 });
     }
     // pas assez : les meilleures équipes de la division du dessous montent en plus (repêchage), dans l'ordre de leur classement ;
     // ni celles du GAB (placées par leur bilan) ni celles qui viennent d'y descendre
-    if (equipes.length < poules * taille && dessous) {
-      const candidates = parDivision.get(dessous)!.filter(x => x.rang >= 0 && numeroGab(x.e.code) == null && admise(x.e, d)).sort((a, b) => a.rang - b.rang);
+    // (la R3 ne repêche pas dans la Pré-Régionale de l'Isère : seul le champion d'Isère y monte, les autres comités envoient les leurs)
+    if (equipes.length < poules * taille && dessous && d !== "R3") {
+      // une équipe ne monte pas au-dessus de l'équipe de numéro inférieur de son club (restée en dessous)
+      const audessous = (e: EquipeLigue) => [...parDivision.entries()].some(([dd, liste]) => suivanteEchelle.indexOf(dd) > k
+        && liste.some(y => y.e !== e && y.e.club && y.e.club === e.club && (y.e.numero ?? 0) < (e.numero ?? 0)));
+      const candidates = parDivision.get(dessous)!.filter(x => x.rang >= 0 && numeroGab(x.e.code) == null && admise(x.e, d) && !audessous(x.e)).sort((a, b) => a.rang - b.rang);
       for (const x of candidates) {
         if (equipes.length >= poules * taille) break;
         equipes.push(x.e);
         parDivision.set(dessous, parDivision.get(dessous)!.filter(y => y !== x));
       }
     }
-    // au bas de l'échelle seulement : de vraies équipes de l'Isère d'un niveau proche, pas encore engagées
+    // ce qui manque encore : en R3, les champions des autres comités (de vraies équipes de la région hors de l'Isère, d'un niveau proche) ;
+    // au comité, des équipes de l'Isère ; jamais une équipe déjà engagée
     if (equipes.length < poules * taille) {
       const forces = equipes.map(force).filter((f): f is number => f != null);
       const cible = forces.length ? forces.reduce((a, b) => a + b, 0) / forces.length : 1500;
-      // pour le comité, des équipes de l'Isère
-      const libres = equipesDesClubs().filter(x => x.club !== "GAB38" && !dansLaLigue.has(`${x.club}|${x.numero}`) && (!estComite(d) || x.club.endsWith("38")))
+      const departement = (club: string) => club.match(/(\d\w)$/)?.[1] ?? "";
+      // jamais à contre-sens de la hiérarchie du club (sous une équipe de numéro plus élevé, au-dessus d'une de numéro inférieur)
+      const contreSens = (club: string, numero: number) => [...parDivision.entries()].some(([dd, liste]) => liste.some(y => y.e.club === club
+        && ((y.e.numero ?? 0) < numero && suivanteEchelle.indexOf(dd) > k || (y.e.numero ?? 0) > numero && suivanteEchelle.indexOf(dd) < k)));
+      const libres = equipesDesClubs().filter(x => x.club !== "GAB38" && !dansLaLigue.has(`${x.club}|${x.numero}`) && !contreSens(x.club, x.numero)
+        && (estComite(d) ? departement(x.club) === "38" : d === "R3" ? departement(x.club) !== "38" && DEPARTEMENTS_AURA.has(departement(x.club)) : DEPARTEMENTS_AURA.has(departement(x.club))))
         .map(x => ({ x, ecart: Math.abs((force({ code: "", nom: "", club: x.club, numero: x.numero }) ?? 0) - cible) + aleaDeCle(`${graine}|${ligue.saison}|${x.club}|${x.numero}|complete`) * 30 }))
         .sort((a, b) => a.ecart - b.ecart);
       for (const { x } of libres) {
         if (equipes.length >= poules * taille) break;
         dansLaLigue.add(`${x.club}|${x.numero}`);
-        const dep = x.club.match(/(\d\w)$/)?.[1] ?? "";
-        equipes.push({ code: `${dep}-${x.club.replace(/\d\w$/, "")}-${x.numero}`, nom: CLUBS_REGIONAUX[x.club]?.nom ?? x.club, club: x.club, numero: x.numero });
+        // un code unique (une équipe renumérotée garde son ancien code)
+        let code = `${departement(x.club)}-${x.club.replace(/\d\w$/, "")}-${x.numero}`;
+        while (codesPris.has(code)) code += "·";
+        codesPris.add(code);
+        equipes.push({ code, nom: CLUBS_REGIONAUX[x.club]?.nom ?? x.club, club: x.club, numero: x.numero });
       }
     }
+    // la division est arrêtée : sa liste reflète désormais ses vraies équipes (pour les vérifications des divisions suivantes)
+    parDivision.set(d, equipes.map((e, i) => ({ e, rang: i })));
     // en serpentin : chaque poule reçoit des équipes de tous les niveaux
     divisions[d] = Array.from({ length: poules }, () => [] as EquipeLigue[]);
     equipes.forEach((e, i) => divisions[d][Math.floor(i / poules) % 2 === 0 ? i % poules : poules - 1 - (i % poules)].push(e));
   });
   return { saison: ligue.saison + 1, graine: ligue.graine, divisions };
+}
+
+/** le rang d'une division dans l'échelle commune aux deux formules (le Top 12 au niveau de l'Élite 1) */
+export const rangCommun = (d: string): number => (d === "Top 12" ? 0 : ["Élite 1", "Élite 2", "N1", "N2", "N3", "PN", "R1", "R2", "R3", "PR1", "PR2", "D1"].indexOf(d));
+
+/** le passage d'une saison à l'autre, division par division : celles qui restent, montent, descendent, sortent de la ligue, et celles qui arrivent */
+export interface BilanDivision { division: string; avant: number; restent: number; montent: number; descendent: number; sortent: number; apres: number; arrivent: number }
+
+export function bilanPassage(avant: Ligue, apres: Ligue): BilanDivision[] {
+  const ou = (l: Ligue) => new Map(Object.entries(l.divisions).flatMap(([d, ps]) => ps.flat().map(e => [e.code, d] as const)));
+  const ouAvant = ou(avant), ouApres = ou(apres);
+  const divisions = [...new Set([...Object.keys(avant.divisions), ...Object.keys(apres.divisions)])];
+  return divisions.map(d => {
+    const parti = [...ouAvant].filter(([, x]) => x === d).map(([c]) => ouApres.get(c));
+    const arrive = [...ouApres].filter(([, x]) => x === d).map(([c]) => ouAvant.get(c));
+    return {
+      division: d, avant: parti.length,
+      // au même niveau (le Top 12 devenu l'Élite 1, par exemple) : elle reste
+      restent: parti.filter(x => x != null && rangCommun(x) === rangCommun(d)).length,
+      montent: parti.filter(x => x != null && rangCommun(x) < rangCommun(d)).length,
+      descendent: parti.filter(x => x != null && rangCommun(x) > rangCommun(d)).length,
+      sortent: parti.filter(x => x == null).length,
+      apres: arrive.length, arrivent: arrive.filter(x => x == null || rangCommun(x) !== rangCommun(d)).length,
+    };
+  }).sort((a, b) => rangCommun(a.division) - rangCommun(b.division));
 }
