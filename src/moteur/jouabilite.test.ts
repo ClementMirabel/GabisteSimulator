@@ -83,3 +83,31 @@ describe("une ancienne sauvegarde, sans le départemental", () => {
     for (const n of [7, 8, 9, 10]) expect(p.effectif.filter(m => m.equipe === n).length).toBeGreaterThanOrEqual(6);
   }, 180000);
 });
+
+describe("l'effectif au fil des saisons", () => {
+  it("chacun prend un an : un junior 2 devient senior (adulte), un poussin passe benjamin", async () => {
+    const { categorieSuivante, evoluerEffectif } = await import("./effectif");
+    const { creerHasard } = await import("./hasard");
+    expect(categorieSuivante("Poussin 2")).toBe("Benjamin 1");
+    expect(categorieSuivante("Junior 2")).toBe("Senior");
+    expect(categorieSuivante("Veteran 1")).toBe("Veteran 1");
+    const p = nouvellePartie({ nom: "Test H", genre: "homme", attributs: attributsDeDepart("homme") }, 4);
+    const junior = p.effectif.find(m => m.categorie === "Junior 2")!;
+    const apres = evoluerEffectif(creerHasard(1), [junior])[0];
+    expect([apres.categorie, apres.jeune]).toEqual(["Senior", false]);
+  });
+
+  it("à l'intersaison, des membres partent et autant arrivent ; les proches restent, les équipes gardent leur taille", async () => {
+    const { renouvelerEffectif } = await import("./effectif");
+    const { creerHasard } = await import("./hasard");
+    const p = nouvellePartie({ nom: "Test H", genre: "homme", attributs: attributsDeDepart("homme") }, 4);
+    const proches = new Set(p.effectif.slice(0, 50).map(m => m.id));
+    const r = renouvelerEffectif(creerHasard(9), p.effectif, 1, proches);
+    expect(r.effectif).toHaveLength(p.effectif.length);
+    expect(r.partis.length).toBeGreaterThan(10);
+    expect(r.partis.some(m => proches.has(m.id))).toBe(false);
+    for (let n = 1; n <= 10; n++) expect(r.effectif.filter(m => m.equipe === n).length).toBe(p.effectif.filter(m => m.equipe === n).length);
+    const partis = new Set(r.partis.map(m => m.id));
+    expect(r.effectif.some(m => m.partenaireHabituel && partis.has(m.partenaireHabituel))).toBe(false);
+  });
+});

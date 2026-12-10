@@ -171,19 +171,77 @@ export function completerEquipesDepartementales(effectif: MembreClub[], admis: (
   return equipes.size ? effectif.map(m => (equipes.has(m.id) ? { ...m, equipe: equipes.get(m.id)! } : m)) : effectif;
 }
 
+/** les catégories d'âge des jeunes, de la plus jeune à la plus âgée ; après Junior 2, Senior */
+const AGES_JEUNES = ["Minibad", "Poussin 1", "Poussin 2", "Benjamin 1", "Benjamin 2", "Minime 1", "Minime 2", "Cadet 1", "Cadet 2", "Junior 1", "Junior 2"];
+
+/** la catégorie de la saison suivante pour un jeune : un an de plus (Junior 2 devient Senior) */
+export function categorieSuivante(categorie: string): string {
+  const i = AGES_JEUNES.indexOf(categorie);
+  return i >= 0 ? AGES_JEUNES[i + 1] ?? "Senior" : categorie;
+}
+
 /**
- * une saison passe : les jeunes progressent nettement, les adultes bougent
- * un peu ; la cote officielle rattrape à moitié le niveau réel
+ * une saison passe : chacun prend un an (un junior 2 devient senior), les jeunes progressent nettement,
+ * les adultes bougent un peu, les vétérans perdent un peu ; la cote officielle rattrape à moitié le niveau réel
  */
 export function evoluerEffectif(h: Hasard, effectif: readonly MembreClub[]): MembreClub[] {
   return effectif.map(m => {
     const niveau = {} as Cotes, cotes = {} as Cotes;
+    const veteran = /^V[ée]t[ée]ran/.test(m.categorie ?? "");
     for (const d of DISCIPLINES) {
-      niveau[d] = Math.max(400, Math.round(m.niveau[d] + (m.jeune ? entier(h, 60, 220) : gaussienne(h, 0, 50))));
+      niveau[d] = Math.max(400, Math.round(m.niveau[d] + (m.jeune ? entier(h, 60, 220) : gaussienne(h, veteran ? -20 : 0, 50))));
       cotes[d] = Math.max(400, Math.round(m.cotes[d] + (niveau[d] - m.cotes[d]) / 2));
     }
-    return { ...m, niveau, cotes };
+    // un jeune dont la catégorie est connue vieillit ; passé junior, il devient adulte
+    if (!m.jeune || !AGES_JEUNES.includes(m.categorie)) return { ...m, niveau, cotes };
+    const categorie = categorieSuivante(m.categorie);
+    return { ...m, niveau, cotes, categorie, jeune: AGES_JEUNES.includes(categorie) };
   });
+}
+
+/** part des membres qui quittent le club à l'intersaison (ceux des équipes d'interclubs partent moins) */
+export const DEPART_INTERSAISON = 0.1;
+export const DEPART_EQUIPE = 0.04;
+
+/**
+ * l'intersaison : environ un membre sur dix s'en va (déménagement, arrêt, autre club), autant de nouveaux
+ * arrivent, surtout des jeunes débutants et des adultes classés P, quelques mutés plus forts ; les membres
+ * à garder (proches du joueur) restent. Chaque place libérée en équipe est reprise par le meilleur sans équipe.
+ */
+export function renouvelerEffectif(h: Hasard, effectif: readonly MembreClub[], saison: number, garder: ReadonlySet<string>): { effectif: MembreClub[]; partis: MembreClub[]; arrives: MembreClub[] } {
+  const partis = effectif.filter(m => !garder.has(m.id) && h.suivant() < (m.equipe != null ? DEPART_EQUIPE : DEPART_INTERSAISON));
+  const ids = new Set(partis.map(m => m.id));
+  const restent = effectif.filter(m => !ids.has(m.id));
+  const arrives = partis.map((_, k): MembreClub => {
+    const jeune = h.suivant() < 0.55;
+    const genre: Genre = h.suivant() < 0.32 ? "femme" : "homme";
+    const serie: Classement = jeune ? choisir(h, ["P12", "P12", "P12", "P11"] as Classement[]) : choisir(h, ["P12", "P12", "P11", "P10", "D9", "D8", "D7"] as Classement[]);
+    const cotes = {} as Cotes, niveau = {} as Cotes;
+    for (const d of DISCIPLINES) {
+      cotes[d] = coteDansSerie(h, serie, genre, d);
+      niveau[d] = Math.max(400, Math.round(cotes[d] + gaussienne(h, 0, 100)));
+    }
+    return {
+      id: `n${saison}-${k + 1}`, nom: nomAleatoire(h, genre), genre, cotes, niveau, equipe: null,
+      categorie: jeune ? choisir(h, ["Minibad", "Poussin 1", "Poussin 2", "Benjamin 1", "Minime 1"]) : "Senior", jeune,
+      // un adulte déjà classé D arrive d'un autre club : muté
+      ...(!jeune && serie.startsWith("D") ? { mute: true } : {}),
+    };
+  });
+  // les liens vers ceux qui sont partis disparaissent ; les places libérées en équipe sont reprises
+  let suite: MembreClub[] = [...restent.map(m => (m.partenaireHabituel && ids.has(m.partenaireHabituel) ? { ...m, partenaireHabituel: undefined } : m)), ...arrives];
+  const places = new Map<string, number>();
+  for (let n = 1; n <= NOMBRE_EQUIPES; n++) for (const genre of ["homme", "femme"] as Genre[]) {
+    const dans = (x: MembreClub) => (places.get(x.id) ?? x.equipe);
+    // chaque départ d'une équipe est remplacé (l'équipe garde sa taille)
+    const manque = partis.filter(m => m.equipe === n && m.genre === genre).length;
+    if (manque <= 0) continue;
+    const plafond = Math.min(...suite.filter(m => m.genre === genre && dans(m) != null && dans(m)! < n).map(valeurIC), Infinity);
+    suite.filter(m => m.genre === genre && dans(m) == null && (n < PREMIERE_DEPARTEMENTALE || !m.jeune) && valeurIC(m) <= plafond)
+      .sort((a, b) => valeurIC(b) - valeurIC(a)).slice(0, manque).forEach(m => places.set(m.id, n));
+  }
+  suite = suite.map(m => (places.has(m.id) ? { ...m, equipe: places.get(m.id)! } : m));
+  return { effectif: suite, partis, arrives };
 }
 
 /**

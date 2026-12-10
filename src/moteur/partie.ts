@@ -66,7 +66,7 @@ import {
   GAIN_SORTIE, GAIN_VERRE, GROUPES, VIE_INITIALE, invitationVerre, membresDuGroupe, participantsSortie, sortieProposee, venusAuVerre,
   type VieSociale,
 } from "./social.ts";
-import { NOMBRE_EQUIPES, ajusterEquipes, classementsMembre, completerEquipesDepartementales, completerPartenairesHabituels, effectifReel, evoluerEffectif, valeurIC, type MembreClub } from "./effectif.ts";
+import { NOMBRE_EQUIPES, ajusterEquipes, classementsMembre, completerEquipesDepartementales, renouvelerEffectif, completerPartenairesHabituels, effectifReel, evoluerEffectif, valeurIC, type MembreClub } from "./effectif.ts";
 import {
   CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, affecterCreneaux, alignerCreneauxSurCercles, seuilPartenaireAvec, estomper, gainSelonGeneration, journeeEnPaire, presentsAuCreneau, renforcer, rencontresDeSeance, synergie,
   type Relations,
@@ -3302,7 +3302,10 @@ export function saisonSuivante(p: Partie): Partie {
   // les équipes restent les mêmes, à un échange près entre équipes voisines
   // une ancienne sauvegarde sans équipes départementales : elles se forment à la rentrée
   const avecDepartemental = p.effectif.some(m => (m.equipe ?? 0) >= 7) ? p.effectif : completerEquipesDepartementales(p.effectif, m => !/^m\d+$/.test(m.id) || DONNEES_CLUB.membres[Number(m.id.slice(1)) - 1]?.anonyme !== true);
-  const reparti = affecterCreneaux(ajusterEquipes(evoluerEffectif(h, avecDepartemental)), p.graine + saison);
+  // l'intersaison : chacun prend un an, des membres partent, de nouveaux arrivent (les proches du joueur restent)
+  const proches = new Set(Object.entries(p.relations ?? {}).filter(([, r]) => r.affinite >= SEUIL_PARTENAIRE).map(([id]) => id));
+  const renouvele = renouvelerEffectif(h, evoluerEffectif(h, avecDepartemental), saison, proches);
+  const reparti = affecterCreneaux(ajusterEquipes(renouvele.effectif), p.graine + saison);
   // les cercles sont recalculés (équipes et âges changent) ; le joueur garde sa place dans ceux qui ressemblent aux siens
   const cerclesBruts = cerclesDuClub(reparti, p.graine + saison);
   const effectif = alignerCreneauxSurCercles(reparti, cerclesBruts, p.graine + saison);
@@ -3318,7 +3321,9 @@ export function saisonSuivante(p: Partie): Partie {
   const interclubs = genererInterclubs(h, niveaux, saison, ligue);
   const calendrier = genererCalendrier(h, [], saison, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL, weekendsInterclubsRegionaux(saison), CIRCUITS_JEUNES_ISERE, CHAMPIONNATS);
   // l'été estompe un peu les relations et la confiance de l'entraîneur
-  let relations = p.relations ?? {};
+  // ceux qui sont partis ne comptent plus parmi les relations
+  const partis = new Set(renouvele.partis.map(m => m.id));
+  let relations = Object.fromEntries(Object.entries(p.relations ?? {}).filter(([id]) => !partis.has(id)));
   for (let i = 0; i < 8; i++) relations = estomper(relations);
   const entraineur = p.entraineur ? { ...p.entraineur, confiance: Math.max(0, p.entraineur.confiance - 8), absencesDeSuite: 0 } : SUIVI_INITIAL;
   const journal: Evenement[] = [
@@ -3326,7 +3331,8 @@ export function saisonSuivante(p: Partie): Partie {
       date: finSaison(saison - 1), type: "interclubs" as const,
       texte: `Équipe ${b.equipe} : ${b.rang}e en ${b.division}, ${b.evolution === "montée" ? "monte" : "descend"} en ${b.nouvelle}.`,
     })),
-    { date: debut, type: "saison", texte: `Début de la saison ${libelleSaison(saison)}, classé ${formatClassements(p.classements)}${p.equipe ? `, en équipe ${p.equipe}` : ""}.` },
+    { date: debut, type: "saison", texte: `Début de la saison ${libelleSaison(saison)}, classé${accord(p)} ${formatClassements(p.classements)}${p.equipe ? `, en équipe ${p.equipe}` : ""}.` },
+    ...(renouvele.partis.length ? [{ date: debut, type: "info" as const, texte: `Intersaison : ${renouvele.partis.length} membres ont quitté le club, ${renouvele.arrives.length} nouveaux adhérents arrivent.` }] : []),
   ];
   const atteints = [...p.objectifsAtteints];
   // le Top 12 de 2026-2027 devient l'Élite (1 et 2) en 2027-2028
