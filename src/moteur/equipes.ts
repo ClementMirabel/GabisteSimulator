@@ -248,12 +248,17 @@ const affiniteDeJeu = (js: readonly Aligne[]) => combinaisons(js, 2).reduce((s, 
  */
 export function equipeAdverse(h: Hasard, format: FormatEquipe, series: readonly Classement[], k: number): EquipeTournoi {
   const genres = genresAdverses(h, format);
-  const base = entier(h, 0, series.length - 1);
+  // ceux qui montent une équipe font des tournois : rarement non classés ou P12 (cote plancher partout)
+  const habitues = series.filter(s => s !== "NC" && s !== "P12");
+  const plage = habitues.length ? habitues : series;
+  const base = entier(h, 0, plage.length - 1);
   const club = sigleClub(h, choisir(h, ["38", "38", "38", "73", "74", "26", "69"]));
   const groupe = (essai: number): Aligne[] => genres.map((genre, i): Aligne => {
-    const serie = series[Math.max(0, Math.min(series.length - 1, base + entier(h, -1, 1)))];
+    const niveauJoueur = base + entier(h, -1, 1);
     const cotes = {} as Cotes, niveau = {} as Cotes;
     for (const d of DISCIPLINES) {
+      // un joueur n'a pas le même classement dans les trois disciplines
+      const serie = plage[Math.max(0, Math.min(plage.length - 1, niveauJoueur + entier(h, -1, 1)))];
       cotes[d] = coteDansSerie(h, serie, genre, d);
       niveau[d] = Math.max(400, Math.round(cotes[d] + gaussienne(h, 0, 100)));
     }

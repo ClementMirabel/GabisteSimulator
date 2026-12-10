@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ouvertureInscriptions, plusJours } from "./calendrier";
 import { FORMATS_EQUIPE, composerAuto, compositionConforme, equipeAdverse, equipeReelle, erreurComposition, genresManquants, jouerRencontreEquipes, rencontresParJour, simulerTournoiEquipes, surDeuxJours, type FormatEquipe } from "./equipes";
 import { creerHasard } from "./hasard";
+import { DISCIPLINES } from "./niveau";
 import { profilRegional } from "./regional";
 import { avancerJour, avancerJourAuto, bilanJourneeEquipes, chargeJourEquipes, coequipiersPossibles, tournoiEquipesDuJour, definirCompositionEquipe, equipeAuTournoi, jouerRencontreDuJourEquipes, joueursDeLEquipe, monterEquipe, nouvellePartie, prochaineRencontreEquipes, repondre, type Partie } from "./partie";
 import { PROFIL_D7 } from "./scenarios";
@@ -237,5 +238,16 @@ describe("tournoi par équipes et interclubs le même week-end", () => {
       }
     }
     expect(verifie).toBe(true);
+  });
+});
+
+describe("équipes adverses générées", () => {
+  it("ne sont pas toutes à la cote plancher dans un tournoi ouvert aux non classés", () => {
+    const h = creerHasard(11);
+    const series = ["NC", "P12", "P11", "P10", "D9", "D8", "D7"] as const;
+    for (let k = 0; k < 20; k++) {
+      const e = equipeAdverse(h, "quatuor-doubles", series, k);
+      expect(e.joueurs.some(j => DISCIPLINES.some(d => j.cotes[d] > 400))).toBe(true);
+    }
   });
 });
