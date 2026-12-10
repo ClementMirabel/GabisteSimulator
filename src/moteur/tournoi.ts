@@ -226,9 +226,17 @@ export function genererInscrit(h: Hasard, discipline: Discipline, genre: Genre, 
 
 /** adversaires déjà rencontrés par les joueurs du club, par discipline */
 export type Reservoir = Partial<Record<Discipline, readonly AdversaireConnu[]>>;
-/** part des inscrits d'un tableau tirés parmi les adversaires connus, quand il y en a dans la série */
-/** part des inscrits qui sont de vrais joueurs (base régionale, adversaires du club) ; les autres sont générés */
-export const PART_ADVERSAIRES_CONNUS = 0.8;
+/**
+ * part des inscrits qui sont de vrais joueurs (base régionale, adversaires du club) : tous dans la région,
+ * où la base couvre tout le monde ; hors de la région, la plupart des inscrits sont des locaux qu'elle ne connaît pas
+ */
+export const PART_ADVERSAIRES_CONNUS = { region: 1, horsRegion: 0.3 };
+
+/** où se situe un tournoi pour le tirage de ses inscrits : l'attrait pour chaque club, et s'il est hors de la région */
+export interface GeoTournoi {
+  attrait: (club: string) => number;
+  horsRegion: boolean;
+}
 
 /** club d'un adversaire connu : toujours le même pour un même nom (le vrai club n'est pas encore importé) */
 const clubDe = (nom: string) => sigleClub(creerHasard(Math.floor(aleaDeCle(`club|${nom}`) * 4294967296)));
@@ -272,13 +280,22 @@ const estLocal = (a: AdversaireConnu) => (a.clubs ?? []).some(c => PROCHES.has(d
 
 function tirerConnu(
   h: Hasard, connus: readonly AdversaireConnu[], discipline: Discipline, genre: Genre, series: readonly Classement[], pris: Set<string>,
-  distance = 0,
+  distance = 0, attrait?: (club: string) => number,
 ): Inscrit | null {
-  const serie = tirerSerie(h, series);
-  const candidats = rangesParSerie(connus, discipline, genre).get(serie)?.filter(a => !a.noms.some(n => pris.has(n))) ?? [];
-  if (!candidats.length) return null;
-  // près de Grenoble, les joueurs des clubs voisins reviennent souvent ; loin, ce sont plutôt les autres
-  const poids = candidats.map(a => Math.sqrt(a.rencontres) * (!a.clubs ? 1 : distance < 80 ? (estLocal(a) ? 2 : 0.5) : distance > 200 ? (estLocal(a) ? 0.3 : 2) : 1));
+  // une série tirée selon son poids ; si personne n'y est disponible, une autre série admise où il reste quelqu'un
+  const ranges = rangesParSerie(connus, discipline, genre);
+  const libres = (s: Classement) => ranges.get(s)?.filter(a => !a.noms.some(n => pris.has(n))) ?? [];
+  let candidats = libres(tirerSerie(h, series));
+  if (!candidats.length) {
+    const restantes = series.filter(s => libres(s).length);
+    if (!restantes.length) return null;
+    candidats = libres(tirerSerie(h, restantes));
+  }
+  // chacun vient d'autant plus volontiers que son club est proche du lieu du tournoi (sans lieu : selon la distance à Grenoble)
+  const proximite = (a: AdversaireConnu) => attrait
+    ? (a.clubs?.length ? a.clubs.reduce((s, c) => s + attrait(c), 0) / a.clubs.length : attrait(""))
+    : !a.clubs ? 1 : distance < 80 ? (estLocal(a) ? 2 : 0.5) : distance > 200 ? (estLocal(a) ? 0.3 : 2) : 1;
+  const poids = candidats.map(a => Math.sqrt(a.rencontres) * proximite(a));
   let x = h.suivant() * poids.reduce((a, b) => a + b, 0);
   const a = candidats.find((_, i) => (x -= poids[i]) < 0) ?? candidats[candidats.length - 1];
   for (const n of a.noms) pris.add(n);
@@ -362,14 +379,16 @@ export function composerTableau(
   reservoir?: Reservoir, exclus: readonly string[] = [], tailles?: TaillesTableau, distance = 0, departements?: readonly string[],
   /** inscrits imposés : les membres du club du joueur venus au même tournoi */
   imposes: readonly Inscrit[] = [],
+  /** lieu du tournoi : attrait pour les joueurs de chaque club, et s'il est hors de la région (sans : selon la distance à Grenoble) */
+  geo?: GeoTournoi,
 ): TableauCompose & { nombreTableaux: number; numero: number; teteDeSerie: number } {
   // une partie des inscrits sont des adversaires que le club croise vraiment en tournoi
   const connus = reservoir?.[discipline] ?? [];
   const pris = new Set<string>([...exclus, ...imposes.flatMap(x => x.noms)]);
   const venus = imposes.slice(0, Math.max(0, inscrits - 1));
   const autres = [...venus, ...Array.from({ length: Math.max(0, inscrits - 1 - venus.length) }, () =>
-    // loin de Grenoble, on croise moins de têtes connues
-    (connus.length && h.suivant() < PART_ADVERSAIRES_CONNUS * (distance > 200 ? 0.3 : 1) ? tirerConnu(h, connus, discipline, genre, series, pris, distance) : null)
+    (connus.length && h.suivant() < ((geo ? geo.horsRegion : distance > 200) ? PART_ADVERSAIRES_CONNUS.horsRegion : PART_ADVERSAIRES_CONNUS.region)
+      ? tirerConnu(h, connus, discipline, genre, series, pris, distance, geo?.attrait) : null)
     ?? genererInscrit(h, discipline, genre, series, departements))];
   const tous: (Inscrit | null)[] = [...autres, null];  // null = le joueur
   const cote = (x: Inscrit | null) => moyenneCotes(x ? x.cotes : cotesJoueur);

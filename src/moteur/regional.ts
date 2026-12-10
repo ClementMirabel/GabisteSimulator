@@ -16,7 +16,14 @@ interface JoueurCompact {
   i: string; n: string; g: "H" | "F"; c: string | null; d: string | null;
   k: [number, number, number]; e: number[]; a: number[]; t: number | null;
   p: [number, "D" | "M", number, number?][];
+  y?: CategorieJeune;
 }
+
+/** catégories d'âge des jeunes (FFBaD), de la plus jeune à la plus âgée */
+export const CATEGORIES_JEUNES = ["minibad", "poussin", "benjamin", "minime", "cadet", "junior"] as const;
+export type CategorieJeune = typeof CATEGORIES_JEUNES[number];
+/** trop jeunes pour les tournois adultes */
+const TROP_JEUNES = new Set<CategorieJeune>(["minibad", "poussin", "benjamin"]);
 
 export interface ProfilRegional {
   id: string;
@@ -30,6 +37,8 @@ export interface ProfilRegional {
   /** écarts d'attributs par rapport à son niveau (cachés, révélés par le repérage) */
   ecarts: Partial<Record<Attribut, number>>;
   tournoisParSaison: number;
+  /** catégorie d'âge d'un jeune (rien pour un adulte) */
+  categorie?: CategorieJeune;
   /** partenaires habituels : dernière saison ensemble (année de septembre) quand l'export la donne */
   partenaires: { index: number; tableau: "double" | "mixte"; matchs: number; saison?: number }[];
 }
@@ -46,6 +55,7 @@ export const PROFILS_REGIONAUX: readonly ProfilRegional[] = brut.joueurs.map(j =
   etiquettes: j.e.map(n => brut.etiquettes[n]),
   ecarts: Object.fromEntries(brut.attributs.map((a, n) => [a, j.a[n]]).filter(([, v]) => v)),
   tournoisParSaison: j.t ?? 3,
+  ...(j.y ? { categorie: j.y } : {}),
   partenaires: j.p.map(([index, t, matchs, saison]) => ({ index, tableau: t === "M" ? "mixte" : "double", matchs, ...(saison ? { saison } : {}) })),
 }));
 
@@ -76,24 +86,45 @@ const MATCHS_PAIRE = 3;
 
 let reservoir: Record<Discipline, AdversaireConnu[]> | null = null;
 
+/** un joueur qui peut jouer un tournoi adulte (pas les benjamins et plus jeunes) */
+export const adulteOuPresque = (p: ProfilRegional) => !p.categorie || !TROP_JEUNES.has(p.categorie);
+
 /**
  * les adversaires de tournoi tirés de la région : en simple chaque joueur, en
  * double et en mixte les paires qui jouent vraiment ensemble ; plus un joueur
  * fait de tournois, plus on le croise
  */
 export function reservoirRegional(): Record<Discipline, AdversaireConnu[]> {
-  if (reservoir) return reservoir;
-  const hors = PROFILS_REGIONAUX.filter(p => p.club !== CLUB);
+  return (reservoir ??= construireReservoir(adulteOuPresque));
+}
+
+const RESERVOIRS_JEUNES = new Map<string, Record<Discipline, AdversaireConnu[]>>();
+/**
+ * les adversaires d'un tournoi jeunes : les tableaux s'y font par catégorie d'âge (livret des
+ * circuits jeunes de l'Isère), donc les jeunes de sa catégorie, de ses départements s'ils sont donnés
+ */
+export function reservoirJeunes(categorie: CategorieJeune, departements?: readonly string[]): Record<Discipline, AdversaireConnu[]> {
+  const cle = `${categorie}|${departements?.join(",") ?? ""}`;
+  let r = RESERVOIRS_JEUNES.get(cle);
+  if (!r) {
+    r = construireReservoir(p => p.categorie === categorie && (!departements?.length || departements.includes(p.departement ?? "")));
+    RESERVOIRS_JEUNES.set(cle, r);
+  }
+  return r;
+}
+
+function construireReservoir(admis: (p: ProfilRegional) => boolean): Record<Discipline, AdversaireConnu[]> {
+  const hors = PROFILS_REGIONAUX.filter(p => p.club !== CLUB && admis(p));
   const poids = (p: ProfilRegional) => Math.max(1, Math.round(p.tournoisParSaison));
   const simple = hors.map((p): AdversaireConnu => ({ noms: [p.nom], genres: [p.genre], cotes: [p.cotes.simple], rencontres: poids(p), clubs: [p.club ?? ""] }));
   const paires = (d: "double" | "mixte") => {
     const vues = new Set<string>();
     const res: AdversaireConnu[] = [];
     PROFILS_REGIONAUX.forEach((a, ia) => {
-      if (a.club === CLUB) return;
+      if (a.club === CLUB || !admis(a)) return;
       for (const q of a.partenaires) {
         const b = PROFILS_REGIONAUX[q.index];
-        if (!b || q.tableau !== d || q.matchs < MATCHS_PAIRE || b.club === CLUB) continue;
+        if (!b || q.tableau !== d || q.matchs < MATCHS_PAIRE || b.club === CLUB || !admis(b)) continue;
         if ((d === "mixte") === (a.genre === b.genre)) continue;
         const cle = [ia, q.index].sort((x, y) => x - y).join("|");
         if (vues.has(cle)) continue;
@@ -105,8 +136,7 @@ export function reservoirRegional(): Record<Discipline, AdversaireConnu[]> {
     });
     return res;
   };
-  reservoir = { simple, double: paires("double"), mixte: paires("mixte") };
-  return reservoir;
+  return { simple, double: paires("double"), mixte: paires("mixte") };
 }
 
 /** la réserve de la région complétée par les adversaires que le club croise (historique), sans doublon */

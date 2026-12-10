@@ -20,7 +20,7 @@
  */
 import type { Attributs } from "./attributs.ts";
 import {
-  DEBUT_SAISON, GRENOBLE, VILLES, distanceKm, clotureInscriptions, dateDeSaison, dateDuTableau, debutSaison, samediProche, enTreve, finSaison, genererCalendrier, jourSemaine, libelleSaison, libelleTournoi, ouvertureInscriptions,
+  DEBUT_SAISON, GRENOBLE, distanceKm, clotureInscriptions, dateDeSaison, dateDuTableau, debutSaison, samediProche, enTreve, finSaison, genererCalendrier, jourSemaine, libelleSaison, libelleTournoi, ouvertureInscriptions,
   peutSInscrire, plusJours, type Tournoi,
 } from "./calendrier.ts";
 import { rangClassement, type Classement } from "./classements.ts";
@@ -40,9 +40,11 @@ import { complementarite, styleDeNom, styleProche, talentsDuStyle, type StyleJeu
 import { MOTIVATION, MOTIVATION_BASSE, MOTIVATION_DEPART, MOTIVATION_HABITUELLE, MOTIVATION_HAUTE, RETOUR_PAR_JOUR, SEUIL_ROUTINE, borneMotivation, effetMatch, multiplicateurXp } from "./motivation.ts";
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
 import { CALENDRIER_REGIONAL, DONNEES_CLUB } from "./donnees.ts";
+import { attraitDuClub, coordonneesDuLieu, departementsAutourDe, enAura, lieuDuClub, lieuDuTournoi } from "./geographie.ts";
+export { coordonneesDuLieu, lieuDuClub } from "./geographie.ts";
 import { amisDans, amisRegionaux, cerclesDuClub, grapheDuClub } from "./reseau.ts";
 import { classementPartiel, classementsLigue, codeGab, ligueInitiale, ligueSuivante, numeroGab, rangCommun, resultatsReels, type EquipeLigue, type LigneLigue } from "./ligue.ts";
-import { CLUBS_REGIONAUX, PROFILS_REGIONAUX, affiniteDePartenaire, enRetrait, profilRegional, reservoirAvecLeClub, type ProfilRegional } from "./regional.ts";
+import { PROFILS_REGIONAUX, adulteOuPresque, affiniteDePartenaire, enRetrait, profilRegional, reservoirAvecLeClub, reservoirJeunes, type CategorieJeune, type ProfilRegional } from "./regional.ts";
 import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
@@ -1305,7 +1307,7 @@ function preparerJourneeEquipes(p: Partie): { partie: Partie; seances: SeancePro
     ...(() => {
       const pris = new Set([...p.effectif.map(m => m.nom), ...duClub.flatMap(e => e.joueurs.map(j => j.nom))]);
       return Array.from({ length: Math.max(0, t.parEquipes!.equipes - 1 - duClub.length) }, (_, k) =>
-        equipeReelle(h, format, t.series, k, pris, t.distance < 100) ?? equipeAdverseEquipes(h, format, t.series, k));
+        equipeReelle(h, format, t.series, k, pris, (club: string) => attraitDuClub(club, lieuDuTournoi(t), t.gros)) ?? equipeAdverseEquipes(h, format, t.series, k, departementsAutourDe(lieuDuTournoi(t), t.gros)));
     })(),
   ];
   return { partie: { ...p, hasard: h.etat(), journeeEquipes: { date: p.date, tournoiId: t.id, hasard: h.etat(), equipes, compositions: [], revele: 0 } } };
@@ -1503,6 +1505,13 @@ function membresAuTournoi(h: Hasard, p: Partie, t: Tournoi, d: Discipline, parte
         pris.add(m.id);
         continue;
       }
+      const base = joueurAuChoix(h, t, d, genreP, m.cotes[d], new Set(p.effectif.map(x => x.nom)), null);
+      if (base) {
+        const [noms, cotes, clubs] = d === "mixte" && m.genre === "femme" ? [[base.nom, m.nom], [base.cotes[d], m.cotes[d]], [base.club ?? "", "GAB38"]] : [[m.nom, base.nom], [m.cotes[d], base.cotes[d]], ["GAB38", base.club ?? ""]];
+        res.push({ noms, cotes, niveau: (m.niveau[d] + base.cotes[d]) / 2, clubs });
+        pris.add(m.id);
+        continue;
+      }
       const autre = genererInscrit(h, "simple", genreP, [classementsMembre(m)[d]]);
       const cote = Math.max(400, m.cotes[d] + entier(h, -120, 120));
       const [noms, cotes, clubs] = d === "mixte" && m.genre === "femme" ? [[autre.noms[0], m.nom], [cote, m.cotes[d]], [autre.clubs[0], "GAB38"]] : [[m.nom, autre.noms[0]], [m.cotes[d], cote], ["GAB38", autre.clubs[0]]];
@@ -1511,6 +1520,20 @@ function membresAuTournoi(h: Hasard, p: Partie, t: Tournoi, d: Discipline, parte
     }
   }
   return res;
+}
+
+/**
+ * un partenaire trouvé « au choix » dans la base régionale : du bon genre, de cote voisine (± 150), hors du club,
+ * plutôt d'un club proche du tournoi et sans paire attitrée ; un jeune de la même catégorie pour un tournoi jeunes
+ */
+export function joueurAuChoix(h: Hasard, t: Tournoi, d: Discipline, genre: Genre, cote: number, exclus: Set<string>, categorie: CategorieJeune | null): ProfilRegional | null {
+  const lieu = lieuDuTournoi(t);
+  const candidats = PROFILS_REGIONAUX.filter(x => x.club !== "GAB38" && x.genre === genre && !exclus.has(x.nom) && !enRetrait(x)
+    && Math.abs(x.cotes[d] - cote) <= 150 && (categorie ? x.categorie === categorie : adulteOuPresque(x)));
+  if (!candidats.length) return null;
+  const poids = candidats.map(x => (lieu ? attraitDuClub(x.club ?? "", lieu, t.gros) : 1) * (x.etiquettes.some(e => e.startsWith("Paire attitrée")) ? 0.3 : 1));
+  let r = h.suivant() * poids.reduce((a, b) => a + b, 0);
+  return candidats.find((_, i) => (r -= poids[i]) < 0) ?? candidats[candidats.length - 1];
 }
 
 function tirer(h: Hasard, p: Partie, t: Tournoi, d: Discipline, choix: ChoixPartenaire = AU_CHOIX): Tirage {
@@ -1522,18 +1545,23 @@ function tirer(h: Hasard, p: Partie, t: Tournoi, d: Discipline, choix: ChoixPart
     // un partenaire d'un autre club, avec qui le joueur a l'habitude de jouer
     const ext = p.exterieurs?.find(x => x.id === choix);
     if (ext) return { nom: ext.nom, cote: ext.cotes[d], niveau: ext.niveau[d], id: ext.id, synergie: synergie(p.relations?.[ext.id]?.affinite ?? 0) + complementariteAvec(p, ext.nom) };
-    // partenaire trouvé au choix : un inconnu d'à peu près le même niveau, et une paire qui ne se connaît pas
-    const cote = Math.max(400, p.cotes[d] + entier(h, -150, 150));
+    // partenaire trouvé au choix : un joueur de la région sans partenaire pour ce tournoi, d'à peu près le même niveau, et une paire qui ne se connaît pas
     const genre = d === "mixte" ? (p.joueur.genre === "homme" ? "femme" : "homme") : p.joueur.genre;
+    const reel = joueurAuChoix(h, t, d, genre, p.cotes[d], new Set(p.effectif.map(m => m.nom)), t.jeunes ? categorieJeune(p) : null);
+    if (reel) return { nom: reel.nom, cote: reel.cotes[d], niveau: Math.max(400, Math.round(reel.cotes[d] + gaussienne(h, 0, 100))), synergie: SYNERGIE_AU_CHOIX + complementariteAvec(p, reel.nom) };
+    const cote = Math.max(400, p.cotes[d] + entier(h, -150, 150));
     const nom = genererInscrit(h, "simple", genre, ["D7"]).noms[0];
     return { nom, cote, niveau: Math.max(400, Math.round(cote + gaussienne(h, 0, 100))), synergie: SYNERGIE_AU_CHOIX + complementariteAvec(p, nom) };
   })();
   // circuit jeunes : des jeunes du territoire du circuit (Isère pour un TDJ, la ligue pour un TRJ), pas les adversaires adultes du club
-  const departements = t.jeunes === "TDJ" ? ["38"] : t.jeunes === "TRJ" || t.jeunes === "CEJ" ? DEPARTEMENTS_AURA : undefined;
+  // les autres : surtout des clubs proches du lieu du tournoi (un gros tournoi attire de plus loin)
+  const lieu = lieuDuTournoi(t);
+  const departements = t.jeunes === "TDJ" ? ["38"] : t.jeunes === "TRJ" || t.jeunes === "CEJ" ? DEPARTEMENTS_AURA : departementsAutourDe(lieu, t.gros);
   const c = composerTableau(h, d, p.joueur.genre, t.series, t.inscrits[d] ?? 12, partenaire ? [p.cotes[d], partenaire.cote] : [p.cotes[d]],
     // les membres du club ne viennent que comme membres (avec le sigle du club), jamais tirés de la réserve sous un ancien club
-    t.jeunes ? undefined : reservoirAvecLeClub(DONNEES_CLUB.adversaires), [...(partenaire ? [partenaire.nom] : []), ...p.effectif.map(m => m.nom)], t.soiree ? TAILLES_SOIREE : undefined, t.distance, departements,
-    membresAuTournoi(h, p, t, d, partenaire?.id));
+    // tournoi jeunes : les jeunes de sa catégorie (tableaux par catégorie), du territoire du circuit
+    t.jeunes ? (categorieJeune(p) ? reservoirJeunes(categorieJeune(p)!, departements?.length && t.jeunes !== "autre" ? departements : undefined) : undefined) : reservoirAvecLeClub(DONNEES_CLUB.adversaires), [...(partenaire ? [partenaire.nom] : []), ...p.effectif.map(m => m.nom)], t.soiree ? TAILLES_SOIREE : undefined, t.distance, departements,
+    membresAuTournoi(h, p, t, d, partenaire?.id), lieu ? { attrait: (club: string) => attraitDuClub(club, lieu, t.gros), horsRegion: !enAura(lieu) || t.jeunes === "CEJ" || t.jeunes === "France" } : undefined);
   return {
     nom: `${capitale(NOMS_DISCIPLINES[d])} ${c.nom}`, teteDeSerie: c.teteDeSerie, inscrits: c.adversaires.length + 1,
     numero: c.numero, nombreTableaux: c.nombreTableaux, adversaires: c.adversaires, ...(partenaire ? { partenaire } : {}),
@@ -4151,42 +4179,6 @@ function grapheDe(p: Partie) {
 /** chance de venir au verre d'après interclubs : coéquipier du jour, joueur d'une autre équipe du club (avant la distance), ami venu en plus */
 export const VERRE_IC = { coequipier: 0.65, autreEquipe: 0.3, ami: 0.12, max: 15, samedi: 0.6 };
 
-/** préfectures des départements de la région (pour situer un club qu'on ne sait pas mieux placer) */
-const DEPARTEMENTS: Record<string, { lat: number; lon: number }> = {
-  "01": { lat: 46.205, lon: 5.225 }, "03": { lat: 46.566, lon: 3.333 }, "07": { lat: 44.735, lon: 4.599 }, "15": { lat: 44.926, lon: 2.444 },
-  "26": { lat: 44.933, lon: 4.892 }, "38": { lat: 45.30, lon: 5.50 }, "42": { lat: 45.439, lon: 4.387 }, "43": { lat: 45.043, lon: 3.885 },
-  "63": { lat: 45.778, lon: 3.087 }, "69": { lat: 45.764, lon: 4.836 }, "73": { lat: 45.564, lon: 5.918 }, "74": { lat: 45.899, lon: 6.129 },
-};
-
-let lieuxDesClubs: Map<string, { lat: number; lon: number }> | null = null;
-const sansAccents = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
-let lieuxDesVilles: Map<string, { lat: number; lon: number }> | null = null;
-/** les coordonnées d'un lieu de rencontre : sa ville si on la connaît (villes du jeu, villes des tournois), sinon son département */
-export function coordonneesDuLieu(lieu: { cp?: string; ville?: string }): { lat: number; lon: number } | null {
-  if (!lieuxDesVilles) {
-    lieuxDesVilles = new Map();
-    for (const v of [...VILLES, ...CALENDRIER_REGIONAL.tournois.map(t => ({ nom: t.ville, lat: t.lat, lon: t.lon })), ...CALENDRIER_REGIONAL.equipes.map(t => ({ nom: t.ville, lat: t.lat, lon: t.lon }))]) {
-      if (!lieuxDesVilles.has(sansAccents(v.nom))) lieuxDesVilles.set(sansAccents(v.nom), { lat: v.lat, lon: v.lon });
-    }
-  }
-  const ville = lieu.ville && lieuxDesVilles.get(sansAccents(lieu.ville).replace(/^st /, "saint "));
-  if (ville) return ville;
-  return lieu.cp ? DEPARTEMENTS[lieu.cp.slice(0, 2)] ?? null : null;
-}
-
-/** où joue un club : là où il organise ses tournois, sinon sa ville, sinon la préfecture de son département (fin du sigle) */
-export function lieuDuClub(sigle: string): { lat: number; lon: number } | null {
-  if (!lieuxDesClubs) {
-    lieuxDesClubs = new Map();
-    for (const t of [...CALENDRIER_REGIONAL.tournois, ...CALENDRIER_REGIONAL.equipes]) if (t.club && !lieuxDesClubs.has(t.club)) lieuxDesClubs.set(t.club, { lat: t.lat, lon: t.lon });
-  }
-  const connu = lieuxDesClubs.get(sigle);
-  if (connu) return connu;
-  const ville = CLUBS_REGIONAUX[sigle]?.ville;
-  const v = ville && VILLES.find(x => x.nom.toLowerCase() === ville.toLowerCase());
-  if (v) return v;
-  return DEPARTEMENTS[sigle.match(/(\d{2})$/)?.[1] ?? ""] ?? null;
-}
 
 /**
  * où une équipe du club a joué ce jour-là. En régionale, les rencontres du

@@ -246,13 +246,13 @@ const affiniteDeJeu = (js: readonly Aligne[]) => combinaisons(js, 2).reduce((s, 
  * possibles, celui dont les jeux se complètent le mieux (on fait équipe avec
  * ceux avec qui on aime jouer)
  */
-export function equipeAdverse(h: Hasard, format: FormatEquipe, series: readonly Classement[], k: number): EquipeTournoi {
+export function equipeAdverse(h: Hasard, format: FormatEquipe, series: readonly Classement[], k: number, departements: readonly string[] = []): EquipeTournoi {
   const genres = genresAdverses(h, format);
   // ceux qui montent une équipe font des tournois : rarement non classés ou P12 (cote plancher partout)
   const habitues = series.filter(s => s !== "NC" && s !== "P12");
   const plage = habitues.length ? habitues : series;
   const base = entier(h, 0, plage.length - 1);
-  const club = sigleClub(h, choisir(h, ["38", "38", "38", "73", "74", "26", "69"]));
+  const club = sigleClub(h, choisir(h, departements.length ? departements : ["38", "38", "38", "73", "74", "26", "69"]));
   const groupe = (essai: number): Aligne[] => genres.map((genre, i): Aligne => {
     const niveauJoueur = base + entier(h, -1, 1);
     const cotes = {} as Cotes, niveau = {} as Cotes;
@@ -276,15 +276,17 @@ const PROCHES_EQUIPES = new Set(["38", "73", "74", "26", "69"]);
  * son équipe entre amis), complétée par des joueurs de son club d'un niveau voisin ; tous admis dans les
  * séries, jamais deux fois le même joueur (`pris`) ; null si le club n'a pas de quoi former l'équipe
  */
-export function equipeReelle(h: Hasard, format: FormatEquipe, series: readonly Classement[], k: number, pris: Set<string>, local: boolean): EquipeTournoi | null {
+export function equipeReelle(h: Hasard, format: FormatEquipe, series: readonly Classement[], k: number, pris: Set<string>, local: boolean | ((club: string) => number)): EquipeTournoi | null {
   const genres = genresAdverses(h, format);
   const admis = (p: ProfilRegional) => p.club && p.club !== "GAB38" && !pris.has(p.nom)
     && DISCIPLINES.some(d => series.includes(classementDeCote(p.cotes[d], p.genre, d)));
-  const graines = PROFILS_REGIONAUX.filter(p => admis(p) && (!local || PROCHES_EQUIPES.has(p.departement ?? "")));
+  // `local` : l'attrait du tournoi pour chaque club (distance au lieu), ou un simple « clubs proches de Grenoble »
+  const graines = PROFILS_REGIONAUX.filter(p => admis(p) && (local !== true || PROCHES_EQUIPES.has(p.departement ?? "")));
   if (!graines.length) return null;
-  // plus on fait de tournois, plus on monte des équipes
-  let x = h.suivant() * graines.reduce((s, p) => s + p.tournoisParSaison, 0);
-  const graine = graines.find(p => (x -= p.tournoisParSaison) < 0) ?? graines[graines.length - 1];
+  // plus on fait de tournois, plus on monte des équipes ; et plus le club est proche, plus on vient
+  const poids = graines.map(p => p.tournoisParSaison * (typeof local === "function" ? local(p.club ?? "") : 1));
+  let x = h.suivant() * poids.reduce((s, w) => s + w, 0);
+  const graine = graines.find((_, i) => (x -= poids[i]) < 0) ?? graines[graines.length - 1];
   const manque = (g: Genre, equipe: ProfilRegional[]) => genres.filter(y => y === g).length - equipe.filter(p => p.genre === g).length;
   const equipe: ProfilRegional[] = [graine];
   // d'abord le cercle d'amis du meneur (base régionale), puis les partenaires habituels de l'équipe, de proche en proche
