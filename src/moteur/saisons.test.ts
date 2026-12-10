@@ -42,7 +42,8 @@ describe("saisons suivantes", () => {
     // tout se joue dans la nouvelle saison, le week-end pour les interclubs
     expect(p.calendrier.every(t => t.date >= debutSaison(1) && t.date <= finSaison(1))).toBe(true);
     for (const po of p.interclubs.poules) for (const r of po.rencontres) expect([0, 6]).toContain(jourSemaine(r.date));
-    expect(p.messages!.at(-1)!.objet).toMatch(/saison 2027-2028/);
+    expect(p.messages!.some(m => /C'est reparti pour la saison 2027-2028/.test(m.objet ?? ""))).toBe(true);
+    expect(p.messages!.at(-1)!.objet).toMatch(/Saison 2027-2028 : les dates à retenir/);
     p = jouerSaison(p);
     expect(p.terminee).toBe(true);
     expect(p.date > finSaison(1)).toBe(true);
@@ -73,7 +74,8 @@ describe("incarner un membre du club", () => {
     expect(p.effectif.some(m => m.nom === membre.nom)).toBe(false);
     expect(Object.keys(p.relations).length).toBeGreaterThan(3);
     expect(Math.abs(p.cotes.double - Math.max(400, membre.cotes[1])) < 60).toBe(true);
-    expect(p.messages).toEqual([]);
+    // pas de bienvenue (il est déjà au club) : seulement le mail des dates de la saison
+    expect(p.messages!.map(m => m.objet)).toEqual(["Saison 2026-2027 : les dates à retenir"]);
     // les succès déjà acquis avant le jeu (première victoire, son classement…) ne se débloquent pas au premier match
     expect(p.succes!.map(x => x.id)).toContain("premiere-victoire");
     for (let i = 0; i < 60; i++) p = avancerJourAuto(p);

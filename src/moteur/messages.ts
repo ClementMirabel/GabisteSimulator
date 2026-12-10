@@ -72,6 +72,7 @@ Co-président du Grenoble Alpes Badminton`;
 export const COACHS: Record<Entraineur, { fil: string; titre: string; prenom: string }> = {
   "Jordan THIRIET": { fil: "coach-jordan", titre: "Jordan · directeur sportif", prenom: "Jordan" },
   "Elwenn HOUHA": { fil: "coach-elwenn", titre: "Elwenn · coach", prenom: "Elwenn" },
+  "Maud WICHER": { fil: "coach-maud", titre: "Maud · coach", prenom: "Maud" },
 };
 export const DIRECTEUR_SPORTIF: Entraineur = "Jordan THIRIET";
 export const filCoach = (e: Entraineur) => ({ fil: COACHS[e].fil, titreFil: COACHS[e].titre, canal: "whatsapp" as const });
@@ -109,6 +110,7 @@ Toute l'équipe du Grenoble Alpes Badminton est ravie de t'accueillir parmi nous
 
 Quelques repères pour bien démarrer :
 • Le mardi soir, Elwenn encadre l'entraînement adultes (de D7 à N3) : c'est le meilleur endroit pour rencontrer du monde.
+• Le lundi (19h45, avec Elwenn) et le jeudi (19h30, avec Maud), le Collectif progression accueille tous les niveaux : encadré une semaine sur deux, jeu libre l'autre semaine.
 • Le midi, du lundi au vendredi, le jeu libre à la halle Clemenceau permet de taper quelques volants entre midi et deux.
 • Le mercredi (à partir de R5) et le jeudi (à partir de N3), Jordan, notre directeur sportif, mène des entraînements plus exigeants : les entraîneurs te les proposeront quand tu monteras.
 • Nos six équipes d'interclubs, de la N2 à la Pré-Régionale, recrutent chaque saison : on suit les tournois de chacun.
@@ -516,6 +518,27 @@ ${equipeJoueur ? `Tu repars avec l'équipe ${equipeJoueur}, on compte sur toi !`
 Bonne saison à toutes et à tous,
 ${SIGNATURE_PRESIDENT}`,
   }, `nouvelle-saison|${saison}`);
+}
+
+/** le mail de rentrée du président : les dates à retenir de la saison */
+export function messageDatesSaison(nomJoueur: string, saison: string, dates: readonly { date: string; libelle: string }[], date: string): Message {
+  const MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+  const JOURS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+  const quand = (iso: string) => { const d = new Date(iso + "T00:00:00Z"); return `${JOURS[d.getUTCDay()]} ${d.getUTCDate()} ${MOIS[d.getUTCMonth()]}`; };
+  return message({
+    date, canal: "mail", fil: "president", titreFil: PRESIDENT, de: PRESIDENT, heure: "09:20",
+    objet: `Saison ${saison} : les dates à retenir`,
+    texte: `Bonjour ${prenomDe(nomJoueur)},
+
+Nouvelle saison, nouveaux objectifs ! Voici les grands rendez-vous de l'année, à noter dans ton agenda :
+
+${dates.map(x => `• ${quand(x.date)} : ${x.libelle}`).join("\n")}
+
+Les inscriptions aux tournois ouvrent trois mois avant, et le groupe WhatsApp du club relaiera chaque événement.
+
+Belle saison à toi,
+${SIGNATURE_PRESIDENT}`,
+  }, `dates-saison|${saison}`);
 }
 
 // ---------------------------------------------------------------- blessures et dépannage

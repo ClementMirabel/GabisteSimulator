@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { auMoins } from "./classements";
 import { creneauxAccessibles, seanceDuCreneau, CRENEAUX_GAB, type ProfilAcces } from "./club";
 
-const ids = (p: ProfilAcces) => creneauxAccessibles(p).map(c => c.id).filter(id => !id.startsWith("midi"));
+// les entraînements de niveau (le Collectif progression, tous niveaux, est testé à part)
+const ids = (p: ProfilAcces) => creneauxAccessibles(p).map(c => c.id).filter(id => !id.startsWith("midi") && !id.startsWith("collectif"));
 
 describe("classements", () => {
   it("ordre FFBaD", () => {
@@ -29,8 +30,9 @@ describe("créneaux du club", () => {
     expect(ids({ meilleurClassement: "N2", genre: "homme", equipe: 2 })).toEqual(["mercredi-hommes", "jeudi", "lundi"]);
   });
 
-  it("sous D7, pas d'entraînement adultes encadré : le jeu libre des midis", () => {
+  it("sous D7, pas d'entraînement de niveau : le Collectif progression et le jeu libre des midis", () => {
     expect(ids({ meilleurClassement: "D8", genre: "femme", equipe: null })).toEqual([]);
+    expect(creneauxAccessibles({ meilleurClassement: "D8", genre: "femme", equipe: null }).filter(c => c.alterne).map(c => c.id)).toEqual(["collectif-lundi", "collectif-jeudi"]);
   });
 
   it("les jeunes : leurs créneaux selon leur niveau, en plus des créneaux adultes ; pas le midi", () => {

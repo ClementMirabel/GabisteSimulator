@@ -36,7 +36,7 @@ export interface ProfilAcces {
 }
 
 /** les entraîneurs du club (encadrants publiés sur myffbad) */
-export type Entraineur = "Jordan THIRIET" | "Elwenn HOUHA";
+export type Entraineur = "Jordan THIRIET" | "Elwenn HOUHA" | "Maud WICHER";
 
 /**
  * Multiplicateur de progression d'une séance encadrée selon le groupe : un
@@ -66,6 +66,8 @@ export interface Creneau {
   jeunes?: boolean;
   /** plage de niveau visée (meilleur classement, bornes comprises) */
   niveau?: { min: Classement; max: Classement };
+  /** encadré une semaine sur deux (selon le groupe choisi par l'entraîneur), en jeu libre l'autre semaine */
+  alterne?: boolean;
   /** conditions d'accès lisibles, affichées au joueur */
   conditions: string;
   accessible: (p: ProfilAcces) => boolean;
@@ -116,6 +118,12 @@ export const CRENEAUX_GAB: readonly Creneau[] = [
     { jeunes: true, capacite: 24, salle: CLEMENCEAU }),
   entrainement("jeunes-jeudi", "Entraînement jeunes du jeudi", 4, "18:00", "19:30", "Elwenn HOUHA", "D7", "R5", intermediaire,
     { jeunes: true, capacite: 24, salle: CLEMENCEAU }),
+  // le Collectif progression : tous niveaux, encadré une semaine sur deux, en jeu libre l'autre semaine
+  ...([[1, "19:45", "Elwenn HOUHA"], [4, "19:30", "Maud WICHER"]] as const).map(([jour, debut, entraineur]): Creneau => ({
+    id: `collectif-${jour === 1 ? "lundi" : "jeudi"}`, nom: "Collectif progression", jour, debut, fin: "21:30", seance: "club-dirige", entraineur, qualite: large,
+    niveau: { min: "NC", max: "N1" }, alterne: true, capacite: 28,
+    conditions: "adultes de tous niveaux · encadré une semaine sur deux, jeu libre l'autre semaine", accessible: p => !p.jeune,
+  })),
   ...[1, 2, 3, 4, 5].map((jour): Creneau => ({
     id: `midi-${jour}`, nom: "Jeu libre du midi", jour, debut: "12:00", fin: "13:30", seance: "jeu-libre", salle: CLEMENCEAU,
     entraineur: null, conditions: "ouvert à tous les adultes (les jeunes sont en cours)", accessible: p => !p.jeune,

@@ -95,7 +95,9 @@ export function affecterCreneaux(effectif: MembreClub[], graine: number): Membre
     });
     // comme le joueur, trois séances encadrées au plus : les plus exigeantes d'abord
     const rang = (c: (typeof creneaux)[number]) => (c.niveau ? rangClassement(c.niveau.min) : 99);
-    const encadres = creneaux.filter(c => c.seance === "club-dirige").sort((a, b) => rang(b) - rang(a)).slice(0, MAX_CRENEAUX_ENCADRES);
+    // le Collectif progression accueille surtout ceux qu'aucun entraînement de niveau n'accueille
+    const deNiveau = creneaux.filter(c => c.seance === "club-dirige" && !c.alterne);
+    const encadres = (deNiveau.length ? deNiveau : creneaux.filter(c => c.alterne)).sort((a, b) => rang(b) - rang(a)).slice(0, MAX_CRENEAUX_ENCADRES);
     return { ...m, creneaux: creneaux.filter(c => c.seance === "jeu-libre" || encadres.includes(c)).map(c => c.id) };
   });
 }

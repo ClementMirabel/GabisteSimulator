@@ -18,7 +18,8 @@ describe("téléphone", () => {
     expect(mail.texte).toContain("classée");
     expect(p.messages!.filter(m => m.fil === "groupe-club").length).toBeGreaterThanOrEqual(2);
     expect(nonLus(p.messages)).toBe(p.messages!.length);
-    expect(nonLus(lireFil(p, "president").messages)).toBe(p.messages!.length - 1);
+    // le fil du président : le mail de bienvenue et celui des dates de la saison
+    expect(nonLus(lireFil(p, "president").messages)).toBe(p.messages!.length - p.messages!.filter(m => m.fil === "president").length);
   });
 
   it("mêmes messages pour une même partie", () => {

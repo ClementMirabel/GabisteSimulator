@@ -134,6 +134,10 @@ const SUCCES_SANS_POINTS: readonly (Omit<Succes, "points"> & { test: (c: Context
 export const SUCCES: readonly (Succes & { test: (c: ContexteSucces) => boolean })[] =
   SUCCES_SANS_POINTS.map(s => ({ ...s, points: DIFFICILES.has(s.id) ? POINTS_SUCCES_DIFFICILE : POINTS_SUCCES }));
 
+/** le nom d'un succès accordé au féminin pour une joueuse (« Classée R6 », « Championne départementale ») */
+export const nomDuSucces = (nom: string, genre: "homme" | "femme") => genre !== "femme" ? nom
+  : nom.replace(/^Classé /, "Classée ").replace(/^Champion (départemental|régional)$/, (_, e: string) => `Championne ${e}e`).replace(/^Favori$/, "Favorite").replace(/^Habitué /, "Habituée ");
+
 /** succès nouvellement débloqués */
 export function succesDebloques(dejaObtenus: readonly string[], c: ContexteSucces): Succes[] {
   return SUCCES.filter(s => !dejaObtenus.includes(s.id) && s.test(c)).map(({ id, nom, description, points }) => ({ id, nom, description, points }));

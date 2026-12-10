@@ -6,7 +6,7 @@
  * Après chaque semaine, une fenêtre résume les tournois joués et les événements marquants.
  * Tout l'état vit dans la partie (moteur) ; l'interface l'affiche et lui envoie les actions.
  */
-import { ATTRIBUTS, INFOS_ATTRIBUTS, attributsUniformes, type Attribut, type FamilleAttribut } from "../moteur/attributs.ts";
+import { ATTRIBUTS, INFOS_ATTRIBUTS, type Attribut, type FamilleAttribut } from "../moteur/attributs.ts";
 import {
   GRENOBLE, VILLES, debutSaison, finSaison, libelleSaison, clotureInscriptions, dateDuTableau, libelleTournoi, ouvertureInscriptions, plageSeries, plusJours,
   remplissage,
@@ -22,13 +22,13 @@ import {
   avancerJour, avancerJusquAuTournoi, etatSondage, voterSondage, estTournoiDuDeplacement, autresPoules, mouvementsDeDivision, candidatsIC, compositionProposeeIC, coequipiersPossibles, definirCompositionEquipe, definirCompositionIC, prochaineRencontreCapitaine, equipeAuTournoi, joueursDeLEquipe, monterEquipe, quitterEquipe, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
   lectureForme, lireFil, modifiable, etatSelection, jouerMatchAvecPlan, adversairesDuProchainMatch, complementariteAvec, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
-  conflitsInterclubs, pressionDuProchainMatch, categorieJeune, placerPointJoueur, incarnerMembre, membresIncarnables, classementCircuitJeunes, commencerMatchIC, jouerSetIC, finirMatchEnCoursIC, ficheAdversaireIC, tableauxDeTournoi, rencontreAVenir,
+  conflitsInterclubs, pressionDuProchainMatch, categorieJeune, placerPointJoueur, incarnerMembre, membresIncarnables, attributsDeDepart, classementCircuitJeunes, commencerMatchIC, jouerSetIC, finirMatchEnCoursIC, ficheAdversaireIC, tableauxDeTournoi, rencontreAVenir,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
   AU_CHOIX, exterieursEmpeches, exterieursPossibles, nomDuPartenaire, partenairesEmpeches, bilanJourneeEquipes, jouerRencontreDuJourEquipes, prochaineRencontreEquipes, terminerJourneeEquipes, enJournee, partenairesPossibles, projeterForme, type RencontreDuJour, type EtatInscription, type Evenement, type Inscription, type PointForme, type StatutInscription, type JourneeTournoi, type Partie, type ResultatTableau, type RencontreAffichee,
 } from "../moteur/partie.ts";
 import { EXERCICES_PERSO, MAX_SEANCES_PERSO_SEMAINE, chargeDe, typeSeance, type SeanceProgrammee } from "../moteur/seances.ts";
 import { libelleTete, type MatchJoue, type Participant } from "../moteur/tournoi.ts";
-import { SUCCES } from "../moteur/succes.ts";
+import { SUCCES, nomDuSucces } from "../moteur/succes.ts";
 import { CHANCE_PARTENAIRE_AU_CHOIX, ECART_PAR_POINT_EXIGE, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, libelleCreneau, synergie } from "../moteur/relations.ts";
 import { classementsMembre, type MembreClub } from "../moteur/effectif.ts";
 import { FORMATS_EQUIPE, composerAuto, type Composition, type PlaceCompo, type RencontreTournoiEquipes } from "../moteur/equipes.ts";
@@ -129,18 +129,14 @@ function agir(f: () => Partie) {
 
 // ---------------------------------------------------------------- nouvelle partie
 
-/** le D7 de départ : technique 54, physique 52, mental 50 */
-const PROFIL_DEPART = {
-  ...attributsUniformes(54), explosivite: 52, endurance: 52, recuperation: 52, deplacement: 52, lectureJeu: 50, sangFroid: 50,
-};
 
 function ecranNouvellePartie(): string {
   return `
   <main class="accueil">
     <h1>Gabiste Simulateur</h1>
-    <p class="sous-titre">Tu arrives au Grenoble Alpes Badminton, classé D7. Objectif : l'équipe 1, puis le Top 12.</p>
+    <p class="sous-titre">Tu arrives au Grenoble Alpes Badminton : classé D7 si tu es un joueur, classée R6 si tu es une joueuse. Objectif : l'équipe 1, puis le Top 12.</p>
     <form id="form-nouvelle" class="carte">
-      <label>Nom du joueur <input name="nom" required maxlength="30" value="Moi"></label>
+      <label>Ton nom <input name="nom" required maxlength="30" value="Moi"></label>
       <fieldset class="genre">
         <legend>Genre</legend>
         <label><input type="radio" name="genre" value="homme" checked> Homme</label>
@@ -318,7 +314,7 @@ function blocSucces(p: Partie): string {
     <div class="titre-bloc"><h2>Succès</h2><span class="discret">${obtenus.size} / ${SUCCES.length}</span></div>
     <ul>${liste.map(s => `<li class="${obtenus.has(s.id) ? "obtenu" : ""}" title="${esc(s.description)}">
       <span class="medaille" aria-hidden="true">${obtenus.has(s.id) ? "★" : "☆"}</span>
-      <span><b>${esc(s.nom)}</b> <span class="points-succes">+${s.points} pts</span><br><span class="discret">${esc(s.description)}${obtenus.has(s.id) ? ` · ${dateCourte(obtenus.get(s.id)!)}` : ""}</span></span>
+      <span><b>${esc(nomDuSucces(s.nom, p.joueur.genre))}</b> <span class="points-succes">+${s.points} pts</span><br><span class="discret">${esc(s.description)}${obtenus.has(s.id) ? ` · ${dateCourte(obtenus.get(s.id)!)}` : ""}</span></span>
     </li>`).join("")}</ul>
   </section>`;
 }
@@ -649,7 +645,7 @@ function creneauxDuJour(p: Partie, js: number) {
 function editeurJour(p: Partie, js: number, creneauxCoches: string[], perso: SeanceProgrammee[], cible: string): string {
   return `${creneauxDuJour(p, js).map(({ c, ok, aDemander }) => `<label class="creneau ${ok ? "" : "verrou"}" title="${esc([c.nom, c.entraineur, c.salle, c.conditions].filter(Boolean).join(" · "))}">
       <input type="checkbox" data-action="creneau" data-cible="${cible}" data-id="${c.id}" ${creneauxCoches.includes(c.id) && ok ? "checked" : ""} ${ok ? "" : "disabled"}>
-      <span>${c.seance === "jeu-libre" ? "Jeu libre" : c.jeunes ? "Jeunes" : "Club"} ${c.debut.replace(":", "h")}${c.entraineur ? ` · ${esc(c.entraineur.split(" ")[0])}` : ""}${ok ? "" : aDemander ? " · à demander à Jordan" : ` · ${esc(c.conditions)}`}</span>
+      <span>${c.seance === "jeu-libre" ? "Jeu libre" : c.alterne ? "Collectif" : c.jeunes ? "Jeunes" : "Club"} ${c.debut.replace(":", "h")}${c.entraineur ? ` · ${esc(c.entraineur.split(" ")[0])}` : ""}${ok ? "" : aDemander ? " · à demander à Jordan" : ` · ${esc(c.conditions)}`}</span>
     </label>`).join("")}
     ${perso.map((sp, i) => `<div class="perso">${esc(typeSeance(sp.id).nom)} <button class="retirer" data-action="retirer-perso" data-cible="${cible}" data-i="${i}" aria-label="Retirer">×</button></div>`).join("")}
     ${(() => {
@@ -1059,9 +1055,12 @@ function ligneTournoi(p: Partie, t: Tournoi): string {
         const etat = tirage ? `<span class="tirage">${esc(tirage.nom)} · TS ${tirage.teteDeSerie}/${tirage.inscrits}</span>`
           : ins?.disciplines.includes(d) ? badgeStatut(ins, d)
           : LIBELLES_ETAT[etats[d]] ? `<span class="discret">${LIBELLES_ETAT[etats[d]]}</span>` : "";
-        return `<label class="lt-discipline ${cochable(d) ? "" : "verrou"}">
-          <input type="checkbox" data-action="cocher" data-tournoi="${t.id}" data-discipline="${d}" ${choix.has(d) ? "checked" : ""} ${cochable(d) ? "" : "disabled"}>
-          <span class="lt-nom-discipline">${NOMS_DISCIPLINES[d]} <span class="jour-tableau">${dateDuTableau(t, d) === t.date ? "sam." : "dim."}</span></span>
+        // deux tableaux le même jour ne se cumulent pas : l'autre discipline se grise
+        const memeJour = !choix.has(d) && [...choix].some(x => x !== d && dateDuTableau(t, x) === dateDuTableau(t, d));
+        const ok = cochable(d) && !memeJour;
+        return `<label class="lt-discipline ${ok ? "" : "verrou"}" ${memeJour ? `title="Se joue le même jour que ton autre tableau"` : ""}>
+          <input type="checkbox" data-action="cocher" data-tournoi="${t.id}" data-discipline="${d}" ${choix.has(d) ? "checked" : ""} ${ok ? "" : "disabled"}>
+          <span class="lt-nom-discipline">${NOMS_DISCIPLINES[d]} <span class="jour-tableau">${["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."][jourDe(dateDuTableau(t, d)).getUTCDay()]}</span></span>
           <span class="remplissage ${tonRemplissage(taux)}" title="${nb} inscrits sur ${cap} places"><span style="width:${Math.min(100, taux * 100)}%"></span></span>
           <span class="num lt-compte">${nb}/${cap}</span>
           ${etat}
@@ -2476,7 +2475,7 @@ function surEnvoi(ev: Event) {
   const graine = Math.floor(Math.random() * 2 ** 31);
   const incarne = String(donnees.get("incarne") || "");
   onglet = "accueil";
-  sauver(incarne ? incarnerMembre(incarne, graine) : nouvellePartie({ nom, genre, attributs: PROFIL_DEPART, profil, style }, graine));
+  sauver(incarne ? incarnerMembre(incarne, graine) : nouvellePartie({ nom, genre, attributs: attributsDeDepart(genre), profil, style }, graine));
 }
 
 function surTouche(ev: KeyboardEvent) {

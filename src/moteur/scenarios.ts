@@ -110,6 +110,8 @@ export function semaineDuClub(profil: ProfilAcces, midis: number[] = []): Progra
   const accessibles = creneauxAccessibles(profil);
   for (const c of [...accessibles].sort((a, b) => a.debut.localeCompare(b.debut))) {
     if (c.seance === "jeu-libre" && !midis.includes(c.jour)) continue;
+    // le Collectif progression, tous niveaux, est pour ceux qu'aucun entraînement de niveau n'accueille
+    if (c.alterne) continue;
     (semaine[c.jour] ??= []).push(seanceDuCreneau(c));
   }
   return semaine;
