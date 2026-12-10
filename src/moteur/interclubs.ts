@@ -978,7 +978,7 @@ export function preparerPhase2(poule: PouleIC): PouleIC {
  * « 6e de R2 », « 2e de R3 »…), l'équipe classée à cette place dans la ligue
  * (classements simulés hors des poules du club) ; null si on ne la connaît pas
  */
-function adversaireBarrageReel(h: Hasard, poule: PouleIC, niveau: NiveauIC, role: string, toutes: readonly PouleIC[], ligue: Ligue | undefined, exclus: ReadonlySet<string>): EquipeIC | null {
+function adversaireBarrageReel(h: Hasard, poule: PouleIC, niveau: NiveauIC, role: string, toutes: readonly PouleIC[], ligue: Ligue | undefined, exclus: ReadonlySet<string>, n: number): EquipeIC | null {
   if (!ligue) return null;
   const rangs = /perdant du barrage de maintien/.test(role) ? [6, 7] : /barrage d'accession|barrages des 2es/.test(role) ? [2, 3] : /^1er/.test(role) ? [1]
     : /^3e ou 4e/.test(role) ? [3, 4] : [Number(role.match(/^(\d+)e/)?.[1] ?? 0)];
@@ -993,15 +993,14 @@ function adversaireBarrageReel(h: Hasard, poule: PouleIC, niveau: NiveauIC, role
   const e = equipeAuRang(classements, niveau, rang, codeGab(poule.equipeGab), cle, exclus);
   if (!e) return null;
   const div = { ...FORMATS[niveau], equipe: poule.equipeGab, division: niveau };
-  return { ...equipeICReelle(h, div, e, `e${poule.equipeGab}-b${100 + poule.equipes.filter(x => x.role).length}`, 100 + poule.equipes.filter(x => x.role).length, new Set()), role };
+  return { ...equipeICReelle(h, div, e, `e${poule.equipeGab}-b${n}`, n, new Set()), role };
 }
 
 /** une équipe adverse de barrage générée, au niveau d'une division */
-function adversaireBarrageGenere(h: Hasard, poule: PouleIC, niveau: NiveauIC, role: string): EquipeIC {
+function adversaireBarrageGenere(h: Hasard, poule: PouleIC, niveau: NiveauIC, role: string, n: number): EquipeIC {
   const f = FORMATS[niveau];
   const prises = poule.equipes.map(e => e.nom);
-  const villes = f.villes.filter(v => !prises.some(n => n.endsWith(v)));
-  const n = 100 + poule.equipes.filter(e => e.role).length;
+  const villes = f.villes.filter(v => !prises.some(x => x.endsWith(v)));
   return { ...equipeAdverse(h, { ...f, equipe: poule.equipeGab, division: niveau }, choisir(h, villes.length ? villes : f.villes), n), role };
 }
 
@@ -1016,10 +1015,13 @@ const rangDans = (poule: PouleIC, id: string) => classementPoule(poule).findInde
 export function avancerBarrages(h: Hasard, poule: PouleIC, toutes: readonly PouleIC[], ligue?: Ligue): PouleIC {
   // les adversaires de barrage : les vraies équipes de la ligue à ce rang quand on les connaît, jamais deux fois la même
   const dejaPris = new Set(poule.equipes.map(e => e.code).filter((c): c is string => !!c));
+  // un numéro par adversaire créé : plusieurs adversaires d'une même poule de barrage n'ont jamais le même identifiant
+  let numero = 100 + poule.equipes.filter(e => e.role).length;
   const adversaireBarrage = (h: Hasard, poule: PouleIC, niveau: NiveauIC, role: string) => {
-    const reel = adversaireBarrageReel(h, poule, niveau, role, toutes, ligue, dejaPris);
+    const n = numero++;
+    const reel = adversaireBarrageReel(h, poule, niveau, role, toutes, ligue, dejaPris, n);
     if (reel?.code) dejaPris.add(reel.code);
-    return reel ?? adversaireBarrageGenere(h, poule, niveau, role);
+    return reel ?? adversaireBarrageGenere(h, poule, niveau, role, n);
   };
   if (!poule.datesBarrage || poule.barrage?.issue) return poule;
   if (poule.phase2 && !poule.groupes) return poule;
