@@ -45,6 +45,8 @@ export interface Sortie {
   participants: string[];
   /** verre proposé par le joueur : les présents ne sont connus que le soir */
   proposeParJoueur?: boolean;
+  /** une soirée de son groupe d'amis : ce qu'on y fait (resto, jeux, ciné…) */
+  activite?: string;
 }
 
 export interface VieSociale {

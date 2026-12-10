@@ -41,12 +41,12 @@ import { MOTIVATION, MOTIVATION_BASSE, MOTIVATION_DEPART, MOTIVATION_HABITUELLE,
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
 import { CALENDRIER_REGIONAL, DONNEES_CLUB } from "./donnees.ts";
 import { amisDans, amisRegionaux, cerclesDuClub, grapheDuClub } from "./reseau.ts";
-import { classementsLigue, ligueInitiale, ligueSuivante } from "./ligue.ts";
+import { classementPartiel, classementsLigue, codeGab, ligueInitiale, ligueSuivante, numeroGab, rangCommun, resultatsReels, type EquipeLigue, type LigneLigue } from "./ligue.ts";
 import { CLUBS_REGIONAUX, PROFILS_REGIONAUX, affiniteDePartenaire, enRetrait, profilRegional, reservoirAvecLeClub, type ProfilRegional } from "./regional.ts";
 import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
   annonceGroupe, choisirReponse, demandeRetour, heureApres, marquerLus, messageAbsences, messageConvocation, messageDuJoueur, messageEntraineur,
-  messageConnaissance, messageInvitationVerre, messageVerreApresIC, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
+  messageConnaissance, messageInvitationVerre, messageSortieEntreAmis, messageVerreApresIC, messagePartenaire, messagePlan, messageSortie, messagesBienvenue, messageTitreGroupe, reponseDe, type Message,
   PRESIDENT, messageFinaleJeunes, messageSondagePresence, messagePropositionDeplacement, messageRefusTournoi, messageRefusDiscipline, messageRefusCercle, messageAnnulation, messageEvenement, messageStage, messagePlanningJeunes, messageRenfort, messagePropositionTournoi,
   messageInvitationCreneau, reponseInvitationCreneau, texteDemandeCreneaux, reponseDemandeCreneaux,
   filEquipe, messagesAbsenceIC, messageMotivation, messageRefusPartenaire, messageVoyage, messageBlessure, messageComposition, messageDepannage, messageInvitationEquipe, messageCapitanat, messageNouvelleSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
@@ -1257,9 +1257,12 @@ function proposerEquipe(p: Partie, date: string): Partie {
   const t = p.calendrier.find(x => x.parEquipes && plusJours(x.date, -INVITATION_EQUIPE) === date);
   if (!t?.parEquipes || equipeAuTournoi(p, t.id) || prisLe(p, t.date) || !modifiable(p, t)) return p;
   if (!DISCIPLINES.some(d => t.series.includes(p.classements[d]))) return p;
-  if (aleaDeCle(`${p.graine}|${t.id}|invitation-equipe`) >= 0.5) return p;
+  // ses amis du groupe pensent d'abord à lui, et plus souvent
+  const duGroupe = new Set(amisDe(p, ID_JOUEUR));
+  const amis = coequipiersPossibles(p, t).filter(m => (p.relations[m.id]?.affinite ?? 0) >= AFFINITE_AMI_EQUIPE)
+    .sort((a, b) => Number(duGroupe.has(b.id)) - Number(duGroupe.has(a.id)));
+  if (aleaDeCle(`${p.graine}|${t.id}|invitation-equipe`) >= (amis.some(m => duGroupe.has(m.id)) ? 0.75 : 0.5)) return p;
   const format = t.parEquipes.format;
-  const amis = coequipiersPossibles(p, t).filter(m => (p.relations[m.id]?.affinite ?? 0) >= AFFINITE_AMI_EQUIPE);
   for (const ami of amis) {
     // il complète au plus juste avec des membres de son niveau
     // il complète entre amis (les siens, et ceux qui apprécient le joueur), puis au niveau
@@ -1950,8 +1953,11 @@ function seancesEnClub(p: Partie, date: string): Partie {
   const valeur = valeurIC({ cotes: p.cotes });
   let relations = p.relations ?? {};
   const nouveaux: string[] = [];
+  const amis = new Set(amisDe(p, ID_JOUEUR));
+  let avecAmis = false;
   for (const c of creneaux) {
     const gains = rencontresDeSeance(disponibles(p, date), c.id, date, p.graine, valeur, p.joueur.profil === "jeune");
+    if (gains.some(g => amis.has(g.id))) avecAmis = true;
     const r = renforcer(relations, gains, date);
     // les amis de ceux avec qui il a joué, qu'il connaît déjà, l'apprécient un peu plus aussi
     const parAmis = renforcer(r.relations, gainsDesAmis(p, r.relations, gains), date, false);
@@ -1963,7 +1969,9 @@ function seancesEnClub(p: Partie, date: string): Partie {
     return { date, type: "relation", texte: `${m.nom} accepte désormais de jouer en tournoi avec toi (affinité ${SEUIL_PARTENAIRE}).` };
   });
   const whatsapp = nouveaux.map(id => messagePartenaire(p.effectif.find(x => x.id === id)!, p.joueur.genre, p.joueur.nom, date));
-  return recevoir({ ...p, relations, journal: journal.length ? [...p.journal, ...journal] : p.journal }, whatsapp);
+  // s'entraîner avec ses amis du groupe : l'ambiance remonte un peu le moral
+  const motivation = avecAmis ? borneMotivation((p.motivation ?? MOTIVATION_DEPART) + MORAL_SEANCE_AMIS) : p.motivation;
+  return recevoir({ ...p, relations, ...(motivation != null ? { motivation } : {}), journal: journal.length ? [...p.journal, ...journal] : p.journal }, whatsapp);
 }
 
 /** fin d'une journée : séances (ou matchs), interclubs, classement le mercredi soir, lendemain ; tirages le lundi */
@@ -1995,7 +2003,7 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
   partie = vieDuJour(partie, date, seances);
   partie = proposerEquipe(proposerDepannage(blessuresDuJour(partie, date, charge, matin, seances.some(sp => sp.id === "match-competition")), date), date);
   if (jourSemaine(date) === 1) partie = qualifierFinaleJeunes(partie, date);
-  if (jourSemaine(date) === 1) partie = proposerTournoiEntreMembres(proposerPlanningJeunes(proposerVoyage(partie, date), date), date);
+  if (jourSemaine(date) === 1) partie = proposerSortieEntreAmis(proposerTournoiEntreMembres(proposerPlanningJeunes(proposerVoyage(partie, date), date), date), date);
   if (p.joueur.profil === "etudiant" && periodesPartiels(p.saison ?? 0).some(x => x.debut === plusJours(date, 1))) {
     partie = { ...partie, journal: [...partie.journal, { date, type: "info", texte: "Partiels pendant deux semaines : pas de midi ni de séance perso, et une séance du club sur deux." }] };
   }
@@ -2328,6 +2336,7 @@ function vieDuJour(p: Partie, date: string, seances: SeanceProgrammee[]): Partie
     if (invitation) recus.push(messageInvitationVerre(invitation.hote, p.joueur.nom, date, plusJours(date, 1), invitation.participants));
   }
 
+  let soireesAmis = 0;
   // sorties prévues ce jour-là (groupes, verres acceptés)
   for (const x of social.sorties.filter(x => x.date === date && !x.proposeParJoueur && x.participants.length)) {
     const groupe = GROUPES.find(g => g.fil === x.fil);
@@ -2337,10 +2346,12 @@ function vieDuJour(p: Partie, date: string, seances: SeanceProgrammee[]): Partie
       journal.push({ date, type: "relation", texte: `${groupe!.titre} : sortie manquée, tu étais en compétition.` });
       continue;
     }
-    gains.push(...x.participants.map(id => ({ id, gain: groupe ? GAIN_SORTIE : GAIN_VERRE })));
+    gains.push(...x.participants.map(id => ({ id, gain: groupe ? GAIN_SORTIE : x.activite ? GAIN_SOIREE_AMIS : GAIN_VERRE })));
+    // une soirée avec son groupe d'amis remonte le moral
+    if (x.activite) soireesAmis++;
     journal.push({
       date, type: "relation",
-      texte: groupe ? `${groupe.titre} : sortie avec ${nomsDe(p, x.participants)}.` : `Verre avec ${nomsDe(p, x.participants)}.`,
+      texte: groupe ? `${groupe.titre} : sortie avec ${nomsDe(p, x.participants)}.` : x.activite ? `Soirée entre amis (${x.activite}) avec ${nomsDe(p, x.participants)}.` : `Verre avec ${nomsDe(p, x.participants)}.`,
     });
     const auteur = membreDe(p, x.participants[0]);
     if (groupe && auteur) {
@@ -2370,7 +2381,9 @@ function vieDuJour(p: Partie, date: string, seances: SeanceProgrammee[]): Partie
     }
   }
 
-  const q = recevoir({ ...p, entraineur: suivi, social, journal: [...p.journal, ...journal] }, recus);
+  const q = recevoir({ ...p, entraineur: suivi, social, journal: [...p.journal, ...journal],
+    // une soirée avec son groupe d'amis remonte le moral
+    ...(soireesAmis ? { motivation: borneMotivation((p.motivation ?? MOTIVATION_DEPART) + MORAL_SOIREE_AMIS * soireesAmis) } : {}) }, recus);
   return rapprocher(q, gains, date);
 }
 
@@ -2553,7 +2566,7 @@ export function repondre(p: Partie, id: string, choixId: string): Partie {
     case "invitation-verre":
       if (oui) {
         const social = q.social ?? VIE_INITIALE;
-        q = { ...q, social: { ...social, sorties: [...social.sorties, { date: a.date, type: "verre", fil: m.fil, participants: a.participants }] } };
+        q = { ...q, social: { ...social, sorties: [...social.sorties, { date: a.date, type: "verre", fil: m.fil, participants: a.participants, ...(a.activite ? { activite: a.activite } : {}) }] } };
         suite.push(reponseDe(base, m.de, choisirReponse(`${id}|oui`, ["Super ! Je t'envoie l'adresse 🍻", "Cool, à demain !", "Top 😄"]), p.date, apres, `${id}|reponse`));
       } else suite.push(reponseDe(base, m.de, "Pas de souci, une prochaine fois !", p.date, apres, `${id}|reponse`));
       break;
@@ -3511,6 +3524,8 @@ function proposerDeplacement(p: Partie, date: string): Partie {
 
 /** chance, chaque lundi, qu'un membre propose un tournoi proche au joueur */
 export const CHANCE_PROPOSITION_TOURNOI = 0.3;
+/** en plus, pour un joueur qui fait partie d'un groupe d'amis */
+export const BONUS_PROPOSITION_AMIS = 0.15;
 
 /**
  * un membre qui apprécie le joueur (partenaire possible) lui propose de
@@ -3519,7 +3534,9 @@ export const CHANCE_PROPOSITION_TOURNOI = 0.3;
  * attente
  */
 function proposerTournoiEntreMembres(p: Partie, date: string): Partie {
-  if (aleaDeCle(`${p.graine}|${date}|proposition`) >= CHANCE_PROPOSITION_TOURNOI) return p;
+  // dans un groupe d'amis, on se propose des tournois plus souvent
+  const amis = new Set(amisDe(p, ID_JOUEUR));
+  if (aleaDeCle(`${p.graine}|${date}|proposition`) >= CHANCE_PROPOSITION_TOURNOI + (amis.size ? BONUS_PROPOSITION_AMIS : 0)) return p;
   const enAttente = (p.messages ?? []).some(m => m.action?.type === "voyage" && !m.reponse && !reponseExpiree(m, date));
   const bientot = p.inscriptions.some(i => { const t = tournoiDe(p, i.tournoiId); return !!t && t.date >= date && t.date <= plusJours(date, 21); });
   if (enAttente || bientot) return p;
@@ -3534,7 +3551,10 @@ function proposerTournoiEntreMembres(p: Partie, date: string): Partie {
     }
   }
   if (!idees.length) return p;
-  const { t, d, m } = idees[Math.floor(aleaDeCle(`${p.graine}|${date}|idee`) * idees.length)];
+  // ses amis d'abord, s'ils ont une idée
+  const entreAmis = idees.filter(x => amis.has(x.m.id));
+  const choix = entreAmis.length ? entreAmis : idees;
+  const { t, d, m } = choix[Math.floor(aleaDeCle(`${p.graine}|${date}|idee`) * choix.length)];
   return recevoir(p, [messagePropositionTournoi(m, p.joueur.nom, { id: t.id, nom: libelleTournoi(t), date: t.date }, NOMS_DISCIPLINES[d], date)]);
 }
 
@@ -3963,13 +3983,17 @@ export const SONDAGE_JOURS_AVANT_FIN = 4;
 
 const dernierJourDuMois = (date: string) => { const d = new Date(`${date.slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return d.toISOString().slice(0, 10); };
 
-/** les séances d'un créneau dans le mois qui suit une date (hors trêve) */
+/** une date tombe-t-elle pendant une saison (entre septembre et fin juin) ? */
+const dansUneSaison = (d: string) => { const m = Number(d.slice(5, 7)); return m <= 6 || m >= 9; };
+
+/** les séances d'un créneau dans le mois qui suit une date (hors trêve et hors saison) */
 export function seancesDuMoisSuivant(creneauId: string, date: string): string[] {
   const c = CRENEAUX_GAB.find(x => x.id === creneauId);
   if (!c) return [];
   const debut = plusJours(dernierJourDuMois(date), 1), fin = dernierJourDuMois(debut);
   const dates: string[] = [];
-  for (let d = debut; d <= fin; d = plusJours(d, 1)) if (jourSemaine(d) === c.jour && !enTreve(d)) dates.push(d);
+  // pas de séance hors saison (le club ferme l'été)
+  for (let d = debut; d <= fin; d = plusJours(d, 1)) if (jourSemaine(d) === c.jour && !enTreve(d) && dansUneSaison(d)) dates.push(d);
   return dates;
 }
 
@@ -4215,4 +4239,87 @@ export function participantsVerreIC(p: Partie, date: string, auteur: MembreClub,
   // au plus un extérieur : un ami proche d'un participant
   const ami = venus.flatMap(id => amisDe(p, id)).find(id => id !== ID_JOUEUR && !venus.includes(id) && !membreDe(p, id)?.jeune && aleaDeCle(`${cle}|${id}|ami`) < VERRE_IC.ami);
   return [...venus.slice(0, VERRE_IC.max - (ami ? 1 : 0)), ...(ami ? [ami] : [])];
+}
+
+// ---------------------------------------------------------------- vie du groupe d'amis
+
+/** affinité gagnée avec chacun lors d'une soirée de son groupe d'amis, moral d'une telle soirée et d'une séance avec ses amis */
+export const GAIN_SOIREE_AMIS = 6;
+export const MORAL_SOIREE_AMIS = 3;
+export const MORAL_SEANCE_AMIS = 0.5;
+/** chance, chaque lundi, qu'un de ses groupes d'amis propose une soirée */
+export const CHANCE_SOIREE_AMIS = 0.35;
+
+/** ce qu'un groupe d'amis propose, selon la saison */
+function activiteDuGroupe(date: string, cle: string): string {
+  const mois = Number(date.slice(5, 7));
+  const choix = [...["un resto", "une soirée jeux", "un ciné", "un bowling", "un apéro chez moi"], ...(mois >= 5 && mois <= 7 ? ["un barbecue", "un pique-nique au parc"] : []), ...(mois === 12 || mois <= 2 ? ["une raclette"] : [])];
+  return choix[Math.floor(aleaDeCle(cle) * choix.length)];
+}
+
+/**
+ * chaque lundi, l'un des groupes d'amis du joueur propose parfois une soirée
+ * pour le vendredi ou le samedi : un membre du groupe la lance sur le fil du
+ * groupe, ceux qui sont libres viennent
+ */
+function proposerSortieEntreAmis(p: Partie, date: string): Partie {
+  const siens = cerclesDe(p).filter(c => c.includes(ID_JOUEUR));
+  for (const [k, c] of siens.entries()) {
+    const cle = `${p.graine}|${date}|soiree-amis|${k}`;
+    if (aleaDeCle(cle) >= CHANCE_SOIREE_AMIS) continue;
+    const dateSortie = plusJours(date, aleaDeCle(`${cle}|jour`) < 0.5 ? 4 : 5);
+    if (enTreve(dateSortie) || occupeLeSoir(p, dateSortie) || planDuJour(p, dateSortie).tableau) continue;
+    const membres = c.filter(id => id !== ID_JOUEUR).map(id => membreDe(p, id)).filter((m): m is MembreClub => !!m && !equipeJoueLe(p, m.equipe, dateSortie));
+    if (membres.length < 2) continue;
+    const hote = membres[Math.floor(aleaDeCle(`${cle}|hote`) * membres.length)];
+    const participants = [hote.id, ...membres.filter(m => m.id !== hote.id && aleaDeCle(`${cle}|${m.id}`) < 0.7).map(m => m.id)];
+    const base = filCercle(p, c);
+    if ((p.messages ?? []).some(m => m.fil === base.fil && m.action?.type === "invitation-verre" && (m.action as { date: string }).date === dateSortie)) continue;
+    return recevoir(p, [messageSortieEntreAmis(base, hote, activiteDuGroupe(dateSortie, `${cle}|activite`), date, dateSortie, participants)]);
+  }
+  return p;
+}
+
+// ---------------------------------------------------------------- la ligue, vue du joueur
+
+/**
+ * les autres poules de la division d'une équipe du club, au même stade de la
+ * saison que la sienne (classements simulés, vrais résultats quand on les connaît)
+ */
+export function autresPoules(p: Partie, equipe: number): { division: string; poules: LigneLigue[][] } | null {
+  const ligue = p.interclubs.ligue, po = pouleDeLEquipe(p, equipe);
+  if (!ligue || !po) return null;
+  const poules = ligue.divisions[po.division];
+  if (!poules?.length) return null;
+  const regulieres = po.rencontres.filter(r => !r.phase);
+  const part = regulieres.length ? regulieres.filter(r => r.jouee).length / regulieres.length : 0;
+  const reelles = resultatsReels(ligue);
+  const autres = poules.filter(x => !x.some(e => e.code === codeGab(equipe)));
+  if (!autres.length) return null;
+  return { division: po.division, poules: autres.map(x => classementPartiel(x, ligue.saison, p.graine, reelles, part)) };
+}
+
+/**
+ * fin de saison : ce que devient la division d'une équipe du club, d'après la
+ * ligue de la saison suivante (qui monte, qui descend, qui arrive)
+ */
+export function mouvementsDeDivision(p: Partie, equipe: number): { division: string; montent: string[]; descendent: string[]; arrivent: string[] } | null {
+  const ligue = p.interclubs.ligue, po = pouleDeLEquipe(p, equipe);
+  if (!ligue || !po || !ligue.divisions[po.division]) return null;
+  const niveaux = Object.fromEntries(bilanInterclubs(p.interclubs).map(b => [b.equipe, b.nouvelle]));
+  const suivante = ligueSuivante(ligue, classementsLigue(ligue, p.graine, n => {
+    const q = p.interclubs.poules.find(x => x.equipeGab === n);
+    return q ? classementPouleIC(q).map(l => l.equipe.code ?? "") : null;
+  }), niveaux, p.graine);
+  const ou = new Map(Object.entries(suivante.divisions).flatMap(([d, ps]) => ps.flat().map(e => [e.code, d] as const)));
+  const nom = (e: EquipeLigue) => (numeroGab(e.code) != null ? `GAB ${numeroGab(e.code)}` : e.numero && e.numero > 1 ? `${e.nom} ${e.numero}` : e.nom);
+  const ici = ligue.divisions[po.division].flat();
+  const codesIci = new Set(ici.map(e => e.code));
+  const memeNiveau = (d?: string) => d != null && rangCommun(d) === rangCommun(po.division);
+  return {
+    division: po.division,
+    montent: ici.filter(e => ou.get(e.code) && rangCommun(ou.get(e.code)!) < rangCommun(po.division)).map(nom),
+    descendent: ici.filter(e => !ou.get(e.code) || rangCommun(ou.get(e.code)!) > rangCommun(po.division)).map(nom),
+    arrivent: Object.entries(suivante.divisions).filter(([d]) => memeNiveau(d)).flatMap(([, ps]) => ps.flat()).filter(e => !codesIci.has(e.code)).map(nom),
+  };
 }

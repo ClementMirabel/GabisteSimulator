@@ -122,6 +122,46 @@ export function classementSimule(poule: readonly EquipeLigue[], saison: number, 
   return poule.map((e, i) => ({ e, p: points[i], f: f(i) })).sort((a, b) => b.p - a.p || b.f - a.f).map(x => x.e);
 }
 
+/** une ligne du classement d'une poule de la ligue */
+export interface LigneLigue { equipe: EquipeLigue; joues: number; victoires: number; defaites: number }
+
+/**
+ * le classement d'une poule à un moment de la saison : les journées jouées
+ * dans l'ordre d'un calendrier aller-retour (`part` : la part des journées
+ * déjà jouées, de 0 à 1), avec les vrais résultats quand on les connaît et,
+ * sinon, le même tirage que le classement de fin de saison
+ */
+export function classementPartiel(poule: readonly EquipeLigue[], saison: number, graine: number, reelles: readonly RencontreReelle[], part: number): LigneLigue[] {
+  const forces = poule.map(force);
+  const connues = forces.filter((f): f is number => f != null);
+  const moyenne = connues.length ? connues.reduce((a, b) => a + b, 0) / connues.length : 1500;
+  const f = (i: number) => forces[i] ?? moyenne - 50;
+  // les tours d'un calendrier aller-retour (méthode du cercle)
+  const ids = poule.map((_, i) => i);
+  if (ids.length % 2) ids.push(-1);
+  const tours: [number, number][][] = [];
+  const ordre = [...ids];
+  for (let r = 0; r < ordre.length - 1; r++) {
+    const tour: [number, number][] = [];
+    for (let i = 0; i < ordre.length / 2; i++) {
+      const a = ordre[i], b = ordre[ordre.length - 1 - i];
+      if (a >= 0 && b >= 0) tour.push(r % 2 ? [b, a] : [a, b]);
+    }
+    tours.push(tour);
+    ordre.splice(1, 0, ordre.pop()!);
+  }
+  const tous = [...tours, ...tours.map(t => t.map(([a, b]) => [b, a] as [number, number]))];
+  const joues = Math.round(Math.max(0, Math.min(1, part)) * tous.length);
+  const lignes = poule.map(equipe => ({ equipe, joues: 0, victoires: 0, defaites: 0 }));
+  for (const tour of tous.slice(0, joues)) for (const [i, j] of tour) {
+    const reel = reelles.find(r => r.domicile === poule[i].code && r.exterieur === poule[j].code && r.score);
+    const gagneDomicile = reel ? reel.score![0] > reel.score![1] : aleaDeCle(`${graine}|${saison}|${poule[i].code}|${poule[j].code}|ligue`) < 1 / (1 + 10 ** (-(f(i) - f(j)) / 250));
+    lignes[i].joues++; lignes[j].joues++;
+    lignes[gagneDomicile ? i : j].victoires++; lignes[gagneDomicile ? j : i].defaites++;
+  }
+  return lignes.map((l, i) => ({ l, f: f(i) })).sort((a, b) => b.l.victoires - a.l.victoires || b.f - a.f).map(x => x.l);
+}
+
 /** les vrais résultats connus (saison des données) */
 export const resultatsReels = (ligue: Ligue): RencontreReelle[] =>
   (ligue.saison === REELS.saison - 2026 ? [...(REELS.national ?? []), ...(REELS.region ?? []), ...(REELS.comite ?? [])].flatMap(p => p.rencontres) : []);

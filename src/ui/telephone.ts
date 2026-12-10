@@ -29,7 +29,7 @@ export interface ActionsTelephone {
 const JOURS_SONDAGE = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
 
 /** le sondage de présence, à la WhatsApp : une ligne par séance, cochée si le joueur vient */
-function carteSondage(m: Message, lignes: NonNullable<ReturnType<ActionsTelephone["sondage"]>>): string {
+export function carteSondage(m: Message, lignes: NonNullable<ReturnType<ActionsTelephone["sondage"]>>): string {
   const max = Math.max(1, ...lignes.map(l => l.votes));
   return `<div class="tel-sondage-presence" role="group" aria-label="Sondage de présence">
     ${lignes.map(l => {

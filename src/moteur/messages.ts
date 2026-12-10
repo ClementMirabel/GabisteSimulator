@@ -19,7 +19,7 @@ export type ActionMessage =
   | { type: "plan"; plan: PlanEntrainement }
   | { type: "rejoindre"; groupe: string }
   | { type: "sortie"; groupe: string; date: string }
-  | { type: "invitation-verre"; date: string; hote: string; participants: string[] }
+  | { type: "invitation-verre"; date: string; hote: string; participants: string[]; activite?: string }
   | { type: "depannage"; date: string; equipe: number; renfort?: boolean }
   | { type: "voyage"; tournoiId: string; discipline: string }
   | { type: "creneau"; creneau: string }
@@ -359,6 +359,22 @@ export function messageInvitationVerre(hote: MembreClub, nomJoueur: string, date
     ]),
     choix: [{ id: "oui", libelle: "Carrément 🍻" }, { id: "non", libelle: "Pas demain, désolé" }],
     action: { type: "invitation-verre", date: dateVerre, hote: hote.id, participants },
+  }, cle);
+}
+
+/** une soirée proposée sur le groupe WhatsApp de son groupe d'amis (resto, jeux, ciné, barbecue…) */
+export function messageSortieEntreAmis(base: { fil: string; titreFil: string; canal: "whatsapp" }, hote: MembreClub, activite: string, date: string, dateSortie: string, participants: string[]): Message {
+  const cle = `${dateSortie}|${base.fil}|soiree-amis`;
+  const jour = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"][new Date(dateSortie + "T00:00:00Z").getUTCDay()];
+  return message({
+    date, ...base, de: hote.nom, heure: heureDe(cle, 18, 22),
+    texte: choisirTexte(cle, [
+      `Qui est chaud pour ${activite} ${jour} soir ? 😄`,
+      `${jour[0].toUpperCase()}${jour.slice(1)} soir : ${activite}, ça vous dit ? 🙌`,
+      `On se fait ${activite} ${jour} ? Ça fait longtemps !`,
+    ]),
+    choix: [{ id: "oui", libelle: "J'en suis ! 🙌" }, { id: "non", libelle: "Pas cette fois" }],
+    action: { type: "invitation-verre", date: dateSortie, hote: hote.id, participants, activite },
   }, cle);
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bilanPassage, classementSimule, classementsLigue, codeGab, equipeAuRang, FORMAT_LIGUE, ligueInitiale, ligueSuivante, numeroGab, rangCommun, DIVISIONS_LIGUE, type Ligue } from "./ligue";
+import { bilanPassage, classementPartiel, classementSimule, classementsLigue, codeGab, equipeAuRang, FORMAT_LIGUE, ligueInitiale, ligueSuivante, numeroGab, rangCommun, DIVISIONS_LIGUE, type Ligue } from "./ligue";
 
 describe("la ligue régionale", () => {
   const ligue = ligueInitiale(1)!;
@@ -187,5 +187,16 @@ describe("hiérarchie des équipes d'un club sur plusieurs parties", () => {
         expect(new Set(codes).size).toBe(codes.length);
       }
     }
+  });
+});
+
+describe("la ligue vue du joueur", () => {
+  it("classement partiel : personne n'a joué au départ ; complet, il donne le classement de fin de saison", () => {
+    const l = ligueInitiale(4)!;
+    const poule = l.divisions.R2[0];
+    expect(classementPartiel(poule, l.saison, 4, [], 0).every(x => x.joues === 0)).toBe(true);
+    const complet = classementPartiel(poule, l.saison, 4, [], 1);
+    expect(complet.every(x => x.joues === 2 * (poule.length - 1))).toBe(true);
+    expect(complet.map(x => x.equipe.code)).toEqual(classementSimule(poule, l.saison, 4).map(e => e.code));
   });
 });

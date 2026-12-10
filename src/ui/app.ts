@@ -19,7 +19,7 @@ import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
 import { DISCIPLINES, SEUILS_COTE, classementDeCote, probaVictoire, type Discipline } from "../moteur/niveau.ts";
 import type { Cotes } from "../moteur/cote.ts";
 import {
-  avancerJour, avancerJusquAuTournoi, etatSondage, voterSondage, estTournoiDuDeplacement, candidatsIC, compositionProposeeIC, coequipiersPossibles, definirCompositionEquipe, definirCompositionIC, prochaineRencontreCapitaine, equipeAuTournoi, joueursDeLEquipe, monterEquipe, quitterEquipe, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
+  avancerJour, avancerJusquAuTournoi, etatSondage, voterSondage, estTournoiDuDeplacement, autresPoules, mouvementsDeDivision, candidatsIC, compositionProposeeIC, coequipiersPossibles, definirCompositionEquipe, definirCompositionIC, prochaineRencontreCapitaine, equipeAuTournoi, joueursDeLEquipe, monterEquipe, quitterEquipe, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
   lectureForme, lireFil, modifiable, etatSelection, jouerMatchAvecPlan, adversairesDuProchainMatch, complementariteAvec, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
   conflitsInterclubs, pressionDuProchainMatch, categorieJeune, placerPointJoueur, incarnerMembre, membresIncarnables, classementCircuitJeunes, commencerMatchIC, jouerSetIC, finirMatchEnCoursIC, ficheAdversaireIC, tableauxDeTournoi, rencontreAVenir,
@@ -39,7 +39,7 @@ import { STYLES, STYLES_JEU, styleDeNom, type StyleJeu } from "../moteur/styles.
 import { MOTIVATION_DEPART, humeur } from "../moteur/motivation.ts";
 import { CURSEURS, CURSEURS_PLAN, PLAN_NEUTRE, SEUILS_REPERAGE, type Curseur, type PlanDeJeu } from "../moteur/coaching.ts";
 import { COUT_POINT, POINTS_PAR_NIVEAU, coutPoint, xpPourNiveau } from "../moteur/progression.ts";
-import { boutonTelephone, notifications, panneauTelephone, type EtatTelephone } from "./telephone.ts";
+import { boutonTelephone, carteSondage, notifications, panneauTelephone, type EtatTelephone } from "./telephone.ts";
 import { SEUIL_PLAN, peutDemanderPlan, tauxPresence, SUIVI_INITIAL, DELAI_PLAN } from "../moteur/entraineur.ts";
 import { AFFINITE_SOUTIEN, CONFIANCE_SOUTIEN, MARGE_NIVEAU, MATCHS_SOUTIEN, PRESENCE_SOUTIEN, SEMAINES_TRIMESTRE, TAUX_VICTOIRES_SOUTIEN } from "../moteur/selection.ts";
 import type { Canal, Message } from "../moteur/messages.ts";
@@ -581,7 +581,7 @@ function ongletAccueil(p: Partie): string {
           ${m.objet ? `<h3>${esc(m.objet)}</h3>` : ""}<div class="texte">${esc(m.texte)}</div>${choix}</article>`;
         const groupe = m.fil.startsWith("groupe") || m.fil.startsWith("equipe");
         return `<div class="bulle-lecture ${m.moi ? "moi" : ""}">${groupe && !m.moi ? `<b class="auteur">${esc(m.de)}</b>` : ""}
-          <div class="texte">${esc(m.texte)}</div><span class="heure">${dateCourte(m.date)} ${m.heure}</span></div>${choix}`;
+          <div class="texte">${esc(m.texte)}</div>${(() => { const s = etatSondage(p, m.id); return s ? carteSondage(m, s) : ""; })()}<span class="heure">${dateCourte(m.date)} ${m.heure}</span></div>${choix}`;
       }).join("")}</div>`;
   })() : `<p class="discret">Aucun message pour l'instant.</p>`;
   return `${blocBlessure(p)}
@@ -1357,6 +1357,21 @@ function ongletJoueursClub(p: Partie): string {
   </section>`;
 }
 
+/** les autres poules de la division de l'équipe, au même stade de la saison (ligue simulée) */
+function carteAutresPoules(p: Partie, equipe: number): string {
+  const a = autresPoules(p, equipe);
+  if (!a) return "";
+  const nom = (e: { nom: string; numero?: number }) => (e.numero && e.numero > 1 ? `${e.nom} ${e.numero}` : e.nom);
+  return `<section class="carte autres-poules">
+    <h2>Les autres poules de ${esc(a.division)}</h2>
+    <div class="grille-poules">${a.poules.map((poule, k) => `<table class="table-tournois classement-ic compact">
+      <tr><th class="num">#</th><th>Poule ${k + 1}</th><th class="num">J</th><th class="num">V</th><th class="num">D</th></tr>
+      ${poule.map((l, i) => `<tr><td class="num">${i + 1}</td><td>${esc(nom(l.equipe))}</td><td class="num">${l.joues}</td><td class="num">${l.victoires}</td><td class="num">${l.defaites}</td></tr>`).join("")}
+    </table>`).join("")}</div>
+    <p class="discret">Classements au même stade de la saison que ta poule, simulés d'après la force des équipes (avec les vrais résultats quand on les connaît). Ils décident des adversaires de barrage et des montées et descentes.</p>
+  </section>`;
+}
+
 function ongletInterclubsClub(p: Partie): string {
   const poule = p.interclubs.poules.find(x => x.equipeGab === equipeIC)!;
   const gab = poule.equipes.find(e => e.gab != null)!;
@@ -1393,6 +1408,7 @@ function ongletInterclubsClub(p: Partie): string {
         ${poule.barrage ? `<p><b>Barrages de mai</b> : ${esc(issueBarrage(poule))}</p>` : ""}
         ${poule.finale?.issue && poule.finale.issue !== "non qualifié" ? `<p><b>Phase finale du Top 12</b> : ${poule.finale.issue === "champion" ? "champion de France !" : poule.finale.issue}.</p>` : ""}
       </section>
+      ${carteAutresPoules(p, equipeIC)}
       ${p.capitanat === equipeIC ? carteCompositionCapitaine(p) : ""}
       <section class="carte">
         <h2>Effectif de l'équipe ${equipeIC}</h2>
@@ -1456,7 +1472,9 @@ function carteCompositionCapitaine(p: Partie): string {
 /** la phase en cours d'une division en deux phases */
 function phaseIC(poule: PouleIC, gab: string): string {
   if (poule.groupes) return poule.groupes.montee.includes(gab) ? "Phase 2 · poule de montée · " : "Phase 2 · poule de maintien · ";
-  return poule.phase2 ? "Phase 1 · poule 1A · " : "";
+  // la poule de phase 1 de l'équipe du club (« 1B » : poule B)
+  const groupe = poule.equipes.find(e => e.id === gab)?.groupe;
+  return poule.phase2 ? `Phase 1 · poule ${groupe ? groupe.replace(/^1/, "") : "A"} · ` : "";
 }
 
 const baremeIC = (division: string) => `Un point par match gagné${division === "Top 12" ? " (rencontres de 6 matchs)" : ""} ; sets en 15 points. Barrage ou phase finale à égalité : mixte en or.`;
@@ -2103,6 +2121,14 @@ function bandeauFinDeSaison(p: Partie): string {
   return `<div class="bandeau-fin">
     <div>Fin de la saison ${libelleSaison(p.saison ?? 0)} : classé <b>${p.classements.simple}/${p.classements.double}/${p.classements.mixte}</b> après ${tableaux} tableau${tableaux > 1 ? "x" : ""} joué${tableaux > 1 ? "s" : ""}${p.equipe ? `, en équipe ${p.equipe}` : ""}.</div>
     <ul class="bilan-equipes">${bilanDeSaison(p).map(b => `<li class="${b.evolution === "montée" ? "plus" : b.evolution === "descente" ? "moins" : ""}">Équipe ${b.equipe} : ${b.rang}e sur ${b.nombre} en ${esc(b.division)}${b.evolution === "maintien" ? ", maintien" : ` → ${b.evolution} en ${esc(b.nouvelle)}`}</li>`).join("")}</ul>
+    ${(() => {
+      // la division de son équipe : qui monte, qui descend, qui arrive
+      const m = p.equipe != null ? mouvementsDeDivision(p, p.equipe) : null;
+      if (!m) return "";
+      const liste = (xs: string[]) => (xs.length ? xs.map(esc).join(", ") : "personne");
+      return `<details class="mouvements"><summary>Montées et descentes en ${esc(m.division)}</summary>
+        <p><b>Montent</b> : ${liste(m.montent)}</p><p><b>Descendent</b> : ${liste(m.descendent)}</p><p><b>Arrivent</b> : ${liste(m.arrivent)}</p></details>`;
+    })()}
     <button class="principal" data-action="saison-suivante">Commencer la saison ${libelleSaison((p.saison ?? 0) + 1)} →</button>
   </div>`;
 }

@@ -6,7 +6,7 @@ import { PROFILS_REGIONAUX } from "./regional";
 import { jourSemaine, plusJours } from "./calendrier";
 import type { MembreClub } from "./effectif";
 import { ID_JOUEUR } from "./interclubs";
-import { AFFINITE_CERCLE, PART_AMIS_D_AMIS, avancerJourAuto, cerclesDe, equipesDuClub, gainsDesAmis, lieuDuClub, parDistance, participantsVerreIC, VERRE_IC, incarnerMembre, membresIncarnables, nouvellePartie, refusDuMembre, type Partie } from "./partie";
+import { AFFINITE_CERCLE, PART_AMIS_D_AMIS, avancerJourAuto, cerclesDe, equipesDuClub, gainsDesAmis, lieuDuClub, parDistance, participantsVerreIC, VERRE_IC, incarnerMembre, membresIncarnables, nouvellePartie, refusDuMembre, repondre, type Partie } from "./partie";
 import { PROFIL_D7 } from "./scenarios";
 import { venusAuVerre } from "./social";
 
@@ -163,4 +163,44 @@ describe("lieu des clubs adverses", () => {
     expect(lieuDuClub("XYZ69")).not.toBeNull();
     expect(lieuDuClub("XYZ")).toBeNull();
   });
+});
+
+describe("la vie d'un groupe d'amis", () => {
+  it("intégré à un groupe, le joueur reçoit des propositions de soirée sur son fil ; y aller rapproche et remonte le moral", () => {
+    const p0 = nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, 1);
+    const c = cerclesDe(p0).find(x => x.length >= 4 && x.every(id => !p0.effectif.find(m => m.id === id)?.jeune))!;
+    let p: Partie = { ...p0, cercles: cerclesDe(p0).map(x => (x === c ? [...x, ID_JOUEUR] : x)),
+      relations: { ...p0.relations, ...Object.fromEntries(c.map(id => [id, { affinite: 55, seances: 20, matchs: 0 }])) } };
+    let invitation;
+    while (p.date < "2026-12-15" && !invitation) {
+      p = avancerJourAuto(p);
+      invitation = (p.messages ?? []).find(m => m.fil.startsWith("groupe-cercle-") && m.action?.type === "invitation-verre" && !m.reponse);
+    }
+    expect(invitation).toBeDefined();
+    const a = invitation!.action as { date: string; participants: string[]; activite?: string };
+    expect(a.activite).toBeTruthy();
+    p = repondre(p, invitation!.id, "oui");
+    const avant = Object.fromEntries(a.participants.map(id => [id, p.relations[id]?.affinite ?? 0]));
+    while (p.date <= a.date) p = avancerJourAuto(p);
+    expect(p.journal.some(e => e.date === a.date && /Soirée entre amis/.test(e.texte))).toBe(true);
+    expect(a.participants.some(id => (p.relations[id]?.affinite ?? 0) > avant[id])).toBe(true);
+  }, 300000);
+});
+
+describe("les autres poules et les mouvements de division", () => {
+  it("l'équipe 3 voit l'autre poule de R1 ; en fin de saison, on sait qui monte, qui descend et qui arrive", async () => {
+    const { autresPoules, mouvementsDeDivision } = await import("./partie");
+    let p: Partie = nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, 1);
+    const a = autresPoules(p, 3)!;
+    expect(a.division).toBe("R1");
+    expect(a.poules).toHaveLength(1);
+    expect(a.poules[0].every(l => l.joues === 0)).toBe(true);
+    while (!p.terminee) p = avancerJourAuto(p);
+    expect(autresPoules(p, 3)!.poules[0].every(l => l.joues === 14)).toBe(true);
+    const m = mouvementsDeDivision(p, 3)!;
+    expect(m.division).toBe("R1");
+    expect(m.montent.length).toBeGreaterThan(0);
+    expect(m.descendent.length).toBeGreaterThan(0);
+    expect(m.arrivent.length).toBeGreaterThan(0);
+  }, 300000);
 });
