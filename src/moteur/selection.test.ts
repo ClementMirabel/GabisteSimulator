@@ -19,8 +19,8 @@ const premiereRencontreJouee = (p: Partie) =>
 const faible = () => partie(attributsUniformes(38));
 
 describe("sélection en interclubs", () => {
-  it("on monte d'une équipe à la fois : sans équipe, on vise l'équipe 6", () => {
-    expect(equipeAuDessus(null)).toBe(6);
+  it("on monte d'une équipe à la fois : sans équipe, la dernière (le départemental)", () => {
+    expect(equipeAuDessus(null)).toBe(10);
     expect(equipeAuDessus(3)).toBe(2);
     expect(equipeAuDessus(1)).toBeNull();
   });
@@ -63,8 +63,8 @@ describe("sélection en interclubs", () => {
 
   it("un partenaire de l'équipe du dessus qui apprécie le joueur le fait entrer, si son niveau est proche", () => {
     let p = justeEnDessous();
-    expect(etatSelection(p)).toMatchObject({ proche: true, auDessus: { oui: false } });
-    expect(jusquA(p, "2026-09-03").equipe).toBeNull();
+    // sans soutien, pas l'équipe 6 : au mieux une équipe du départemental
+    expect(jusquA(p, "2026-09-03").equipe ?? 99).toBeGreaterThan(6);
     const coequipier = p.effectif.find(m => m.equipe === 6)!;
     p = { ...p, relations: { [coequipier.id]: { affinite: AFFINITE_SOUTIEN + 5, seances: 30, matchs: 4 } } };
     p = jusquA(p, "2026-09-03");
@@ -86,7 +86,8 @@ describe("sélection en interclubs", () => {
       ...loin, entraineur: { ...SUIVI_INITIAL, confiance: 90, presences: 10, absences: 0 },
       relations: { [coequipier.id]: { affinite: 95, seances: 30, matchs: 10 } },
     }, "2026-09-03");
-    expect(p.equipe).toBeNull();
+    // pas l'équipe 6 : au mieux le départemental
+    expect(p.equipe ?? 99).toBeGreaterThan(6);
   });
 
   /** en équipe 6, niveau proche de l'équipe 5 (par le double) mais sous ses titulaires du simple 2 et du mixte 2 */

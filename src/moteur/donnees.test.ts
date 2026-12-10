@@ -17,7 +17,9 @@ describe("effectif réel", () => {
       expect(effectif[i].genre).toBe(m.genre);
       if (!m.anonyme) {
         expect(effectif[i].nom).toBe(m.nom);
-        expect(effectif[i].equipe).toBe(m.equipe);
+        // les équipes 1 à 6 des données ; les autres membres adultes complètent le départemental (7 à 10)
+        if (m.equipe != null) expect(effectif[i].equipe).toBe(m.equipe);
+        else expect(effectif[i].equipe == null || effectif[i].equipe! >= 7).toBe(true);
       }
       DISCIPLINES.forEach((d, j) => {
         const reelle = m.anonyme ? 0 : m.cotes[j];
@@ -26,7 +28,7 @@ describe("effectif réel", () => {
         else expect(classementsMembre(effectif[i])[d]).toBe(m.classements[j]);
       });
     });
-    expect(new Set(effectif.map(m => m.equipe).filter(e => e !== null))).toEqual(new Set([1, 2, 3, 4, 5, 6]));
+    expect(new Set(effectif.map(m => m.equipe).filter(e => e !== null))).toEqual(new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
   });
 
   it("un profil privé reste anonyme : nom fictif, ni équipe ni catégorie réelle", () => {

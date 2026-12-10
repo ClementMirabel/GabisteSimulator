@@ -37,11 +37,12 @@ describe("saisons suivantes", () => {
     expect(p.terminee).toBe(false);
     expect(p.equipe).toBe(fin1.equipe);
     expect(p.etat.attributs).toEqual(fin1.etat.attributs);
-    expect(p.palmares).toHaveLength(6);
+    expect(p.palmares).toHaveLength(10);
     for (const b of bilan) expect(p.interclubs.poules.find(x => x.equipeGab === b.equipe)!.division).toBe(b.nouvelle);
     // tout se joue dans la nouvelle saison, le week-end pour les interclubs
     expect(p.calendrier.every(t => t.date >= debutSaison(1) && t.date <= finSaison(1))).toBe(true);
-    for (const po of p.interclubs.poules) for (const r of po.rencontres) expect([0, 6]).toContain(jourSemaine(r.date));
+    // le week-end pour les interclubs, en semaine le soir au départemental
+    for (const po of p.interclubs.poules) for (const r of po.rencontres) expect(po.codes?.length === 5 ? [1, 2, 3, 4, 5] : [0, 6]).toContain(jourSemaine(r.date));
     expect(p.messages!.some(m => /C'est reparti pour la saison 2027-2028/.test(m.objet ?? ""))).toBe(true);
     expect(p.messages!.at(-1)!.objet).toMatch(/Saison 2027-2028 : les dates à retenir/);
     p = jouerSaison(p);

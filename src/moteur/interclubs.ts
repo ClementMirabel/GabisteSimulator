@@ -68,6 +68,8 @@ export type CodeMatchIC = "SH1" | "SH2" | "SD1" | "SD2" | "DH1" | "DD1" | "DX1" 
 export const CODES_IC: readonly CodeMatchIC[] = ["SH1", "SH2", "SD1", "SD2", "DH1", "DD1", "DX1", "DX2"];
 /** les 6 matchs d'une rencontre de Top 12 */
 export const CODES_TOP12: readonly CodeMatchIC[] = ["SH1", "SD1", "DH1", "DD1", "DX1", "DX2"];
+/** les divisions départementales de l'Isère (D2 à D4) : 5 matchs, en semaine le soir */
+export const CODES_DEPARTEMENTAL: readonly CodeMatchIC[] = ["SH1", "SD1", "DH1", "DD1", "DX1"];
 /** un match d'une rencontre : les codes ordinaires, ou le « mixte en or » (MO) qui départage une égalité */
 export type CodeMatch = CodeMatchIC | "MO";
 
@@ -226,10 +228,19 @@ export const DIVISIONS: readonly Division[] = [
   { equipe: 4, division: "R2", libelle: "Interclubs régionaux AURA · Régionale 2 B", nombre: 8, dates: DIMANCHES_REGION, series: ["R5", "R6", "R6", "D7"], villes: VILLES_REGION, barrages: WEEKEND_BARRAGES },
   { equipe: 5, division: "R3", libelle: "Interclubs régionaux AURA · Régionale 3 D", nombre: 6, dates: ["2026-10-04", "2026-11-08", "2026-12-20", "2027-01-31", "2027-04-04"], series: ["R6", "D7", "D7", "D8"], villes: VILLES_REGION, barrages: WEEKEND_BARRAGES },
   { equipe: 6, division: "PR2", libelle: "Interclubs Comité 38 · Pré-Régionale PR2", nombre: 4, dates: ["2026-10-04", "2026-11-08", "2026-12-20"], series: ["D7", "D8", "D8", "D9"], villes: VILLES_REGION.slice(0, 11), phase2: DATES_COMITE_PHASE2 },
+  // le départemental (ICBaD) : rencontres de 5 matchs en semaine, le soir, chez l'équipe qui reçoit
+  { equipe: 7, division: "D2", libelle: "Interclubs Comité 38 · Départementale 2, groupe D", nombre: 5, series: ["D8", "D9", "P10", "P11"], villes: VILLES_REGION.slice(0, 11), codes: [...CODES_DEPARTEMENTAL],
+    dates: ["2026-10-12", "2026-10-15", "2026-11-09", "2026-11-26", "2026-11-30", "2026-12-14", "2027-01-04", "2027-01-06", "2027-01-18", "2027-02-01", "2027-03-01", "2027-03-15", "2027-03-30"] },
+  { equipe: 8, division: "D3", libelle: "Interclubs Comité 38 · Départementale 3, groupe H", nombre: 6, series: ["D9", "P10", "P11", "P12"], villes: VILLES_REGION.slice(0, 11), codes: [...CODES_DEPARTEMENTAL],
+    dates: ["2026-10-12", "2026-10-28", "2026-11-05", "2026-11-16", "2026-11-19", "2026-11-23", "2026-11-27", "2026-11-30", "2026-12-01", "2026-12-07", "2026-12-09", "2026-12-14", "2027-01-04", "2027-01-18", "2027-02-01", "2027-03-01", "2027-03-15", "2027-03-29"] },
+  { equipe: 9, division: "D4", libelle: "Interclubs Comité 38 · Départementale 4, groupe B", nombre: 5, series: ["P10", "P11", "P12", "NC"], villes: VILLES_REGION.slice(0, 11), codes: [...CODES_DEPARTEMENTAL],
+    dates: ["2026-10-29", "2026-11-10", "2026-11-17", "2026-11-19", "2026-11-24", "2026-12-01", "2026-12-15", "2026-12-16", "2027-01-04", "2027-01-18", "2027-02-01", "2027-03-01", "2027-03-15", "2027-03-30"] },
+  { equipe: 10, division: "D4", libelle: "Interclubs Comité 38 · Départementale 4, groupe C", nombre: 5, series: ["P10", "P11", "P12", "NC"], villes: VILLES_REGION.slice(0, 11), codes: [...CODES_DEPARTEMENTAL],
+    dates: ["2026-10-16", "2026-10-30", "2026-11-10", "2026-11-19", "2026-11-27", "2026-12-03", "2026-12-07", "2026-12-11", "2027-01-04", "2027-01-18", "2027-02-01", "2027-03-01", "2027-03-15", "2027-03-30"] },
 ];
 
 /** l'échelle des divisions, de la plus haute à la plus basse */
-export const ECHELLE = ["Élite 1", "Élite 2", "N1", "N2", "N3", "PN", "R1", "R2", "R3", "PR1", "PR2", "D1"] as const;
+export const ECHELLE = ["Élite 1", "Élite 2", "N1", "N2", "N3", "PN", "R1", "R2", "R3", "PR1", "PR2", "D1", "D2", "D3", "D4"] as const;
 /** une division : l'échelle à partir de 2027-2028, et le Top 12 de 2026-2027 (au niveau de l'Élite 1) */
 export type NiveauIC = (typeof ECHELLE)[number] | "Top 12";
 /** « Top 12 » (2026-2027) : au niveau de l'Élite 1 ; « PR » (anciennes sauvegardes) : la PR2 */
@@ -240,6 +251,8 @@ export const DIVISIONS_JIFF = ["Top 12", "Élite 1", "Élite 2", "N1"];
 const SAMEDIS_NATIONAUX = SAMEDIS_N2;
 const DATES_R3 = ["2026-10-04", "2026-11-08", "2026-12-20", "2027-01-31", "2027-04-04"];
 const DATES_COMITE = ["2026-10-04", "2026-11-08", "2026-12-20"];
+/** les soirs de rencontre du départemental, quand on ne connaît pas le vrai calendrier (des lundis, d'octobre à mars) */
+const SOIRS_DEPARTEMENTAL = ["2026-10-12", "2026-11-02", "2026-11-16", "2026-11-30", "2026-12-14", "2027-01-11", "2027-01-25", "2027-02-08", "2027-03-01", "2027-03-15", "2027-03-29"];
 
 /** format de chaque division (saison 2026-2027 ; décalé pour les saisons suivantes) */
 const FORMATS: Record<NiveauIC, Omit<Division, "equipe" | "division">> = {
@@ -257,6 +270,9 @@ const FORMATS: Record<NiveauIC, Omit<Division, "equipe" | "division">> = {
   PR1: { libelle: "Interclubs Comité 38 · Pré-Régionale PR1", nombre: 4, dates: DATES_COMITE, series: ["R6", "D7", "D7", "D8"], villes: VILLES_REGION.slice(0, 11), phase2: DATES_COMITE_PHASE2, barrages: WEEKEND_BARRAGES },
   PR2: { libelle: "Interclubs Comité 38 · Pré-Régionale PR2", nombre: 4, dates: DATES_COMITE, series: ["D7", "D8", "D8", "D9"], villes: VILLES_REGION.slice(0, 11), phase2: DATES_COMITE_PHASE2 },
   D1: { libelle: "Interclubs Comité 38 · Départementale 1", nombre: 4, dates: DATES_COMITE, series: ["D8", "D9", "D9", "P10"], villes: VILLES_REGION.slice(0, 11) },
+  D2: { libelle: "Interclubs Comité 38 · Départementale 2", nombre: 6, dates: SOIRS_DEPARTEMENTAL, series: ["D8", "D9", "P10", "P11"], villes: VILLES_REGION.slice(0, 11), codes: [...CODES_DEPARTEMENTAL] },
+  D3: { libelle: "Interclubs Comité 38 · Départementale 3", nombre: 6, dates: SOIRS_DEPARTEMENTAL, series: ["D9", "P10", "P11", "P12"], villes: VILLES_REGION.slice(0, 11), codes: [...CODES_DEPARTEMENTAL] },
+  D4: { libelle: "Interclubs Comité 38 · Départementale 4", nombre: 6, dates: SOIRS_DEPARTEMENTAL, series: ["P10", "P11", "P12", "NC"], villes: VILLES_REGION.slice(0, 11), codes: [...CODES_DEPARTEMENTAL] },
 };
 
 /** la division d'une équipe du club pour une saison : format de l'échelle, dates décalées */

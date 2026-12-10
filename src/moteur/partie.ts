@@ -66,7 +66,7 @@ import {
   GAIN_SORTIE, GAIN_VERRE, GROUPES, VIE_INITIALE, invitationVerre, membresDuGroupe, participantsSortie, sortieProposee, venusAuVerre,
   type VieSociale,
 } from "./social.ts";
-import { ajusterEquipes, classementsMembre, completerPartenairesHabituels, effectifReel, evoluerEffectif, valeurIC, type MembreClub } from "./effectif.ts";
+import { NOMBRE_EQUIPES, ajusterEquipes, classementsMembre, completerEquipesDepartementales, completerPartenairesHabituels, effectifReel, evoluerEffectif, valeurIC, type MembreClub } from "./effectif.ts";
 import {
   CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, affecterCreneaux, alignerCreneauxSurCercles, seuilPartenaireAvec, estomper, gainSelonGeneration, journeeEnPaire, presentsAuCreneau, renforcer, rencontresDeSeance, synergie,
   type Relations,
@@ -2909,8 +2909,23 @@ const capitaineDe = (p: Partie, equipe: number): MembreClub | undefined => (p.ca
   : p.effectif.find(m => m.equipe === equipe && m.capitaine) ?? p.effectif.filter(m => m.equipe === equipe).sort((a, b) => valeurIC(b) - valeurIC(a))[0]);
 
 /** où en est le joueur pour l'équipe du dessus : utile à l'interface comme à l'examen hebdomadaire */
+/**
+ * sans équipe, l'équipe visée : la meilleure, de la 6 à la dernière, dont il dépasse un titulaire de son genre,
+ * ou dont son niveau est proche avec un soutien (un partenaire de l'équipe, l'entraîneur) ; sinon celle dont il
+ * est proche ; sinon la dernière (une joueuse D7 vise le départemental)
+ */
+function equipeViseeSansEquipe(effectif: readonly MembreClub[], cotes: Cotes, genre: Genre, soutenu: (n: number) => boolean = () => false): number {
+  // seulement les équipes qui existent (une ancienne sauvegarde n'a pas encore le départemental)
+  const candidates = Array.from({ length: NOMBRE_EQUIPES - 5 }, (_, k) => 6 + k).filter(n => n === 6 || effectif.some(m => m.equipe === n));
+  return candidates.find(n => auDessusDesTitulaires(cotes, titulairesVises(effectif, n, genre)).oui || (niveauProche(cotes, effectif, n, genre) && soutenu(n)))
+    ?? candidates.find(n => niveauProche(cotes, effectif, n, genre)) ?? candidates[candidates.length - 1];
+}
+
 export function etatSelection(p: Partie) {
-  const visee = equipeAuDessus(p.equipe);
+  const coachSoutient = entraineurSoutient((p.entraineur ?? SUIVI_INITIAL).confiance, tauxPresence(p.entraineur ?? SUIVI_INITIAL));
+  const visee = p.equipe == null
+    ? equipeViseeSansEquipe(p.effectif, p.cotes, p.joueur.genre, n => coachSoutient || !!partenaireSoutien(p.effectif, n, p.relations ?? {}))
+    : equipeAuDessus(p.equipe);
   if (visee == null) return null;
   const suivi = p.selection ?? SELECTION_INITIALE;
   const titulaires = titulairesVises(p.effectif, visee, p.joueur.genre);
@@ -3093,7 +3108,7 @@ function annoncerComposition(p: Partie, date: string): Partie {
 
 /** à l'arrivée, un classement déjà au-dessus d'un titulaire de l'équipe 6 vaut un trimestre (la saison passée) */
 function selectionALArrivee(effectif: MembreClub[], cotes: Cotes, genre: Genre): SuiviSelection {
-  const visee = equipeAuDessus(null)!;
+  const visee = equipeViseeSansEquipe(effectif, cotes, genre);
   const auDessus = auDessusDesTitulaires(cotes, titulairesVises(effectif, visee, genre)).oui;
   return { equipeVisee: visee, semainesAuDessus: auDessus ? SEMAINES_TRIMESTRE - 1 : 0 };
 }
@@ -3269,7 +3284,9 @@ export function saisonSuivante(p: Partie): Partie {
   const bilan = bilanInterclubs(p.interclubs);
   const niveaux = Object.fromEntries(bilan.map(b => [b.equipe, b.nouvelle]));
   // les équipes restent les mêmes, à un échange près entre équipes voisines
-  const reparti = affecterCreneaux(ajusterEquipes(evoluerEffectif(h, p.effectif)), p.graine + saison);
+  // une ancienne sauvegarde sans équipes départementales : elles se forment à la rentrée
+  const avecDepartemental = p.effectif.some(m => (m.equipe ?? 0) >= 7) ? p.effectif : completerEquipesDepartementales(p.effectif, m => !/^m\d+$/.test(m.id) || DONNEES_CLUB.membres[Number(m.id.slice(1)) - 1]?.anonyme !== true);
+  const reparti = affecterCreneaux(ajusterEquipes(evoluerEffectif(h, avecDepartemental)), p.graine + saison);
   // les cercles sont recalculés (équipes et âges changent) ; le joueur garde sa place dans ceux qui ressemblent aux siens
   const cerclesBruts = cerclesDuClub(reparti, p.graine + saison);
   const effectif = alignerCreneauxSurCercles(reparti, cerclesBruts, p.graine + saison);

@@ -37,3 +37,43 @@ describe("jouabilité : départ, créneaux pour tous, rentrée", () => {
     expect(nomDuSucces("Champion régional", "homme")).toBe("Champion régional");
   });
 });
+
+describe("le départemental : équipes 7 à 10", () => {
+  it("les vraies poules d'ICBaD : D2, D3, deux D4 ; 5 matchs, en semaine le soir", async () => {
+    const { genererInterclubs } = await import("./interclubs");
+    const { creerHasard } = await import("./hasard");
+    const { jourSemaine } = await import("./calendrier");
+    const ic = genererInterclubs(creerHasard(3));
+    expect(ic.poules.map(po => po.division)).toEqual(["N2", "PN", "R1", "R2", "R3", "PR2", "D2", "D3", "D4", "D4"]);
+    for (const po of ic.poules.filter(x => x.equipeGab >= 7)) {
+      expect(po.codes).toEqual(["SH1", "SD1", "DH1", "DD1", "DX1"]);
+      expect(po.rencontres.every(r => jourSemaine(r.date) >= 1 && jourSemaine(r.date) <= 5)).toBe(true);
+    }
+  });
+
+  it("une joueuse D7 entre au départemental dès la rentrée et y joue ses rencontres", async () => {
+    const { PROFIL_D7 } = await import("./scenarios");
+    const { avancerJourAuto } = await import("./partie");
+    let p = nouvellePartie({ nom: "Test F", genre: "femme", attributs: PROFIL_D7 }, 1);
+    while (p.date < "2027-01-31") p = avancerJourAuto(p);
+    expect(p.equipe ?? 0).toBeGreaterThanOrEqual(7);
+    expect(p.resultats.filter(r => r.interclubs).length).toBeGreaterThan(0);
+  }, 120000);
+});
+
+describe("une ancienne sauvegarde, sans le départemental", () => {
+  it("la saison se termine sans lui ; il se forme à la rentrée suivante, avec ses joueurs", async () => {
+    const { avancerJourAuto, saisonSuivante } = await import("./partie");
+    const neuve = nouvellePartie({ nom: "Test F", genre: "femme", attributs: attributsDeDepart("femme") }, 2);
+    let p = {
+      ...neuve,
+      effectif: neuve.effectif.map(m => ((m.equipe ?? 0) >= 7 ? { ...m, equipe: null } : m)),
+      interclubs: { ...neuve.interclubs, poules: neuve.interclubs.poules.filter(po => po.equipeGab <= 6) },
+    };
+    while (!p.terminee) p = avancerJourAuto(p);
+    expect(p.equipe == null || p.equipe <= 6).toBe(true);
+    p = saisonSuivante(p);
+    expect(p.interclubs.poules.map(po => po.equipeGab)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    for (const n of [7, 8, 9, 10]) expect(p.effectif.filter(m => m.equipe === n).length).toBeGreaterThanOrEqual(6);
+  }, 180000);
+});

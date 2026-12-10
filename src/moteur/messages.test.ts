@@ -40,7 +40,8 @@ describe("téléphone", () => {
     const habitues = p.effectif.filter(m => m.creneaux?.includes("mardi"));
     p = { ...p, relations: Object.fromEntries(habitues.map(m => [m.id, { affinite: 39, seances: 10, matchs: 0 }])) };
     p = avancerSemaine(p);
-    const whatsapp = p.messages!.filter(m => m.canal === "whatsapp" && !m.id.includes("connaissance") && habitues.some(h => h.id === m.fil));
+    // (sans les messages de sélection : un capitaine du départemental peut aussi l'intégrer à son équipe)
+    const whatsapp = p.messages!.filter(m => m.canal === "whatsapp" && !m.id.includes("connaissance") && !m.id.includes("selection") && habitues.some(h => h.id === m.fil));
     expect(whatsapp.length).toBeGreaterThan(0);
     // le seuil est passé à la séance ; l'estompe de fin de semaine peut le faire repasser juste en dessous
     for (const m of whatsapp) expect(p.relations[m.fil].affinite).toBeGreaterThanOrEqual(SEUIL_PARTENAIRE - ESTOMPE_HEBDO);

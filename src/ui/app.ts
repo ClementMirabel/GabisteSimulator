@@ -2189,9 +2189,10 @@ function blocPalmares(p: Partie): string {
   const palmares = p.palmares ?? [];
   if (!palmares.length) return "";
   const saisons = [...new Set(palmares.map(x => x.saison))].sort((a, b) => b - a);
+  const numeros = [...new Set(palmares.map(x => x.equipe))].sort((a, b) => a - b);
   return `<section class="carte"><h2>Palmarès des équipes</h2>
-    <table class="table-tournois"><tr><th>Saison</th>${[1, 2, 3, 4, 5, 6].map(n => `<th>Équipe ${n}</th>`).join("")}</tr>
-    ${saisons.map(s => `<tr><td>${libelleSaison(s)}</td>${[1, 2, 3, 4, 5, 6].map(n => {
+    <table class="table-tournois"><tr><th>Saison</th>${numeros.map(n => `<th>Équipe ${n}</th>`).join("")}</tr>
+    ${saisons.map(s => `<tr><td>${libelleSaison(s)}</td>${numeros.map(n => {
       const b = palmares.find(x => x.saison === s && x.equipe === n);
       return `<td>${b ? `${esc(b.division)} · ${b.rang}e${b.evolution === "montée" ? " ↑" : b.evolution === "descente" ? " ↓" : ""}` : "–"}</td>`;
     }).join("")}</tr>`).join("")}</table></section>`;

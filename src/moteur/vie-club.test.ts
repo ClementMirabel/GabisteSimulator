@@ -102,7 +102,8 @@ describe("entraîneur moins mécanique", () => {
   it("présent à chaque mardi sans jamais répondre, on plafonne sous la recommandation", () => {
     let p = partie();
     while (!p.terminee) p = avancerSemaine(p);
-    expect(p.entraineur!.confiance).toBeGreaterThan(SEUIL_PLAN);
+    // autour du seuil du plan de jeu (quelques mardis pris par les interclubs du départemental ne comptent pas), sous la recommandation
+    expect(p.entraineur!.confiance).toBeGreaterThan(SEUIL_PLAN - 3);
     expect(p.entraineur!.confiance).toBeLessThan(65);
   });
 });

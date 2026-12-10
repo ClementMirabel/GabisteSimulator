@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EFFECTIF_EQUIPE, NOMBRE_EQUIPES, classementsMembre, composerEquipes, genererEffectif, valeurIC } from "./effectif";
+import { EFFECTIF_EQUIPE, NOMBRE_EQUIPES, effectifDeLEquipe, classementsMembre, composerEquipes, genererEffectif, valeurIC } from "./effectif";
 import { creerHasard } from "./hasard";
 import { CODES_IC, DIVISIONS, avancerBarrages, bilanInterclubs, classementPoule, composer, genererInterclubs, jouerRencontres, limiterNonJiff, mixteEnOr, pointsRencontre, preparerPhase2, suiteDuCalendrier, type Interclubs, type MatchIC, type RencontreIC, type NiveauIC, type PouleIC } from "./interclubs";
 import { DISCIPLINES } from "./niveau";
@@ -17,10 +17,11 @@ describe("effectif du club", () => {
     expect(effectif.filter(m => m.genre === "femme").length).toBe(131);
   });
 
-  it("6 équipes de 6 hommes et 5 femmes, de la plus forte à la plus faible", () => {
+  it("10 équipes de la plus forte à la plus faible : 6 hommes et 5 femmes, puis 4 et 4 au départemental", () => {
+    expect(EFFECTIF_EQUIPE).toEqual({ homme: 6, femme: 5 });
     for (let e = 1; e <= NOMBRE_EQUIPES; e++) {
-      expect(effectif.filter(m => m.equipe === e && m.genre === "homme")).toHaveLength(EFFECTIF_EQUIPE.homme);
-      expect(effectif.filter(m => m.equipe === e && m.genre === "femme")).toHaveLength(EFFECTIF_EQUIPE.femme);
+      expect(effectif.filter(m => m.equipe === e && m.genre === "homme")).toHaveLength(effectifDeLEquipe(e, "homme"));
+      expect(effectif.filter(m => m.equipe === e && m.genre === "femme")).toHaveLength(effectifDeLEquipe(e, "femme"));
     }
     const moyenne = (e: number) => { const xs = effectif.filter(m => m.equipe === e).map(valeurIC); return xs.reduce((a, b) => a + b, 0) / xs.length; };
     for (let e = 1; e < NOMBRE_EQUIPES; e++) expect(moyenne(e)).toBeGreaterThan(moyenne(e + 1));
@@ -50,7 +51,8 @@ describe("compositions et rencontres", () => {
       for (const e of poule.equipes) {
         const siennes = poule.rencontres.filter(r => r.domicile === e.id || r.exterieur === e.id);
         expect(siennes).toHaveLength(2 * (div.nombre - 1));
-        expect(siennes.filter(r => r.domicile === e.id)).toHaveLength(div.nombre - 1);
+        // au départemental, le vrai calendrier ne répartit pas toujours les réceptions à parts égales
+        if (!div.codes || div.codes.length !== 5) expect(siennes.filter(r => r.domicile === e.id)).toHaveLength(div.nombre - 1);
       }
       expect(poule.rencontres.every(r => div.dates.includes(r.date))).toBe(true);
     }
@@ -62,7 +64,8 @@ describe("saison d'interclubs", () => {
     let p = nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, 4);
     while (!p.terminee) p = avancerSemaine(p);
     for (const poule of p.interclubs.poules) {
-      expect(poule.rencontres.every(r => r.jouee && r.score && r.score[0] + r.score[1] === 8)).toBe(true);
+      // 8 matchs par rencontre (6 en Top 12, 5 au départemental)
+      expect(poule.rencontres.every(r => r.jouee && r.score && r.score[0] + r.score[1] === (poule.codes?.length ?? 8))).toBe(true);
       const cl = classementPoule(poule);
       expect(cl.every(l => l.joues === 2 * (cl.length - 1))).toBe(true);
     }

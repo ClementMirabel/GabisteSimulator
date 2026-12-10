@@ -86,7 +86,9 @@ export function genererEffectif(h: Hasard): MembreClub[] {
  */
 export function effectifReel(h: Hasard, membres: readonly MembreReel[] = DONNEES_CLUB.membres): MembreClub[] {
   const ids = new Map(membres.flatMap((m, i) => (m.anonyme ? [] : [[m.nom, `m${i + 1}`] as const])));
-  return membres.map((m, i) => {
+  // un profil privé ne reçoit pas d'équipe (ni réelle, ni départementale)
+  const publics = new Set(membres.flatMap((m, i) => (m.anonyme ? [] : [`m${i + 1}`])));
+  return completerEquipesDepartementales(membres.map((m, i) => {
     const cotes = {} as Cotes, niveau = {} as Cotes;
     DISCIPLINES.forEach((d, j) => {
       const serie = CLASSEMENTS.includes(m.classements[j]) ? m.classements[j] : "P12";
@@ -107,7 +109,7 @@ export function effectifReel(h: Hasard, membres: readonly MembreReel[] = DONNEES
       ...(!m.anonyme && m.partenaire && ids.has(m.partenaire) ? { partenaireHabituel: ids.get(m.partenaire)! } : {}),
       ...(!m.anonyme && m.habitudes ? { horsRegion: m.habitudes.horsRegion } : {}),
     };
-  });
+  }), m => publics.has(m.id));
 }
 
 export const classementsMembre = (m: { cotes: Cotes; genre: Genre }): Record<Discipline, Classement> =>
@@ -119,18 +121,49 @@ export function valeurIC(m: { cotes: Cotes }): number {
   return (a + b) / 2;
 }
 
-/** joueurs par équipe d'interclubs : 6 hommes et 5 femmes */
+/** joueurs par équipe d'interclubs (rencontres de 8 matchs) : 6 hommes et 5 femmes */
 export const EFFECTIF_EQUIPE: Record<Genre, number> = { homme: 6, femme: 5 };
-export const NOMBRE_EQUIPES = 6;
+/** au départemental (rencontres de 5 matchs) : 4 hommes et 4 femmes */
+export const EFFECTIF_EQUIPE_DEPARTEMENTALE: Record<Genre, number> = { homme: 4, femme: 4 };
+/** les équipes du club : de la N2 (1) à la D4 (9 et 10) ; à partir de la 7e, le départemental */
+export const NOMBRE_EQUIPES = 10;
+export const PREMIERE_DEPARTEMENTALE = 7;
+export const effectifDeLEquipe = (n: number, genre: Genre) => (n >= PREMIERE_DEPARTEMENTALE ? EFFECTIF_EQUIPE_DEPARTEMENTALE : EFFECTIF_EQUIPE)[genre];
+
+/** le numéro d'équipe du i-ème joueur (par valeur décroissante) d'un genre */
+function equipeDuRang(i: number, genre: Genre, premiere = 1): number | null {
+  let reste = i;
+  for (let n = premiere; n <= NOMBRE_EQUIPES; n++) {
+    if (reste < effectifDeLEquipe(n, genre)) return n;
+    reste -= effectifDeLEquipe(n, genre);
+  }
+  return null;
+}
 
 /** répartit les meilleurs joueurs du club dans les équipes, par valeur décroissante */
 export function composerEquipes(effectif: MembreClub[]): MembreClub[] {
   const equipes = new Map<string, number>();
   for (const genre of ["homme", "femme"] as Genre[]) {
     const tri = effectif.filter(m => m.genre === genre).sort((a, b) => valeurIC(b) - valeurIC(a));
-    tri.slice(0, NOMBRE_EQUIPES * EFFECTIF_EQUIPE[genre]).forEach((m, i) => equipes.set(m.id, Math.floor(i / EFFECTIF_EQUIPE[genre]) + 1));
+    tri.forEach((m, i) => { const n = equipeDuRang(i, genre); if (n != null) equipes.set(m.id, n); });
   }
   return effectif.map(m => ({ ...m, equipe: equipes.get(m.id) ?? null }));
+}
+
+/**
+ * les équipes départementales (7 à 10) : parmi les adultes sans équipe, les meilleurs par valeur, 4 hommes
+ * et 4 femmes par équipe (les vraies compositions d'ICBaD ne sont pas reprises) ; un membre plus fort que le
+ * plus faible de l'équipe 6 ne joue pas les interclubs (il serait dans une équipe du dessus) : la hiérarchie
+ * des valeurs d'équipes est respectée
+ */
+export function completerEquipesDepartementales(effectif: MembreClub[], admis: (m: MembreClub) => boolean = () => true): MembreClub[] {
+  const equipes = new Map<string, number>();
+  for (const genre of ["homme", "femme"] as Genre[]) {
+    const plafond = Math.min(...effectif.filter(m => m.genre === genre && m.equipe != null && m.equipe < PREMIERE_DEPARTEMENTALE).map(valeurIC), Infinity);
+    effectif.filter(m => m.genre === genre && m.equipe == null && !m.jeune && admis(m) && valeurIC(m) <= plafond).sort((a, b) => valeurIC(b) - valeurIC(a))
+      .forEach((m, i) => { const n = equipeDuRang(i, genre, PREMIERE_DEPARTEMENTALE); if (n != null) equipes.set(m.id, n); });
+  }
+  return equipes.size ? effectif.map(m => (equipes.has(m.id) ? { ...m, equipe: equipes.get(m.id)! } : m)) : effectif;
 }
 
 /**

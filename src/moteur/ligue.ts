@@ -387,7 +387,7 @@ export function ligueSuivante(ligue: Ligue, classements: Record<string, EquipeLi
 }
 
 /** le rang d'une division dans l'échelle commune aux deux formules (le Top 12 au niveau de l'Élite 1) */
-export const rangCommun = (d: string): number => (d === "Top 12" ? 0 : ["Élite 1", "Élite 2", "N1", "N2", "N3", "PN", "R1", "R2", "R3", "PR1", "PR2", "D1"].indexOf(d));
+export const rangCommun = (d: string): number => (d === "Top 12" ? 0 : ["Élite 1", "Élite 2", "N1", "N2", "N3", "PN", "R1", "R2", "R3", "PR1", "PR2", "D1", "D2", "D3", "D4"].indexOf(d));
 
 /** le passage d'une saison à l'autre, division par division : celles qui restent, montent, descendent, sortent de la ligue, et celles qui arrivent */
 export interface BilanDivision { division: string; avant: number; restent: number; montent: number; descendent: number; sortent: number; apres: number; arrivent: number }

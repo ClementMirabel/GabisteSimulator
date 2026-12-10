@@ -113,7 +113,7 @@ Quelques repères pour bien démarrer :
 • Le lundi (19h45, avec Elwenn) et le jeudi (19h30, avec Maud), le Collectif progression accueille tous les niveaux : encadré une semaine sur deux, jeu libre l'autre semaine.
 • Le midi, du lundi au vendredi, le jeu libre à la halle Clemenceau permet de taper quelques volants entre midi et deux.
 • Le mercredi (à partir de R5) et le jeudi (à partir de N3), Jordan, notre directeur sportif, mène des entraînements plus exigeants : les entraîneurs te les proposeront quand tu monteras.
-• Nos six équipes d'interclubs, de la N2 à la Pré-Régionale, recrutent chaque saison : on suit les tournois de chacun.
+• Nos dix équipes d'interclubs, de la N2 au départemental (les équipes 7 à 10 jouent en semaine, le soir), recrutent chaque saison : on suit les tournois de chacun.
 
 Tu arrives classé${accord(genre, "", "e")} ${classements} : il y a de quoi faire ! Les inscriptions aux tournois ouvrent trois mois avant, pense à regarder le calendrier.
 
