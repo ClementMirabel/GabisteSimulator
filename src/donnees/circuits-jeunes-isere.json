@@ -1,0 +1,335 @@
+{
+ "source": "Comité Isère Badminton, livret « Les circuits jeunes Isère 2026-2027 » (badminton-isere.fr/guide)",
+ "saison": "2026-2027",
+ "tdj": [
+  {
+   "date": "2026-09-26",
+   "ville": "Meylan",
+   "lat": 45.209,
+   "lon": 5.78,
+   "club": "BCM38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2026-10-03",
+   "ville": "Morestel",
+   "lat": 45.679,
+   "lon": 5.469,
+   "club": "BDC38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2026-11-08",
+   "ville": "L'Isle-d'Abeau",
+   "lat": 45.62,
+   "lon": 5.23,
+   "club": "BCIA38",
+   "disciplines": [
+    "simple",
+    "double"
+   ]
+  },
+  {
+   "date": "2026-11-14",
+   "ville": "Voiron",
+   "lat": 45.364,
+   "lon": 5.589,
+   "club": "BPV38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2026-11-22",
+   "ville": "Vienne",
+   "lat": 45.525,
+   "lon": 4.874,
+   "club": "CBV38",
+   "disciplines": [
+    "double"
+   ]
+  },
+  {
+   "date": "2026-11-22",
+   "ville": "Le Touvet",
+   "lat": 45.358,
+   "lon": 5.95,
+   "club": "TBC38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2026-12-05",
+   "ville": "Échirolles",
+   "lat": 45.145,
+   "lon": 5.716,
+   "club": "EB38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2027-01-30",
+   "ville": "Beaurepaire",
+   "lat": 45.338,
+   "lon": 5.049,
+   "club": "BBAD38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2027-02-27",
+   "ville": "L'Isle-d'Abeau",
+   "lat": 45.62,
+   "lon": 5.23,
+   "club": "BCIA38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2027-03-07",
+   "ville": "La Mure",
+   "lat": 44.902,
+   "lon": 5.787,
+   "club": "BIM38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2027-03-13",
+   "ville": "Voreppe",
+   "lat": 45.294,
+   "lon": 5.636,
+   "club": "BCV38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2027-03-27",
+   "ville": "La Tour-du-Pin",
+   "lat": 45.566,
+   "lon": 5.444,
+   "club": "BCVT38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2027-04-03",
+   "ville": "Crolles",
+   "lat": 45.284,
+   "lon": 5.884,
+   "club": "ACB38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2027-05-01",
+   "ville": "Échirolles",
+   "lat": 45.145,
+   "lon": 5.716,
+   "club": "EB38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2027-05-02",
+   "ville": "Vienne",
+   "lat": 45.525,
+   "lon": 4.874,
+   "club": "CBV38",
+   "disciplines": [
+    "double"
+   ]
+  },
+  {
+   "date": "2027-05-22",
+   "ville": "Villard-Bonnot",
+   "lat": 45.248,
+   "lon": 5.889,
+   "club": "GVB38",
+   "disciplines": [
+    "double"
+   ]
+  },
+  {
+   "date": "2027-06-06",
+   "ville": "Grenoble",
+   "lat": 45.188,
+   "lon": 5.724,
+   "club": "GAB38",
+   "disciplines": [
+    "double"
+   ]
+  },
+  {
+   "date": "2027-06-20",
+   "ville": "Tignieu-Jameyzieu",
+   "lat": 45.737,
+   "lon": 5.188,
+   "club": "BCT38",
+   "disciplines": [
+    "simple",
+    "double"
+   ]
+  }
+ ],
+ "promo": [
+  {
+   "date": "2026-11-07",
+   "ville": "Vinay",
+   "lat": 45.209,
+   "lon": 5.405,
+   "club": "LFDV38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2026-11-15",
+   "ville": "Saint-Siméon-de-Bressieux",
+   "lat": 45.33,
+   "lon": 5.264,
+   "club": "SSB38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2026-11-28",
+   "ville": "Meylan",
+   "lat": 45.209,
+   "lon": 5.78,
+   "club": "BCM38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2026-12-05",
+   "ville": "Beaurepaire",
+   "lat": 45.338,
+   "lon": 5.049,
+   "club": "BBAD38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2027-01-24",
+   "ville": "Grenoble",
+   "lat": 45.188,
+   "lon": 5.724,
+   "club": "GAB38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2027-02-06",
+   "ville": "La Tour-du-Pin",
+   "lat": 45.566,
+   "lon": 5.444,
+   "club": "BCVT38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2027-02-07",
+   "ville": "Sassenage",
+   "lat": 45.205,
+   "lon": 5.663,
+   "club": "SBC38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2027-03-06",
+   "ville": "Vinay",
+   "lat": 45.209,
+   "lon": 5.405,
+   "club": "LFDV38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2027-03-06",
+   "ville": "Le Touvet",
+   "lat": 45.358,
+   "lon": 5.95,
+   "club": "TBC38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2027-03-13",
+   "ville": "Morestel",
+   "lat": 45.679,
+   "lon": 5.469,
+   "club": "BDC38",
+   "disciplines": [
+    "simple",
+    "double"
+   ]
+  },
+  {
+   "date": "2027-03-28",
+   "ville": "Pontcharra",
+   "lat": 45.434,
+   "lon": 6.016,
+   "club": "BB38",
+   "disciplines": [
+    "simple"
+   ]
+  },
+  {
+   "date": "2027-05-22",
+   "ville": "La Tour-du-Pin",
+   "lat": 45.566,
+   "lon": 5.444,
+   "club": "BCVT38",
+   "disciplines": [
+    "double"
+   ]
+  }
+ ],
+ "cdj": [
+  {
+   "date": "2027-01-16",
+   "ville": "Voiron",
+   "lat": 45.364,
+   "lon": 5.589,
+   "club": "CD38",
+   "disciplines": [
+    "simple",
+    "double"
+   ]
+  },
+  {
+   "date": "2027-03-20",
+   "ville": "Voiron",
+   "lat": 45.364,
+   "lon": 5.589,
+   "club": "CD38",
+   "disciplines": [
+    "simple",
+    "mixte"
+   ]
+  }
+ ]
+}

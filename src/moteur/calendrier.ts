@@ -5,7 +5,7 @@
  */
 import { rangClassement, type Classement } from "./classements.ts";
 import type { TypeCompetition } from "./cote.ts";
-import type { TournoiEquipesRegional, TournoiRecurrent, TournoiReel, TournoiRegional } from "./donnees.ts";
+import type { EtapeJeunes, TournoiEquipesRegional, TournoiRecurrent, TournoiReel, TournoiRegional } from "./donnees.ts";
 import { CLASSEMENTS } from "./classements.ts";
 import { aleaDeCle } from "./club.ts";
 import { choisir, creerHasard, entier, type Hasard } from "./hasard.ts";
@@ -47,7 +47,7 @@ export interface Tournoi {
   /** règlement particulier : écart maximal de classement entre les deux joueurs d'une paire (en séries) */
   ecartMaxPaire?: number;
   /** tournoi jeunes : son circuit (départemental, régional, national) */
-  jeunes?: "TDJ" | "TRJ" | "CEJ" | "France" | "autre";
+  jeunes?: "TDJ" | "Promo" | "CDJ" | "TRJ" | "CEJ" | "France" | "autre";
   /** organisé par le GAB : le joueur y est à domicile */
   gab?: boolean;
   /** tournoi d'une journée : tous les tableaux le samedi (0) ou le dimanche (1) */
@@ -271,6 +271,8 @@ export function genererCalendrier(
   regional: { tournois: readonly TournoiRegional[]; equipes: readonly TournoiEquipesRegional[] } = { tournois: [], equipes: [] },
   /** samedis des week-ends d'interclubs régionaux : pas de tournoi au-dessus de D7 */
   weekendsIC: readonly string[] = [],
+  /** les vrais circuits jeunes de l'Isère : ils remplacent les TDJ reconstitués d'après l'historique du club */
+  jeunesIsere?: { tdj: readonly EtapeJeunes[]; promo: readonly EtapeJeunes[]; cdj: readonly EtapeJeunes[] },
 ): Tournoi[] {
   const tournois: Tournoi[] = [];
   if (regional.tournois.length) {
@@ -285,9 +287,11 @@ export function genererCalendrier(
     }
   }
   // les tournois récurrents de l'historique du club qui ne sont pas déjà au calendrier (jeunes, nationaux lointains…), édition à jour
-  const recurrentsPlaces = placerRecurrents(h, recurrents.filter(r => !reels.some(x => x.nom.includes(r.nom)) && !tournois.some(t => memeTournoi(t.nom, r.nom))), saison, tournois.length);
+  const recurrentsPlaces = placerRecurrents(h, recurrents.filter(r => !reels.some(x => x.nom.includes(r.nom)) && !tournois.some(t => memeTournoi(t.nom, r.nom))
+    && !(jeunesIsere && circuitJeunes(r.nom) === "TDJ")), saison, tournois.length);
+  const jeunes = jeunesIsere ? placerCircuitsJeunes(h, jeunesIsere, saison) : [];
   const equipes = regional.equipes.length ? placerEquipesRegionaux(h, regional.equipes, saison) : genererTournoisEquipes(h, saison);
-  return [...tournois, ...recurrentsPlaces, ...genererNationaux(h, saison), ...genererSoirees(h, saison), ...equipes]
+  return [...tournois, ...recurrentsPlaces, ...jeunes, ...genererNationaux(h, saison), ...genererSoirees(h, saison), ...equipes]
     // un nom de tournoi du GAB ne suffit pas (« Tournoi des bonnes résolutions » existe ailleurs) : il faut qu'il soit à Grenoble
     .map(t => (!t.gab && organiseParLeGab(t.nom) && t.ville === "Grenoble" ? { ...t, gab: true } : t))
     // certains organisateurs limitent l'écart de classement dans les paires (règlement particulier) : deux séries au plus
@@ -431,6 +435,31 @@ function placerRecurrents(h: Hasard, recurrents: readonly TournoiRecurrent[], sa
     const inscrits = Object.fromEntries(t.disciplines.map(d => [d, taille])) as Partial<Record<Discipline, number>>;
     return [{ ...t, jeunes, series: [...GROUPES_SERIES.flat()].sort((a, b) => rangClassement(a) - rangClassement(b)), inscrits, capacite: { ...inscrits }, gros: false, complet: {} }];
   });
+}
+
+/**
+ * les circuits jeunes de l'Isère (livret du comité 2026-2027), une journée chacun, tableaux par catégorie :
+ * TDJ38 pour les jeunes classés (P à R), Promo 38 jusqu'à D9, Coupe départementale jeunes à partir d'un
+ * niveau intermédiaire. Les saisons suivantes, chaque étape revient au même jour de la semaine, 52 semaines plus tard.
+ */
+function placerCircuitsJeunes(h: Hasard, c: { tdj: readonly EtapeJeunes[]; promo: readonly EtapeJeunes[]; cdj: readonly EtapeJeunes[] }, saison: number): Tournoi[] {
+  const tousLesRangs = [...GROUPES_SERIES.flat()].sort((a, b) => rangClassement(a) - rangClassement(b));
+  const entre = (bas: Classement, haut: Classement) => tousLesRangs.filter(s => rangClassement(s) >= rangClassement(bas) && rangClassement(s) <= rangClassement(haut));
+  const circuits: { etapes: readonly EtapeJeunes[]; jeunes: "TDJ" | "Promo" | "CDJ"; nom: (e: EtapeJeunes, i: number) => string; series: Classement[]; taille: number }[] = [
+    { etapes: c.tdj, jeunes: "TDJ", nom: e => `TDJ38 ${e.ville}`, series: entre("P12", "R4"), taille: 10 },
+    { etapes: c.promo, jeunes: "Promo", nom: e => `Promo 38 ${e.ville}`, series: entre("NC", "D9"), taille: 8 },
+    { etapes: c.cdj, jeunes: "CDJ", nom: (_, i) => `Coupe départementale jeunes, ${i ? "2e" : "1re"} journée`, series: entre("P11", "R4"), taille: 8 },
+  ];
+  return circuits.flatMap(({ etapes, jeunes, nom, series, taille }) => etapes.flatMap((e, i): Tournoi[] => {
+    const jour = plusJours(e.date, 364 * saison);
+    const dimanche = jourSemaine(jour) === 0;
+    const samedi = dimanche ? plusJours(jour, -1) : jour;
+    if (enTreve(jour) || jour > finSaison(saison)) return [];
+    const reel: TournoiReel = { nom: nom(e, i), date: samedi, ville: e.ville, lat: e.lat, lon: e.lon, joueursClub: entier(h, 1, 6), disciplines: [...e.disciplines], series, unJour: dimanche ? 1 : 0 };
+    const t = genererTournoi(h, samedi, 3000 + i + (jeunes === "TDJ" ? 0 : jeunes === "Promo" ? 100 : 200), reel);
+    const inscrits = Object.fromEntries(t.disciplines.map(d => [d, taille])) as Partial<Record<Discipline, number>>;
+    return [{ ...t, jeunes, series, inscrits, capacite: { ...inscrits }, gros: false, complet: {}, ...(e.club === "GAB38" ? { gab: true } : {}) }];
+  }));
 }
 
 /** circuit jeunes d'un tournoi, d'après son nom */

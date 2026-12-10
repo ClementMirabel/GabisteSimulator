@@ -154,7 +154,8 @@ describe("finale du circuit départemental jeunes", () => {
     p = { ...p, joueur: { ...p.joueur, age: 15 } };
     const derniere = p.calendrier.filter(t => t.jeunes === "TDJ").map(t => t.date).sort().at(-1)!;
     while (p.date <= plusJours(derniere, 9) && !p.messages!.some(m => m.action?.type === "finale-jeunes")) {
-      p = { ...avancerJourAuto(p), circuitsJeunes: { TDJ: 200 } };
+      // 18 étapes : de quoi être devant presque tout le monde
+      p = { ...avancerJourAuto(p), circuitsJeunes: { TDJ: 600 } };
     }
     expect(classementCircuitJeunes(p)!.rang).toBeLessThanOrEqual(6);
     const convocation = p.messages!.find(m => m.action?.type === "finale-jeunes")!;

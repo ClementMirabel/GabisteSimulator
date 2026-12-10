@@ -3,7 +3,7 @@ import {
   DEBUT_SAISON, FIN_SAISON, GRENOBLE, VILLES, clotureInscriptions, dateDuTableau, distanceKm, enTreve, genererCalendrier, jourSemaine, libelleTournoi,
   memeTournoi, ouvertureInscriptions, plusJours, remplissage, samediDeLaSemaine, seriesDesNiveaux, type Tournoi,
 } from "./calendrier";
-import { CALENDRIER_REGIONAL } from "./donnees";
+import { CALENDRIER_REGIONAL, CIRCUITS_JEUNES_ISERE } from "./donnees";
 import { weekendsInterclubsRegionaux } from "./interclubs";
 import { creerHasard } from "./hasard";
 
@@ -99,5 +99,27 @@ describe("règles d'organisation du calendrier réel", () => {
       const meme = ra.veterans === rb.veterans && ra.disciplines.some(d => rb.disciplines.includes(d)) && communes >= Math.min(a.series.length, b.series.length) / 2;
       expect(meme, `${a.nom} / ${b.nom} le ${a.date}`).toBe(false);
     }
+  });
+});
+
+describe("circuits jeunes de l'Isère", () => {
+  it("le vrai calendrier du comité : 18 TDJ38, 12 Promo 38, 2 journées de coupe, à leur date ; au même jour de la semaine l'année suivante", () => {
+    const cal = genererCalendrier(creerHasard(1), [], 0, [{ nom: "Circuit Jeune Départemental 38 - TDJ38 Voiron", jourDeSaison: 60, saison: 2024, joueursClub: 3, disciplines: [] } as never], undefined, [], CIRCUITS_JEUNES_ISERE);
+    const de = (j: string) => cal.filter(t => t.jeunes === j);
+    expect(de("TDJ").length).toBe(18);
+    expect(de("Promo").length).toBe(12);
+    expect(de("CDJ").length).toBe(2);
+    // l'ancien TDJ reconstitué d'après l'historique a disparu
+    expect(cal.filter(t => /Circuit Jeune Départemental/.test(t.nom))).toHaveLength(0);
+    const meylan = de("TDJ").find(t => t.ville === "Meylan")!;
+    expect(meylan.date).toBe("2026-09-26");
+    expect(meylan.unJour).toBe(0);
+    const isle = de("TDJ").find(t => t.date === "2026-11-07" && t.ville === "L'Isle-d'Abeau")!;
+    expect(isle.unJour).toBe(1);
+    expect(isle.disciplines).toEqual(["simple", "double"]);
+    expect(de("Promo").every(t => t.series.at(-1) === "D9")).toBe(true);
+    expect(de("TDJ").find(t => t.ville === "Grenoble")?.gab).toBe(true);
+    const suivante = genererCalendrier(creerHasard(1), [], 1, [], undefined, [], CIRCUITS_JEUNES_ISERE);
+    expect(suivante.filter(t => t.jeunes === "TDJ").some(t => t.ville === "Meylan" && t.date === "2027-09-25")).toBe(true);
   });
 });

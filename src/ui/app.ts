@@ -859,7 +859,9 @@ function ongletEntrainement(p: Partie): string {
 // ---------------------------------------------------------------- onglet Tournois
 
 const LIBELLES_CIRCUIT: Record<NonNullable<Tournoi["jeunes"]>, string> = {
-  TDJ: "Tournoi départemental jeunes : circuit de l'Isère, des points à chaque étape",
+  TDJ: "TDJ38, trophée départemental jeunes : pour les jeunes déjà classés (P à R), juge-arbitre, tableaux par catégorie, des points de circuit à chaque étape",
+  Promo: "Promo 38 : pour les jeunes débutants et intermédiaires (jusqu'à D9), sans juge-arbitre, tableaux par catégorie",
+  CDJ: "Coupe départementale jeunes : deux journées à Voiron, à partir d'un niveau intermédiaire, deux tableaux à chaque fois",
   TRJ: "Trophée régional jeunes (ligue AURA) : de Minibad à Cadet, cadets R6 minimum (D7 chez les filles)",
   CEJ: "Circuit élite jeunes (national) : sur sélection de l'entraîneur",
   France: "Championnats de France jeunes : sur sélection",

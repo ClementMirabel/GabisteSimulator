@@ -39,7 +39,7 @@ import { ECART_TALENT, POINTS_PAR_NIVEAU, avancerJourJoueur, nouveauJoueur, plac
 import { complementarite, styleDeNom, styleProche, talentsDuStyle, type StyleJeu } from "./styles.ts";
 import { MOTIVATION, MOTIVATION_BASSE, MOTIVATION_DEPART, MOTIVATION_HABITUELLE, MOTIVATION_HAUTE, RETOUR_PAR_JOUR, SEUIL_ROUTINE, borneMotivation, effetMatch, multiplicateurXp } from "./motivation.ts";
 import { chargeDe, type SeanceProgrammee } from "./seances.ts";
-import { CALENDRIER_REGIONAL, DONNEES_CLUB } from "./donnees.ts";
+import { CALENDRIER_REGIONAL, CIRCUITS_JEUNES_ISERE, DONNEES_CLUB } from "./donnees.ts";
 import { attraitDuClub, coordonneesDuLieu, departementsAutourDe, enAura, lieuDuClub, lieuDuTournoi } from "./geographie.ts";
 export { coordonneesDuLieu, lieuDuClub } from "./geographie.ts";
 import { amisDans, amisRegionaux, cerclesDuClub, grapheDuClub } from "./reseau.ts";
@@ -591,7 +591,7 @@ const formatClassements = (c: Record<Discipline, Classement>) => `${c.simple}/${
 export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
   if (options.profil) options = { ...options, attributs: attributsDuProfil(options.attributs, options.profil) };
   const h = creerHasard(graine);
-  const calendrier = genererCalendrier(h, DONNEES_CLUB.tournois, 0, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL, weekendsInterclubsRegionaux(0));
+  const calendrier = genererCalendrier(h, DONNEES_CLUB.tournois, 0, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL, weekendsInterclubsRegionaux(0), CIRCUITS_JEUNES_ISERE);
   // les cercles d'amis (d'après les données, pas les créneaux) ; les amis s'entraînent ensemble
   const avecCreneaux = affecterCreneaux(effectifReel(h), graine);
   const cercles = cerclesDuClub(avecCreneaux, graine);
@@ -1556,7 +1556,7 @@ function tirer(h: Hasard, p: Partie, t: Tournoi, d: Discipline, choix: ChoixPart
   // circuit jeunes : des jeunes du territoire du circuit (Isère pour un TDJ, la ligue pour un TRJ), pas les adversaires adultes du club
   // les autres : surtout des clubs proches du lieu du tournoi (un gros tournoi attire de plus loin)
   const lieu = lieuDuTournoi(t);
-  const departements = t.jeunes === "TDJ" ? ["38"] : t.jeunes === "TRJ" || t.jeunes === "CEJ" ? DEPARTEMENTS_AURA : departementsAutourDe(lieu, t.gros);
+  const departements = t.jeunes === "TDJ" || t.jeunes === "Promo" || t.jeunes === "CDJ" ? ["38"] : t.jeunes === "TRJ" || t.jeunes === "CEJ" ? DEPARTEMENTS_AURA : departementsAutourDe(lieu, t.gros);
   const c = composerTableau(h, d, p.joueur.genre, t.series, t.inscrits[d] ?? 12, partenaire ? [p.cotes[d], partenaire.cote] : [p.cotes[d]],
     // les membres du club ne viennent que comme membres (avec le sigle du club), jamais tirés de la réserve sous un ancien club
     // tournoi jeunes : les jeunes de sa catégorie (tableaux par catégorie), du territoire du circuit
@@ -3214,7 +3214,7 @@ export function saisonSuivante(p: Partie): Partie {
     }), niveaux, p.graine)
     : null;
   const interclubs = genererInterclubs(h, niveaux, saison, ligue);
-  const calendrier = genererCalendrier(h, [], saison, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL, weekendsInterclubsRegionaux(saison));
+  const calendrier = genererCalendrier(h, [], saison, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL, weekendsInterclubsRegionaux(saison), CIRCUITS_JEUNES_ISERE);
   // l'été estompe un peu les relations et la confiance de l'entraîneur
   let relations = p.relations ?? {};
   for (let i = 0; i < 8; i++) relations = estomper(relations);
@@ -3807,8 +3807,8 @@ function qualifierFinaleJeunes(p: Partie, date: string): Partie {
   if (p.finaleJeunes === saison || !categorieJeune(p) || !(p.circuitsJeunes?.TDJ)) return p;
   const etapes = p.calendrier.filter(t => t.jeunes === "TDJ").sort((a, b) => a.date.localeCompare(b.date));
   if (!etapes.length) return p;
-  // la finale : mi-juin, et au moins deux semaines après la dernière étape (avant la fin de saison)
-  const auPlusTot = samediProche(plusJours(etapes.at(-1)!.date, 14));
+  // la finale : mi-juin, et au moins une semaine après la dernière étape (avant la fin de saison)
+  const auPlusTot = samediProche(plusJours(etapes.at(-1)!.date, 7));
   const finale = [samediProche(dateDeSaison("2027-06-12", saison)), auPlusTot].sort().at(-1)!;
   if (etapes.some(t => t.date >= date) || date > plusJours(finale, -5) || finale > finSaison(saison)) return p;
   const c = classementCircuitJeunes(p)!;
@@ -3841,7 +3841,7 @@ export function completerCalendrier(p: Partie): Partie {
   // un calendrier complet a des tournois jusqu'aux dernières semaines de la saison
   if (dernier >= plusJours(fin, -21)) return p;
   const debut = [dernier, p.date].sort().at(-1)!;
-  const ajouts = genererCalendrier(creerHasard(p.graine ^ (0x7ca1 + saison)), [], saison, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL, weekendsInterclubsRegionaux(saison))
+  const ajouts = genererCalendrier(creerHasard(p.graine ^ (0x7ca1 + saison)), [], saison, DONNEES_CLUB.tournoisRecurrents, CALENDRIER_REGIONAL, weekendsInterclubsRegionaux(saison), CIRCUITS_JEUNES_ISERE)
     .filter(t => t.date > debut && t.date <= fin)
     .map(t => ({ ...t, id: `complement-${t.id}` }));
   return ajouts.length ? { ...p, calendrier: [...p.calendrier, ...ajouts].sort((a, b) => a.date.localeCompare(b.date)) } : p;
