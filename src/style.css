@@ -984,3 +984,8 @@ button.placer:disabled { background: var(--surface-2); color: var(--discret); }
 .programme .jour { min-height: 0; }
 .programme details.donnees { margin-top: 0.5rem; }
 @media (max-width: 600px) { .jours { grid-template-columns: repeat(2, minmax(0, 1fr)); } .impact .chiffre { min-width: 6rem; } }
+
+/* titres de champion */
+.statut.titre { background: #b8860b; color: #fff; }
+.titre-gagne { margin: 0.4rem 0; padding: 0.4rem 0.6rem; border-radius: 3px; background: color-mix(in srgb, #d4a017 22%, transparent); font-weight: 700; }
+.pastille.titre { background: #d4a017; color: #fff; }

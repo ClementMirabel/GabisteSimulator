@@ -84,7 +84,7 @@ export interface Succes {
 /** points d'un succès ordinaire, et d'un succès difficile */
 export const POINTS_SUCCES = 5;
 export const POINTS_SUCCES_DIFFICILE = 10;
-const DIFFICILES = new Set(["battre-N2", "battre-N1", "exploit-10", "titre", "trente-tableaux", "classe-N3", "sans-set-perdu"]);
+const DIFFICILES = new Set(["battre-N2", "battre-N1", "exploit-10", "titre", "champion-departemental", "champion-regional", "trente-tableaux", "classe-N3", "sans-set-perdu"]);
 
 /** ce que l'on sait au moment de vérifier les succès */
 export interface ContexteSucces {
@@ -96,6 +96,8 @@ export interface ContexteSucces {
   teteDeSerie?: number;
   tableauxJoues: number;
   meilleurClassement: Classement;
+  /** titre gagné ce jour-là : vainqueur de la première série d'un championnat */
+  titre?: "departemental" | "regional";
 }
 
 const SERIES_A_BATTRE: Classement[] = ["R6", "R5", "R4", "N3", "N2", "N1"];
@@ -113,6 +115,8 @@ const SUCCES_SANS_POINTS: readonly (Omit<Succes, "points"> & { test: (c: Context
   { id: "sortie-poule", nom: "Sortie de poule", description: "Se qualifier pour le tableau final", test: c => !!c.stade && c.stade !== "poule" },
   { id: "finale", nom: "Première finale", description: "Atteindre une finale", test: c => c.stade === "finale" || c.stade === "vainqueur" },
   { id: "titre", nom: "Premier titre", description: "Remporter un tableau", test: c => c.stade === "vainqueur" },
+  { id: "champion-departemental", nom: "Champion départemental", description: "Remporter la première série d'un championnat départemental", test: c => c.titre === "departemental" },
+  { id: "champion-regional", nom: "Champion régional", description: "Remporter la première série d'un championnat régional", test: c => c.titre === "regional" },
   {
     id: "sans-set-perdu", nom: "Intouchable", description: "Remporter un tableau d'au moins 5 matchs sans perdre un set",
     test: c => c.stade === "vainqueur" && c.matchsDuJour.length >= 5 && c.matchsDuJour.every(m => m.victoire && m.sets.every(([a, b]) => a > b)),

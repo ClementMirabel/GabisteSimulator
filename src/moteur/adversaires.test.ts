@@ -43,3 +43,15 @@ describe("adversaires tirés de la base régionale", () => {
     expect(elite.simple.every(a => profilRegional(a.noms[0])?.categorie === "cadet")).toBe(true);
   });
 });
+
+describe("titres de champion", () => {
+  it("le vainqueur de la première série d'un championnat est champion : titre accordé, succès débloqué", async () => {
+    const { nomDuTitre } = await import("./partie");
+    const { succesDebloques } = await import("./succes");
+    expect(nomDuTitre(tournoi({ veterans: true, competition: "championnat-departemental" }), "simple", "homme", "departemental")).toBe("Champion départemental vétérans de simple");
+    expect(nomDuTitre(tournoi({ jeunes: "autre", competition: "championnat-regional" }), "double", "femme", "regional")).toBe("Championne régionale jeunes de double");
+    const base = { tousLesMatchs: [], matchsDuJour: [], stade: "vainqueur", tableauxJoues: 3, meilleurClassement: "D7" as const };
+    expect(succesDebloques([], { ...base, titre: "regional" }).map(s => s.id)).toContain("champion-regional");
+    expect(succesDebloques([], base).map(s => s.id)).not.toContain("champion-departemental");
+  });
+});

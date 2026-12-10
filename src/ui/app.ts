@@ -192,6 +192,8 @@ function ficheJoueur(p: Partie): string {
     p.equipe != null ? `<span class="statut">Interclubs · équipe ${p.equipe}</span>` : `<span class="statut discret">Hors équipe</span>`,
     `<span class="statut">${creneaux} créneau${creneaux > 1 ? "x" : ""} encadré${creneaux > 1 ? "s" : ""}</span>`,
     joueurMute(p) ? `<span class="statut">Muté</span>` : "",
+    // les titres de champion : une étiquette par titre, avec sa saison
+    ...(p.titres ?? []).map(x => `<span class="statut titre" title="Gagné le ${dateCourte(x.date)}">🏆 ${esc(x.nom)} ${libelleSaison(x.saison)}</span>`),
   ].join("");
   return `<section class="fiche-joueur">
     <div class="silhouette" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="22" r="12"/><path d="M8 62c0-14 10.7-24 24-24s24 10 24 24z"/></svg></div>
@@ -295,7 +297,7 @@ function blocResultatsSaison(p: Partie): string {
     <div class="titre-bloc"><h2>Résultats ${libelleSaison(p.saison ?? 0)}</h2>${ongletsDiscipline("resultats", d)}</div>
     ${rs.length ? `<div class="entete-resultats"><span>Date</span><span>Événement</span><span>Tableau</span><span class="num">Points</span></div>
     ${rs.map(r => `<details class="ligne-resultat">
-      <summary><span>${dateCourte(r.date)}</span><span>${esc(r.tournoi)}</span><span>${esc(r.tableau)} <span class="discret">· ${stadeLisible(r.stade)}</span></span><span class="num ${r.points >= 0 ? "plus" : "moins"}">${signe(r.points)}</span></summary>
+      <summary><span>${dateCourte(r.date)}</span><span>${esc(r.tournoi)}</span><span>${esc(r.tableau)} <span class="discret">· ${stadeLisible(r.stade)}</span>${r.titre ? ` <span class="pastille titre" title="${esc(r.titre)}">🏆</span>` : ""}</span><span class="num ${r.points >= 0 ? "plus" : "moins"}">${signe(r.points)}</span></summary>
       <table class="matchs">
         <tr><th>${r.interclubs ? "Match" : "Tour"}</th><th>Adversaire</th><th>Classement</th><th>Cote</th><th class="num">Chances</th><th>Score</th><th class="num">Points</th></tr>
         ${r.matchs.map(m => `<tr class="${m.victoire ? "v" : "d"}"><td>${esc(m.tour)}</td><td>${esc(m.adversaires)}</td>
@@ -1113,7 +1115,7 @@ function blocResultats(p: Partie, nombre = 15): string {
     <h2>Derniers résultats</h2>
     <div class="entete-resultats tous"><span>Date</span><span>Événement</span><span>Tableau</span><span>Résultat</span><span class="num">Points</span></div>
     ${derniers.map(r => `<details class="ligne-resultat tous">
-      <summary><span>${dateCourte(r.date)}</span><span class="ellipse" title="${esc(r.tournoi)}">${esc(r.tournoi)}</span><span>${esc(r.tableau)}</span><span>${stadeLisible(r.stade)}</span><span class="num ${r.points >= 0 ? "plus" : "moins"}">${signe(r.points)}</span></summary>
+      <summary><span>${dateCourte(r.date)}</span><span class="ellipse" title="${esc(r.tournoi)}">${esc(r.tournoi)}</span><span>${esc(r.tableau)}</span><span>${stadeLisible(r.stade)}${r.titre ? ` <span class="pastille titre" title="${esc(r.titre)}">🏆</span>` : ""}</span><span class="num ${r.points >= 0 ? "plus" : "moins"}">${signe(r.points)}</span></summary>
       ${r.rencontres ? tableRencontres(r.rencontres) : `${r.interclubs ? "" : `<div class="discret">Tête de série n°${r.teteDeSerie} sur ${r.inscrits} · tableau ${r.numeroTableau} sur ${r.nombreTableaux}</div>`}
       ${tableMatchs(r)}`}
     </details>`).join("")}
@@ -1629,6 +1631,7 @@ function fenetreBilan(): string {
           <div><b>${esc(r.tableau)}</b> <span class="discret">· ${dateCourte(r.date)}${resultats.some(x => x.tournoi !== r.tournoi) ? ` · ${esc(r.tournoi)}` : ""}</span>${r.interclubs ? `<div class="discret">${esc(r.tournoi)}</div>` : r.rencontres ? `<div class="discret">${r.inscrits} équipes</div>` : `<div class="discret">Tête de série n°${r.teteDeSerie} sur ${r.inscrits} · tableau ${r.numeroTableau} sur ${r.nombreTableaux}</div>`}</div>
           <div class="stade-grand">${stadeLisible(r.stade)}</div>
         </div>
+        ${r.titre ? `<div class="titre-gagne">🏆 ${esc(r.titre)} !</div>` : ""}
         ${r.rencontres ? tableRencontres(r.rencontres) : tableMatchs(r)}
         <div class="pied-resultat">${r.rencontres ? "Tes matchs : " : ""}${r.victoires} victoire${r.victoires > 1 ? "s" : ""}, ${r.defaites} défaite${r.defaites > 1 ? "s" : ""} · <b class="${r.points >= 0 ? "plus" : "moins"}">${signe(r.points)} pts</b> <span class="discret">(comptés mercredi soir)</span></div>
       </div>`).join("")}

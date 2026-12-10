@@ -209,6 +209,8 @@ export interface ResultatTableau {
   effets?: string[];
   /** une rencontre d'interclubs (et non un tableau de tournoi) */
   interclubs?: boolean;
+  /** titre gagné : « Champion départemental vétérans de simple » (première série d'un championnat) */
+  titre?: string;
   /** tournoi par équipes : les lignes d'une même journée (une par discipline) partagent ce groupe */
   groupe?: string;
   /** tournoi par équipes, sur la première ligne du groupe : les rencontres de l'équipe, match par match */
@@ -387,6 +389,8 @@ export interface Partie {
   agenda?: { evenements: string[]; stages: string[] };
   /** points aux circuits jeunes de la saison (départemental, régional) */
   circuitsJeunes?: Partial<Record<"TDJ" | "TRJ", number>>;
+  /** les titres de champion, du plus ancien au plus récent */
+  titres?: { nom: string; date: string; saison: number }[];
   /** date du dernier planning de gros tournois proposé par l'entraîneur */
   planningJeunes?: string;
   /** finale du circuit départemental jeunes : qualification proposée (saison) */
@@ -1714,6 +1718,14 @@ export function prochainMatchDuJoueur(p: Partie): MatchJoue | null {
   return j.resultat.matchs.slice(j.revele).find(estMatchDuJoueur) ?? null;
 }
 
+/** « Champion départemental vétérans de simple », « Championne régionale jeunes de double », « Champion de l'Isère de mixte » */
+export function nomDuTitre(t: Tournoi, d: Discipline, genre: Genre, niveau: "departemental" | "regional"): string {
+  const f = genre === "femme";
+  const public_ = t.veterans ? " vétérans" : t.jeunes ? " jeunes" : "";
+  const echelon = niveau === "regional" ? (f ? "régionale" : "régional") : (f ? "départementale" : "départemental");
+  return `Champion${f ? "ne" : ""} ${echelon}${public_} de ${NOMS_DISCIPLINES[d].toLowerCase()}`;
+}
+
 /** applique la journée de tournoi terminée : résultats, points en attente, journal ; renvoie les matchs comme séances */
 function appliquerJournee(p: Partie, j: JourneeTournoi): { partie: Partie; matchs: SeanceProgrammee[] } {
   const t = tournoiDe(p, j.tournoiId)!;
@@ -1748,6 +1760,10 @@ function appliquerJournee(p: Partie, j: JourneeTournoi): { partie: Partie; match
   }
   if (effets.length) resultat.effets = effets;
   resultat.matchs.forEach((m, i) => { m.chances = Math.round(vus[i].chances * 100); });
+  // championnat : le vainqueur de la première série est champion
+  const niveauTitre = r.stade === "vainqueur" && tirage.numero === 1
+    ? (t.competition === "championnat-departemental" ? "departemental" : t.competition === "championnat-regional" ? "regional" : undefined) : undefined;
+  if (niveauTitre) resultat.titre = nomDuTitre(t, d, p.joueur.genre, niveauTitre);
   // succès
   const historiqueMatchs = [...(p.historiqueMatchs ?? []), ...vus];
   // chaque adversaire affronté se dévoile un peu plus
@@ -1755,6 +1771,7 @@ function appliquerJournee(p: Partie, j: JourneeTournoi): { partie: Partie; match
   const nouveaux = succesDebloques((p.succes ?? []).map(x => x.id), {
     tousLesMatchs: historiqueMatchs, matchsDuJour: vus, stade: r.stade, teteDeSerie: tirage.teteDeSerie,
     tableauxJoues: tableauxDeTournoi(p.resultats).length + 1, meilleurClassement: meilleurClassement(p),
+    ...(niveauTitre ? { titre: niveauTitre } : {}),
   });
   const bilan = r.stade === "vainqueur" ? "remporte le tableau" : r.stade === "poule" ? "sort en poule" : /^\d/.test(r.stade) ? `termine ${r.stade}` : `s'arrête en ${r.stade}`;
   // jouer ensemble : les victoires rapprochent, les séries de défaites éloignent
@@ -1796,7 +1813,9 @@ function appliquerJournee(p: Partie, j: JourneeTournoi): { partie: Partie; match
       matchsSaison: { ...p.matchsSaison, [d]: p.matchsSaison[d] + mesMatchs.length },
       resultats: [...p.resultats, resultat],
       ...(circuitsJeunes ? { circuitsJeunes } : {}),
+      ...(resultat.titre ? { titres: [...(p.titres ?? []), { nom: resultat.titre, date: j.date, saison: p.saison ?? 0 }] } : {}),
       journal: [...p.journal,
+        ...(resultat.titre ? [{ date: j.date, type: "succes" as const, texte: `🏆 ${resultat.titre} !` }] : []),
         ...(circuit && !dejaCompte ? [{ date: j.date, type: "tournoi" as const, texte: `Circuit ${circuit === "TDJ" ? "départemental" : "régional"} jeunes : +${ptsCircuit} pts (total ${circuitsJeunes![circuit]}).` }] : []),
         { date: j.date, type: "tournoi", texte: `${libelleTournoi(t)}, ${tirage.nom} : ${bilan} (${r.victoires} V / ${r.defaites} D, ${r.pointsCote >= 0 ? "+" : ""}${r.pointsCote} pts).` },
         ...effets.map(e => ({ date: j.date, type: "progres" as const, texte: e })),
