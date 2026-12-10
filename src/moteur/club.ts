@@ -122,7 +122,7 @@ export const CRENEAUX_GAB: readonly Creneau[] = [
   ...([[1, "19:45", "Elwenn HOUHA"], [4, "19:30", "Maud WICHER"]] as const).map(([jour, debut, entraineur]): Creneau => ({
     id: `collectif-${jour === 1 ? "lundi" : "jeudi"}`, nom: "Collectif progression", jour, debut, fin: "21:30", seance: "club-dirige", entraineur, qualite: large,
     niveau: { min: "NC", max: "N1" }, alterne: true, capacite: 28,
-    conditions: "adultes de tous niveaux · encadré une semaine sur deux, jeu libre l'autre semaine", accessible: p => !p.jeune,
+    conditions: "tous niveaux · encadré une semaine sur deux, jeu libre l'autre semaine", accessible: () => true,
   })),
   ...[1, 2, 3, 4, 5].map((jour): Creneau => ({
     id: `midi-${jour}`, nom: "Jeu libre du midi", jour, debut: "12:00", fin: "13:30", seance: "jeu-libre", salle: CLEMENCEAU,

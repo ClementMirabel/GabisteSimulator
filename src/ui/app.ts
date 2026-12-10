@@ -134,7 +134,7 @@ function ecranNouvellePartie(): string {
   return `
   <main class="accueil">
     <h1>Gabiste Simulateur</h1>
-    <p class="sous-titre">Tu arrives au Grenoble Alpes Badminton : classé D7 si tu es un joueur, classée R6 si tu es une joueuse. Objectif : l'équipe 1, puis le Top 12.</p>
+    <p class="sous-titre">Tu arrives au Grenoble Alpes Badminton : classé D7 si tu es un joueur, classée R6 si tu es une joueuse (en jeune espoir, D9 ou D8 : tu pars de plus bas mais tu progresses vite). Objectif : l'équipe 1, puis le Top 12.</p>
     <form id="form-nouvelle" class="carte">
       <label>Ton nom <input name="nom" required maxlength="30" value="Moi"></label>
       <fieldset class="genre">
@@ -1141,7 +1141,7 @@ let affichageTournois: "detail" | "tableau" = "detail";
 /** tournoi déplié dans l'affichage en tableau */
 let tournoiDeplie: string | null = null;
 const filtres: Filtres = {
-  disciplines: new Set(DISCIPLINES), niveaux: null, ouvert: true, bientot: true, places: false, inscrits: false, rayon: 150, mois: "", ville: null, recherche: "",
+  disciplines: new Set(DISCIPLINES), niveaux: null, ouvert: true, bientot: true, places: false, inscrits: false, rayon: 100, mois: "", ville: null, recherche: "",
 };
 
 function niveauxActifs(p: Partie): Set<Niveau> {
@@ -1155,6 +1155,8 @@ function tournoisFiltres(p: Partie): Tournoi[] {
     // un tournoi par équipes n'a pas de tableau individuel : il reste visible (filtre de disciplines sans objet)
     if (!t.parEquipes && !t.disciplines.some(d => filtres.disciplines.has(d))) return false;
     if (!t.series.some(c => niveaux.has(niveauDe(c)))) return false;
+    // par défaut (niveaux non choisis), seulement les tournois où une de tes disciplines est dans les séries
+    if (!filtres.niveaux && !t.parEquipes && !t.disciplines.some(d => etatInscription(p, t, d) !== "hors-serie")) return false;
     if (t.distance > filtres.rayon) return false;
     if (filtres.mois && t.date.slice(0, 7) !== filtres.mois) return false;
     if (filtres.ville && t.ville !== filtres.ville) return false;
@@ -2368,7 +2370,7 @@ function surClic(ev: Event) {
     }
     case "f-ville": filtres.ville = el.dataset.ville && filtres.ville !== el.dataset.ville ? el.dataset.ville : null; return rendre();
     case "f-defaut":
-      Object.assign(filtres, { disciplines: new Set(DISCIPLINES), niveaux: null, ouvert: true, bientot: true, places: false, inscrits: false, rayon: 150, mois: "", ville: null, recherche: "" });
+      Object.assign(filtres, { disciplines: new Set(DISCIPLINES), niveaux: null, ouvert: true, bientot: true, places: false, inscrits: false, rayon: 100, mois: "", ville: null, recherche: "" });
       return rendre();
     case "inscrire": {
       const choix = [...(coches.get(t) ?? inscriptionA(p, t)?.disciplines ?? [])];
@@ -2476,7 +2478,7 @@ function surEnvoi(ev: Event) {
   const graine = Math.floor(Math.random() * 2 ** 31);
   const incarne = String(donnees.get("incarne") || "");
   onglet = "accueil";
-  sauver(incarne ? incarnerMembre(incarne, graine) : nouvellePartie({ nom, genre, attributs: attributsDeDepart(genre), profil, style }, graine));
+  sauver(incarne ? incarnerMembre(incarne, graine) : nouvellePartie({ nom, genre, attributs: attributsDeDepart(genre, profil), profil, style }, graine));
 }
 
 function surTouche(ev: KeyboardEvent) {

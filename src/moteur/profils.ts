@@ -26,7 +26,7 @@ export interface DefinitionProfil {
 export const PROFILS: Record<Profil, DefinitionProfil> = {
   jeune: {
     nom: "Jeune espoir", ages: [15, 18], potentielVisible: "très élevé",
-    description: "Lycéen, tu progresses vite et ta marge est immense, mais tu manques encore de recul en match. Pas de jeu libre le midi : tu es en cours.",
+    description: "Lycéen, tu pars de plus bas (D9, D8 pour une fille), mais tu progresses vite et ta marge est immense ; il te manque encore du recul en match. Pas de jeu libre le midi : tu es en cours.",
     potentiel: 92, vitesse: 1.25, ecarts: { explosivite: 3, recuperation: 3, lectureJeu: -4, sangFroid: -4 },
   },
   etudiant: {

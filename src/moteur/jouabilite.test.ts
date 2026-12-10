@@ -11,13 +11,19 @@ describe("jouabilité : départ, créneaux pour tous, rentrée", () => {
     expect(Object.values(h.classements)).toEqual(["D7", "D7", "D7"]);
     expect(Object.values(f.classements)).toEqual(["R6", "R6", "R6"]);
     expect(f.journal[0].texte).toMatch(/classée R6/);
+    // un jeune espoir part de plus bas, avec le Collectif progression pour s'entraîner
+    const jh = nouvellePartie({ nom: "Test H", genre: "homme", attributs: attributsDeDepart("homme", "jeune"), profil: "jeune" }, 3);
+    const jf = nouvellePartie({ nom: "Test F", genre: "femme", attributs: attributsDeDepart("femme", "jeune"), profil: "jeune" }, 3);
+    expect(Object.values(jh.classements)).toEqual(["D9", "D9", "D9"]);
+    expect(Object.values(jf.classements)).toEqual(["D8", "D8", "D8"]);
+    expect(creneauxDisponibles(jh).some(c => c.alterne)).toBe(true);
   });
 
   it("le Collectif progression accueille tous les niveaux adultes, encadré une semaine sur deux", () => {
     const collectifs = CRENEAUX_GAB.filter(c => c.alterne);
     expect(collectifs.map(c => [c.jour, c.debut, c.entraineur])).toEqual([[1, "19:45", "Elwenn HOUHA"], [4, "19:30", "Maud WICHER"]]);
     expect(creneauxAccessibles({ meilleurClassement: "P12", genre: "homme", equipe: null }).some(c => c.alterne)).toBe(true);
-    expect(creneauxAccessibles({ meilleurClassement: "P12", genre: "homme", equipe: null, jeune: true }).some(c => c.alterne)).toBe(false);
+    expect(creneauxAccessibles({ meilleurClassement: "P12", genre: "homme", equipe: null, jeune: true }).some(c => c.alterne)).toBe(true);
     const p = nouvellePartie({ nom: "Test H", genre: "homme", attributs: attributsDeDepart("homme") }, 5);
     const semaines = Array.from({ length: 6 }, (_, k) => semaineEncadree(p, plusJours("2026-09-07", 7 * k)));
     expect(semaines).toEqual(semaines.map((_, k) => (k % 2 === 0) === semaines[0]));

@@ -511,10 +511,25 @@ function gererCreneaux(p: Partie, date: string): Partie {
   const attribues = creneauxAttribues(q);
   const perdus = attribues.filter(id => !ouverts.some(c => c.id === id));
   if (perdus.length) {
+    // l'entraîneur replace le joueur dans un groupe de son niveau, le même jour de préférence (jamais sans entraînement)
+    const gardes = attribues.filter(id => !perdus.includes(id));
+    const rang = (c: Creneau) => (c.niveau ? rangClassement(c.niveau.min) : -1);
+    const remplacants = new Map<string, string>();
+    for (const id of perdus) {
+      const jour = creneauDe(id).jour;
+      const libres = ouverts.filter(c => !gardes.includes(c.id) && ![...remplacants.values()].includes(c.id))
+        .sort((a, b) => Number(b.jour === jour) - Number(a.jour === jour) || rang(b) - rang(a));
+      if (libres[0]) remplacants.set(id, libres[0].id);
+    }
+    const nouveaux = [...gardes, ...remplacants.values()];
     q = {
-      ...q, creneauxAttribues: attribues.filter(id => !perdus.includes(id)),
-      programme: { ...q.programme, creneaux: q.programme.creneaux.filter(id => !perdus.includes(id)) },
-      journal: [...q.journal, ...perdus.map(id => ({ date, type: "info" as const, texte: `${creneauDe(id).nom} : ce créneau n'est plus de ton niveau, il sort de ta semaine.` }))],
+      ...q, creneauxAttribues: nouveaux,
+      programme: { ...q.programme, creneaux: [...q.programme.creneaux.filter(id => !perdus.includes(id)), ...remplacants.values()] },
+      journal: [...q.journal, ...perdus.map(id => ({
+        date, type: "info" as const,
+        texte: remplacants.has(id) ? `${creneauDe(id).nom} : ce créneau n'est plus de ton niveau ; l'entraîneur te replace à : ${creneauDe(remplacants.get(id)!).nom}.`
+          : `${creneauDe(id).nom} : ce créneau n'est plus de ton niveau, il sort de ta semaine.`,
+      }))],
     };
   }
   // la réponse du directeur sportif, le lendemain de la demande
@@ -597,14 +612,13 @@ const formatClassements = (c: Record<Discipline, Classement>) => `${c.simple}/${
 
 /**
  * les attributs d'un nouveau joueur : D7 pour un homme ; R6 pour une femme, le niveau où les joueuses
- * du club entrent dans les équipes d'interclubs (la pyramide féminine est plus resserrée en haut)
+ * du club entrent dans les équipes d'interclubs (la pyramide féminine est plus resserrée en haut) ;
+ * un jeune espoir part de plus bas (D9 pour un garçon, D8 pour une fille) mais progresse bien plus vite
  */
-export function attributsDeDepart(genre: Genre): Attributs {
-  const b = genre === "femme" ? 57 : 54;
+export function attributsDeDepart(genre: Genre, profil?: Profil): Attributs {
+  const b = profil === "jeune" ? (genre === "femme" ? 52 : 48) : genre === "femme" ? 57 : 54;
   return { ...attributsUniformes(b), explosivite: b - 2, endurance: b - 2, recuperation: b - 2, deplacement: b - 2, lectureJeu: b - 4, sangFroid: b - 4 };
 }
-/** le classement de départ annoncé à la création */
-export const classementDeDepart = (genre: Genre) => (genre === "femme" ? "R6" : "D7");
 
 export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
   if (options.profil) options = { ...options, attributs: attributsDuProfil(options.attributs, options.profil) };
@@ -627,7 +641,9 @@ export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
   const acces: ProfilAcces = { meilleurClassement: meilleurDe(classements), genre: options.genre, equipe: null, jeune: options.profil === "jeune" };
   const ouverts = creneauxAccessibles(acces).filter(c => c.seance === "club-dirige").map(c => c.id);
   // à l'arrivée : le mardi adultes, et pour un jeune l'entraînement jeunes du mercredi
-  const attribues = ["mardi", ...(acces.jeune ? ["jeunes-mercredi"] : [])].filter(id => ouverts.includes(id));
+  const deNiveau = ["mardi", ...(acces.jeune ? ["jeunes-mercredi"] : [])].filter(id => ouverts.includes(id));
+  // sous D7 (un jeune espoir qui part de plus bas) : le Collectif progression du lundi
+  const attribues = deNiveau.length ? deNiveau : ["collectif-lundi"].filter(id => ouverts.includes(id));
   return avecDatesDeSaison({
     version: 8,
     graine,

@@ -160,8 +160,13 @@ export function completerEquipesDepartementales(effectif: MembreClub[], admis: (
   const equipes = new Map<string, number>();
   for (const genre of ["homme", "femme"] as Genre[]) {
     const plafond = Math.min(...effectif.filter(m => m.genre === genre && m.equipe != null && m.equipe < PREMIERE_DEPARTEMENTALE).map(valeurIC), Infinity);
-    effectif.filter(m => m.genre === genre && m.equipe == null && !m.jeune && admis(m) && valeurIC(m) <= plafond).sort((a, b) => valeurIC(b) - valeurIC(a))
-      .forEach((m, i) => { const n = equipeDuRang(i, genre, PREMIERE_DEPARTEMENTALE); if (n != null) equipes.set(m.id, n); });
+    const libres = effectif.filter(m => m.genre === genre && m.equipe == null && !m.jeune && admis(m) && valeurIC(m) <= plafond).sort((a, b) => valeurIC(b) - valeurIC(a));
+    // les équipes 7 et 8 : les meilleurs ; la D4 (9 et 10) : des joueurs classés P10 et moins, jusqu'aux non classés
+    const pas = effectifDeLEquipe(PREMIERE_DEPARTEMENTALE, genre);
+    libres.slice(0, 2 * pas).forEach((m, i) => equipes.set(m.id, PREMIERE_DEPARTEMENTALE + Math.floor(i / pas)));
+    const meilleur = (m: MembreClub) => Math.max(...DISCIPLINES.map(d => rangClassement(classementDeCote(m.cotes[d], m.genre, d))));
+    libres.slice(2 * pas).filter(m => meilleur(m) <= rangClassement("P10")).slice(0, 2 * pas)
+      .forEach((m, i) => equipes.set(m.id, PREMIERE_DEPARTEMENTALE + 2 + Math.floor(i / pas)));
   }
   return equipes.size ? effectif.map(m => (equipes.has(m.id) ? { ...m, equipe: equipes.get(m.id)! } : m)) : effectif;
 }
