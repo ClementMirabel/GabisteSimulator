@@ -1,0 +1,91 @@
+{
+ "source": "Comité Isère Badminton (badminton-isere.fr : championnat départemental vétérans, les tournois) et ligue AURA (badminton-aura.org/crv), saison 2026-2027 ; dates et salles confirmées par le club",
+ "championnats": [
+  {
+   "nom": "Championnat régional double et mixte AURA",
+   "date": "2026-10-03",
+   "ville": "Voiron",
+   "lat": 45.364,
+   "lon": 5.589,
+   "competition": "championnat-regional",
+   "disciplines": [
+    "double",
+    "mixte"
+   ],
+   "remplace": [
+    "Championnat régional AURA double et mixte"
+   ],
+   "note": "salle Everest ; date d'après le calendrier du comité (semaine du 28 septembre)"
+  },
+  {
+   "nom": "Championnat départemental vétérans de l'Isère",
+   "date": "2026-10-17",
+   "ville": "Voiron",
+   "lat": 45.364,
+   "lon": 5.589,
+   "competition": "championnat-departemental",
+   "disciplines": [
+    "simple",
+    "double",
+    "mixte"
+   ],
+   "veterans": true,
+   "note": "séries faites au CPPH et non à la catégorie d'âge ; les vainqueurs des séries 1 sont champions départementaux"
+  },
+  {
+   "nom": "Championnat régional vétérans AURA",
+   "date": "2026-11-21",
+   "ville": "Voiron",
+   "lat": 45.364,
+   "lon": 5.589,
+   "competition": "championnat-regional",
+   "disciplines": [
+    "simple",
+    "double",
+    "mixte"
+   ],
+   "veterans": true,
+   "note": "salle Everest ; 230 joueurs à l'édition 2026"
+  },
+  {
+   "nom": "Championnat départemental adultes de l'Isère",
+   "date": "2027-05-15",
+   "ville": "Voiron",
+   "lat": 45.364,
+   "lon": 5.589,
+   "competition": "championnat-departemental",
+   "disciplines": [
+    "simple",
+    "double",
+    "mixte"
+   ],
+   "jours": {
+    "simple": 0,
+    "double": 1,
+    "mixte": 2
+   },
+   "note": "simples le samedi, doubles le dimanche, mixtes le lundi de Pentecôte ; séries au CPPH, les vainqueurs de la série Élite sont champions départementaux",
+   "remplace": [
+    "Championnat Départemental 38 - Adulte"
+   ]
+  },
+  {
+   "nom": "Championnat régional jeunes AURA",
+   "date": "2027-03-06",
+   "ville": "Voiron",
+   "lat": 45.364,
+   "lon": 5.589,
+   "competition": "championnat-regional",
+   "disciplines": [
+    "simple",
+    "double",
+    "mixte"
+   ],
+   "jeunes": true,
+   "remplace": [
+    "CRJ AURA"
+   ],
+   "note": "salle Everest"
+  }
+ ]
+}

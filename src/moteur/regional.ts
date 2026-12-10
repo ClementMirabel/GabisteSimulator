@@ -113,6 +113,25 @@ export function reservoirJeunes(categorie: CategorieJeune, departements?: readon
   return r;
 }
 
+const RESERVOIRS_ELITE = new Map<string, Record<Discipline, AdversaireConnu[]>>();
+/**
+ * les adversaires d'un championnat régional jeunes : les meilleurs jeunes de la région dans la catégorie
+ * (les `n` meilleures cotes de chaque genre, dans au moins une discipline)
+ */
+export function meilleursJeunes(categorie: CategorieJeune, n = 16): Record<Discipline, AdversaireConnu[]> {
+  const cle = `${categorie}|${n}`;
+  let r = RESERVOIRS_ELITE.get(cle);
+  if (!r) {
+    const jeunes = PROFILS_REGIONAUX.filter(p => p.categorie === categorie && p.club !== CLUB);
+    const retenus = new Set<ProfilRegional>();
+    for (const g of ["homme", "femme"] as const) for (const d of ["simple", "double", "mixte"] as const)
+      jeunes.filter(p => p.genre === g).sort((a, b) => b.cotes[d] - a.cotes[d]).slice(0, n).forEach(p => retenus.add(p));
+    r = construireReservoir(p => retenus.has(p));
+    RESERVOIRS_ELITE.set(cle, r);
+  }
+  return r;
+}
+
 function construireReservoir(admis: (p: ProfilRegional) => boolean): Record<Discipline, AdversaireConnu[]> {
   const hors = PROFILS_REGIONAUX.filter(p => p.club !== CLUB && admis(p));
   const poids = (p: ProfilRegional) => Math.max(1, Math.round(p.tournoisParSaison));

@@ -5,7 +5,7 @@
  */
 import { rangClassement, type Classement } from "./classements.ts";
 import type { TypeCompetition } from "./cote.ts";
-import type { EtapeJeunes, TournoiEquipesRegional, TournoiRecurrent, TournoiReel, TournoiRegional } from "./donnees.ts";
+import type { Championnat, EtapeJeunes, TournoiEquipesRegional, TournoiRecurrent, TournoiReel, TournoiRegional } from "./donnees.ts";
 import { CLASSEMENTS } from "./classements.ts";
 import { aleaDeCle } from "./club.ts";
 import { choisir, creerHasard, entier, type Hasard } from "./hasard.ts";
@@ -58,6 +58,8 @@ export interface Tournoi {
   veterans?: boolean;
   /** tournoi par équipes (une journée, le samedi) : format des équipes et nombre d'équipes ; pas de tableau individuel */
   parEquipes?: { format: FormatEquipe; equipes: number };
+  /** jour de chaque discipline après le samedi, quand le tournoi déborde du week-end (un mixte le lundi de Pentecôte) */
+  joursTableaux?: Partial<Record<Discipline, number>>;
 }
 
 /** les inscriptions ouvrent 3 mois avant le tournoi et ferment 10 jours avant */
@@ -72,8 +74,9 @@ export const clotureInscriptions = (t: Tournoi) => plusJours(t.date, -(t.cloture
  * double et mixte, double le samedi et mixte le dimanche ; avec simple et
  * double, simple le samedi et double le dimanche
  */
-export function jourDuTableau(t: Tournoi, d: Discipline): 0 | 1 {
+export function jourDuTableau(t: Tournoi, d: Discipline): number {
   if (t.soiree) return 0;
+  if (t.joursTableaux?.[d] != null) return t.joursTableaux[d]!;
   if (t.unJour != null) return t.unJour;
   if (d === "double") return t.disciplines.includes("simple") ? 1 : 0;
   if (d === "mixte") return t.disciplines.includes("simple") && !t.disciplines.includes("double") ? 1
@@ -273,6 +276,8 @@ export function genererCalendrier(
   weekendsIC: readonly string[] = [],
   /** les vrais circuits jeunes de l'Isère : ils remplacent les TDJ reconstitués d'après l'historique du club */
   jeunesIsere?: { tdj: readonly EtapeJeunes[]; promo: readonly EtapeJeunes[]; cdj: readonly EtapeJeunes[] },
+  /** les championnats départementaux et régionaux à date connue */
+  championnats: readonly Championnat[] = [],
 ): Tournoi[] {
   const tournois: Tournoi[] = [];
   if (regional.tournois.length) {
@@ -288,10 +293,11 @@ export function genererCalendrier(
   }
   // les tournois récurrents de l'historique du club qui ne sont pas déjà au calendrier (jeunes, nationaux lointains…), édition à jour
   const recurrentsPlaces = placerRecurrents(h, recurrents.filter(r => !reels.some(x => x.nom.includes(r.nom)) && !tournois.some(t => memeTournoi(t.nom, r.nom))
-    && !(jeunesIsere && circuitJeunes(r.nom) === "TDJ")), saison, tournois.length);
+    && !(jeunesIsere && circuitJeunes(r.nom) === "TDJ") && !championnats.some(c => c.remplace?.some(x => r.nom.includes(x)))), saison, tournois.length);
   const jeunes = jeunesIsere ? placerCircuitsJeunes(h, jeunesIsere, saison) : [];
+  const titres = placerChampionnats(h, championnats, saison);
   const equipes = regional.equipes.length ? placerEquipesRegionaux(h, regional.equipes, saison) : genererTournoisEquipes(h, saison);
-  return [...tournois, ...recurrentsPlaces, ...jeunes, ...genererNationaux(h, saison), ...genererSoirees(h, saison), ...equipes]
+  return [...tournois, ...recurrentsPlaces, ...jeunes, ...titres, ...genererNationaux(h, saison), ...genererSoirees(h, saison), ...equipes]
     // un nom de tournoi du GAB ne suffit pas (« Tournoi des bonnes résolutions » existe ailleurs) : il faut qu'il soit à Grenoble
     .map(t => (!t.gab && organiseParLeGab(t.nom) && t.ville === "Grenoble" ? { ...t, gab: true } : t))
     // certains organisateurs limitent l'écart de classement dans les paires (règlement particulier) : deux séries au plus
@@ -458,8 +464,26 @@ function placerCircuitsJeunes(h: Hasard, c: { tdj: readonly EtapeJeunes[]; promo
     const reel: TournoiReel = { nom: nom(e, i), date: samedi, ville: e.ville, lat: e.lat, lon: e.lon, joueursClub: entier(h, 1, 6), disciplines: [...e.disciplines], series, unJour: dimanche ? 1 : 0 };
     const t = genererTournoi(h, samedi, 3000 + i + (jeunes === "TDJ" ? 0 : jeunes === "Promo" ? 100 : 200), reel);
     const inscrits = Object.fromEntries(t.disciplines.map(d => [d, taille])) as Partial<Record<Discipline, number>>;
-    return [{ ...t, jeunes, series, inscrits, capacite: { ...inscrits }, gros: false, complet: {}, ...(e.club === "GAB38" ? { gab: true } : {}) }];
+    // les points de classement : circuit départemental (juge-arbitre) pour le TDJ et la coupe, promobad pour la Promo 38
+    const competition: TypeCompetition = jeunes === "Promo" ? "promobad" : "circuit-departemental";
+    return [{ ...t, jeunes, competition, series, inscrits, capacite: { ...inscrits }, gros: false, complet: {}, ...(e.club === "GAB38" ? { gab: true } : {}) }];
   }));
+}
+
+/**
+ * les championnats (départemental et régional vétérans, départemental adultes) : toutes les séries, tableaux
+ * faits au CPPH ; les saisons suivantes, au même jour de la semaine, 52 semaines plus tard
+ */
+function placerChampionnats(h: Hasard, championnats: readonly Championnat[], saison: number): Tournoi[] {
+  const toutes = [...GROUPES_SERIES.flat()].sort((a, b) => rangClassement(a) - rangClassement(b));
+  return championnats.flatMap((c, i): Tournoi[] => {
+    const date = plusJours(c.date, 364 * saison);
+    if (enTreve(date) || date > finSaison(saison)) return [];
+    const reel: TournoiReel = { nom: c.nom, date, ville: c.ville, lat: c.lat, lon: c.lon, joueursClub: entier(h, 2, 8), disciplines: [...c.disciplines], series: toutes, ...(c.veterans ? { veterans: true } : {}) };
+    const t = genererTournoi(h, date, 4000 + i, reel);
+    const inscrits = Object.fromEntries(c.disciplines.map(d => [d, d === "simple" ? 48 : 36])) as Partial<Record<Discipline, number>>;
+    return [{ ...t, competition: c.competition, inscrits, capacite: { ...inscrits }, gros: false, complet: {}, ...(c.jours ? { joursTableaux: { ...c.jours } } : {}), ...(c.jeunes ? { jeunes: "autre" as const } : {}) }];
+  });
 }
 
 /** circuit jeunes d'un tournoi, d'après son nom */

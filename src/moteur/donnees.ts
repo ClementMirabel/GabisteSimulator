@@ -6,6 +6,7 @@
 import club from "../donnees/club.json" with { type: "json" };
 import regional from "../donnees/calendrier-regional.json" with { type: "json" };
 import circuitsJeunes from "../donnees/circuits-jeunes-isere.json" with { type: "json" };
+import championnats from "../donnees/championnats.json" with { type: "json" };
 import type { Classement } from "./classements.ts";
 import type { Genre } from "./club.ts";
 import type { Discipline } from "./niveau.ts";
@@ -110,6 +111,21 @@ export interface TournoiEquipesRegional {
 export interface EtapeJeunes { date: string; ville: string; lat: number; lon: number; club: string; disciplines: Discipline[] }
 /** les circuits jeunes de l'Isère : TDJ38 (jeunes classés), Promo 38 (jusqu'à D9), Coupe départementale jeunes */
 export const CIRCUITS_JEUNES_ISERE = circuitsJeunes as unknown as { source: string; tdj: EtapeJeunes[]; promo: EtapeJeunes[]; cdj: EtapeJeunes[] };
+
+/** un championnat départemental ou régional à date connue (pages du comité et de la ligue), saison 2026-2027 */
+export interface Championnat {
+  nom: string; date: string; ville: string; lat: number; lon: number;
+  competition: "championnat-departemental" | "championnat-regional";
+  disciplines: Discipline[]; veterans?: boolean;
+  /** championnat jeunes : les jeunes de la catégorie du joueur */
+  jeunes?: boolean;
+  /** noms des tournois de l'historique du club qu'il remplace (même compétition, sans lieu connu) */
+  remplace?: string[];
+  /** jour de chaque discipline après le samedi (0 samedi, 1 dimanche, 2 lundi) */
+  jours?: Partial<Record<Discipline, number>>;
+  note?: string;
+}
+export const CHAMPIONNATS = (championnats as unknown as { championnats: Championnat[] }).championnats;
 
 /** le calendrier réel de la région (export de la base régionale) */
 export const CALENDRIER_REGIONAL = regional as unknown as { tournois: TournoiRegional[]; equipes: TournoiEquipesRegional[] };

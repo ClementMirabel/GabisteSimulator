@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { creerHasard } from "./hasard";
 import { joueurAuChoix } from "./partie";
-import { profilRegional, reservoirJeunes, reservoirRegional } from "./regional";
+import { meilleursJeunes, profilRegional, reservoirJeunes, reservoirRegional } from "./regional";
 import type { Tournoi } from "./calendrier";
 
 const tournoi = (x: Partial<Tournoi>): Tournoi => ({
@@ -32,5 +32,14 @@ describe("adversaires tirés de la base régionale", () => {
     expect(pris.filter(x => x!.departement === "38").length).toBeGreaterThan(15);
     const jeune = joueurAuChoix(h, tournoi({ jeunes: "TDJ" }), "double", "femme", 900, new Set(), "minime");
     expect(jeune?.categorie).toBe("minime");
+  });
+
+  it("championnat régional jeunes : les meilleures cotes de la catégorie dans la région", () => {
+    const elite = meilleursJeunes("cadet");
+    const tous = reservoirJeunes("cadet");
+    const moyenne = (xs: { cotes: number[] }[]) => xs.reduce((s, a) => s + a.cotes[0], 0) / xs.length;
+    expect(elite.simple.length).toBeLessThan(tous.simple.length);
+    expect(moyenne(elite.simple)).toBeGreaterThan(moyenne(tous.simple));
+    expect(elite.simple.every(a => profilRegional(a.noms[0])?.categorie === "cadet")).toBe(true);
   });
 });

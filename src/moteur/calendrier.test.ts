@@ -123,3 +123,33 @@ describe("circuits jeunes de l'Isère", () => {
     expect(suivante.filter(t => t.jeunes === "TDJ").some(t => t.ville === "Meylan" && t.date === "2027-09-25")).toBe(true);
   });
 });
+
+describe("championnats", () => {
+  it("départemental et régional vétérans, départemental adultes : à leur date, mixte du départemental le lundi de Pentecôte", async () => {
+    const { CHAMPIONNATS } = await import("./donnees");
+    const { dateDuTableau } = await import("./calendrier");
+    const cal = genererCalendrier(creerHasard(2), [], 0, [], undefined, [], undefined, CHAMPIONNATS);
+    const veterans = cal.find(t => /départemental vétérans/.test(t.nom))!;
+    expect(veterans.date).toBe("2026-10-17");
+    expect(veterans.veterans).toBe(true);
+    expect(veterans.competition).toBe("championnat-departemental");
+    expect(cal.find(t => /régional vétérans/.test(t.nom))!.competition).toBe("championnat-regional");
+    const adultes = cal.find(t => /départemental adultes/.test(t.nom))!;
+    expect(dateDuTableau(adultes, "simple")).toBe("2027-05-15");
+    expect(dateDuTableau(adultes, "double")).toBe("2027-05-16");
+    expect(dateDuTableau(adultes, "mixte")).toBe("2027-05-17");
+    expect(adultes.series[0]).toBe("NC");
+    const doubles = cal.find(t => /régional double et mixte/.test(t.nom))!;
+    expect([doubles.date, doubles.ville, doubles.disciplines.join("/")]).toEqual(["2026-10-03", "Voiron", "double/mixte"]);
+    const crj = cal.find(t => /régional jeunes/.test(t.nom))!;
+    expect([crj.date, crj.ville, crj.jeunes]).toEqual(["2027-03-06", "Voiron", "autre"]);
+  });
+
+  it("ils remplacent les entrées sans lieu de l'historique du club", async () => {
+    const { CHAMPIONNATS } = await import("./donnees");
+    const recurrents = ["Championnat Régional AURA - CRJ AURA", "Championnat Régional AURA - Championnat régional AURA double et mixte", "Championnat Départemental 38 - Adulte"]
+      .map(nom => ({ nom, jourDeSaison: 100, saison: 2024, joueursClub: 3, disciplines: [], ville: "Voiron", lat: 45.364, lon: 5.589 }) as never);
+    const cal = genererCalendrier(creerHasard(2), [], 0, recurrents, undefined, [], undefined, CHAMPIONNATS);
+    expect(cal.filter(t => /CRJ AURA|Championnat Départemental 38|AURA double et mixte/.test(t.nom))).toHaveLength(0);
+  });
+});
