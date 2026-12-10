@@ -708,11 +708,53 @@ button { border-radius: 3px; }
 .pastille { border-radius: 3px; }
 .contenu { padding: 1rem 1.2rem; }
 
+/* le menu « Plus » n'existe que sur mobile (sur grand écran, ses boutons sont en pied de la barre latérale) */
+.nav-plus, .libelle-court { display: none; }
+
+/* mobile : en portrait d'abord ; une barre du haut compacte, les onglets en bas, le téléphone en plein écran */
 @media (max-width: 900px) {
   .cadre { grid-template-columns: 1fr; }
-  .barre-laterale { position: static; height: auto; }
-  .navigation { flex-direction: row; flex-wrap: wrap; }
-  .pied-lateral, .carte-identite { display: none; }
+  .barre-laterale { position: fixed; top: auto; bottom: 0; left: 0; right: 0; height: auto; z-index: 12; overflow: visible;
+    border-right: none; border-top: 1px solid #000; padding-bottom: env(safe-area-inset-bottom); }
+  .marque-jeu, .carte-identite, .titre-nav, .pied-lateral { display: none; }
+  .navigation { flex-direction: row; padding: 0; }
+  .navigation > button, .nav-plus > summary { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 0.1rem; align-items: center; justify-content: center;
+    padding: 0.35rem 0.1rem 0.3rem; font-size: 0.62rem; font-weight: 600; border-left: none; border-top: 3px solid transparent; position: relative;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+  .navigation > button.actif { border-left: none; border-top-color: var(--rouge); }
+  .navigation .icone { width: auto; font-size: 1.1rem; opacity: 0.9; }
+  .navigation .pastille-nombre { position: absolute; top: 0.1rem; right: 18%; font-size: 0.6rem; }
+  .nav-plus { display: flex; flex: 1 1 0; min-width: 0; position: relative; }
+  .nav-plus > summary { display: flex; list-style: none; cursor: pointer; color: #c3cee0; width: 100%; }
+  .nav-plus > summary::-webkit-details-marker { display: none; }
+  .nav-plus > div { position: absolute; right: 0.3rem; bottom: calc(100% + 0.4rem); display: grid; min-width: 12rem; background: var(--lateral);
+    border: 1px solid #22314a; border-radius: 6px; box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.35); }
+  .nav-plus > div button { background: none; border: none; color: #dfe7f4; text-align: left; padding: 0.7rem 0.9rem; }
+  .contenu { padding: 0.6rem 0.6rem calc(4.2rem + env(safe-area-inset-bottom)); }
+  .barre-haut { padding: 0.4rem 0.6rem; gap: 0.5rem; }
+  .date-jeu { min-width: 0; }
+  .date-jeu b { font-size: 0.9rem; }
+  .date-jeu span { font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  button.continuer { padding: 0.5rem 0.8rem; letter-spacing: 0.03em; }
+  .menu-continuer > summary { padding: 0.5rem 0.4rem; }
+  .libelle-long { display: none; }
+  .libelle-court { display: inline; }
+  /* les tableaux larges défilent dans leur carte plutôt que d'élargir la page */
+  .contenu .carte { overflow-x: auto; }
+  /* la courbe de forme garde un texte lisible : elle défile horizontalement */
+  .forme-programme { overflow-x: auto; }
+  .forme-programme .courbe-forme { min-width: 640px; }
+  .carte { padding: 0 0.6rem 0.6rem; }
+  .carte > h2:first-child, .carte > .titre-bloc:first-child { margin: 0 -0.6rem 0.6rem; padding: 0.45rem 0.6rem; }
+  .telephone { inset: 0; right: 0; bottom: 0; width: 100%; height: 100%; max-height: none; border-radius: 0; z-index: 30; }
+  .voile { padding: 0.4rem; }
+  .fenetre { padding: 1rem; max-height: calc(100vh - 0.8rem); }
+}
+/* téléphone en paysage : la hauteur manque, on garde l'essentiel de la barre du haut */
+@media (max-width: 900px) and (max-height: 500px) {
+  .date-jeu span { display: none; }
+  .navigation > button, .nav-plus > summary { padding: 0.2rem 0.1rem; }
+  .navigation .icone { font-size: 0.95rem; }
 }
 
 .carte-identite .badge-classement { font-size: 0.78rem; min-width: 2.1rem; padding: 0.05rem 0.3rem; border-radius: 3px; }

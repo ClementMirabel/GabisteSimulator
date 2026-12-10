@@ -2101,12 +2101,17 @@ function ecranPartie(p: Partie): string {
     <nav class="navigation">
       ${nav(onglet === "accueil", "onglet", 'data-onglet="accueil"', `Accueil${nonLusTotal(p) ? ` <span class="pastille-nombre">${nonLusTotal(p)}</span>` : ""}`, "✉")}
       ${nav(onglet === "joueur", "onglet", 'data-onglet="joueur"', "Joueur", "☺")}
-      ${nav(onglet === "entrainement", "onglet", 'data-onglet="entrainement"', "Entraînement", "◷")}
+      ${nav(onglet === "entrainement", "onglet", 'data-onglet="entrainement"', `<span class="libelle-long">Entraînement</span><span class="libelle-court">Entraîn.</span>`, "◷")}
       ${nav(onglet === "tournois", "onglet", 'data-onglet="tournois"', "Tournois", "◎")}
       <div class="titre-nav">Club</div>
       ${nav(onglet === "club" && sousOngletClub === "joueurs", "nav-club", 'data-valeur="joueurs"', "Effectif", "☰")}
       ${nav(onglet === "club" && sousOngletClub === "relations", "nav-club", 'data-valeur="relations"', "Relations", "♥")}
       ${nav(onglet === "club" && sousOngletClub === "interclubs", "nav-club", 'data-valeur="interclubs"', "Interclubs", "⚑")}
+      <details class="nav-plus"><summary><span class="icone" aria-hidden="true">⋯</span>Plus</summary><div>
+        <button data-action="theme">${document.documentElement.dataset.theme === "clair" ? "Thème sombre" : "Thème clair"}</button>
+        <button data-action="exporter">Exporter la partie</button>
+        <button data-action="nouvelle">Nouvelle partie</button>
+      </div></details>
     </nav>
     <div class="pied-lateral">
       <button data-action="theme">${document.documentElement.dataset.theme === "clair" ? "Thème sombre" : "Thème clair"}</button>
