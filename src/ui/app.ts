@@ -668,9 +668,9 @@ const SERIES_FORME: { cle: "forme" | "condition" | "fatigue"; nom: string; coule
 ];
 
 /** courbes de forme : historique en trait plein, projection en pointillés, tournois marqués */
-function courbeForme(p: Partie, passe: PointForme[], futur: PointForme[]): string {
+function courbeForme(p: Partie, passe: PointForme[], futur: PointForme[], fantome: PointForme[] = []): string {
   const tous = [...passe, ...futur];
-  const L = 960, H = 280, g = 34, dr = 116, h = 12, b = 30;
+  const L = 960, H = 230, g = 34, dr = 116, h = 12, b = 30;
   const debut = tous[0].date, fin = tous[tous.length - 1].date;
   const jours = (x: string) => (jourDe(x).getTime() - jourDe(debut).getTime()) / 86400000;
   const total = Math.max(1, jours(fin));
@@ -684,6 +684,9 @@ function courbeForme(p: Partie, passe: PointForme[], futur: PointForme[]): strin
   const traces = SERIES_FORME.map(s => `
     ${passe.length > 1 ? `<path class="trace" style="stroke:${s.couleur}" d="${chemin(passe, s.cle)}"></path>` : ""}
     <path class="trace projection" style="stroke:${s.couleur}" d="${chemin(raccord, s.cle)}"></path>`).join("");
+  // la forme prévue avant la dernière modification du programme, en gris, pour voir l'effet du changement
+  const ancien = fantome.filter(x => x.date >= futur[0]?.date && x.date <= fin);
+  const traceFantome = ancien.length > 1 ? `<path class="trace fantome" d="${chemin(passe.length ? [passe[passe.length - 1], ...ancien] : ancien, "forme")}"><title>Forme prévue avant ta modification</title></path>` : "";
   // étiquettes directes en bout de courbe, écartées pour ne pas se chevaucher
   const dernier = tous[tous.length - 1];
   const etiquettes = SERIES_FORME.map(s => ({ s, y: Y(dernier[s.cle]) })).sort((a, c) => a.y - c.y);
@@ -714,7 +717,7 @@ function courbeForme(p: Partie, passe: PointForme[], futur: PointForme[]): strin
     <line class="axe" x1="${g}" x2="${L - dr}" y1="${H - b}" y2="${H - b}"></line>
     ${mois.join("")}
     <g class="aujourdhui"><line x1="${X(p.date).toFixed(1)}" x2="${X(p.date).toFixed(1)}" y1="${h}" y2="${H - b}"></line><text x="${(X(p.date) + 4).toFixed(1)}" y="${h + 10}">aujourd'hui · prévu →</text></g>
-    ${traces}${tournois}${labels}${zones}
+    ${traceFantome}${traces}${tournois}${labels}${zones}
   </svg>`;
 }
 
@@ -746,32 +749,70 @@ function barresCharge(p: Partie, passe: PointForme[], futur: PointForme[]): stri
   </svg>`;
 }
 
+/**
+ * la projection d'avant les modifications du programme, gardée le temps de la journée :
+ * la courbe la dessine en gris et les prochains matchs affichent l'écart
+ */
+let avantModif: { date: string; points: PointForme[] } | null = null;
+
+function retenirAvantModif(p: Partie) {
+  if (avantModif?.date !== p.date) avantModif = { date: p.date, points: projeterForme(p, 56) };
+}
+
+/** la charge des 7 prochains jours d'une projection, matchs compris */
+const chargeSeptJours = (pts: PointForme[], date: string) => Math.round(pts.filter(x => x.date >= date && x.date < plusJours(date, 7)).reduce((s, x) => s + x.charge, 0));
+
+const ecart = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+
 function blocFormeEtCharge(p: Partie): string {
   const debut = (() => { const d = plusJours(p.date, -42); return d < debutDe(p) ? debutDe(p) : d; })();
   const passe = (p.historiqueForme ?? []).filter(x => x.date >= debut && x.date < p.date);
   const futur = projeterForme(p, 56);
-  // ce que la projection annonce pour les tournois inscrits
+  if (avantModif && avantModif.date !== p.date) avantModif = null;
+  const avant = avantModif ? new Map(avantModif.points.map(x => [x.date, x])) : null;
+  // ne compare que si quelque chose a vraiment bougé
+  const change = !!avant && futur.some(x => { const a = avant.get(x.date); return a && (a.forme !== x.forme || a.charge !== x.charge); });
+  const delta = (x: PointForme) => {
+    const a = change ? avant!.get(x.date) : undefined;
+    const d = a ? x.forme - a.forme : 0;
+    return d ? ` <span class="delta ${d > 0 ? "ok" : "ko"}">${ecart(d)}</span>` : "";
+  };
   const avenir = futur.filter(x => x.tournoi).slice(0, 4);
-  const conseil = (f: number) => (f >= 70 ? ["frais et en forme", "ok"] : f >= 55 ? ["correct", "neutre"] : ["fatigué", "ko"]);
-  return `<section class="carte forme-charge">
-    <div class="titre-bloc"><h2>Forme et charge</h2>
-      <div class="legende-series">${SERIES_FORME.map(s => `<span><i style="background:${s.couleur}"></i>${s.nom}</span>`).join("")}<span><i class="pointille"></i>prévu</span><span>▲ tournoi</span></div>
+  const conseil = (f: number) => (f >= 70 ? ["frais", "ok"] : f >= 55 ? ["correct", "neutre"] : ["fatigué", "ko"]);
+  const charge = chargeSeptJours(futur, p.date), optimum = PARAMETRES_FORME.chargeRefHebdo;
+  const dChargeVal = change ? charge - chargeSeptJours(avantModif!.points, p.date) : 0;
+  const dCharge = dChargeVal ? ` <span class="delta">${ecart(dChargeVal)}</span>` : "";
+  const dans2 = futur.find(x => x.date >= plusJours(p.date, 14)) ?? futur[futur.length - 1];
+  return `<div class="forme-programme">
+    <div class="titre-bloc"><h3 class="titre-section">Forme prévue</h3>
+      <div class="legende-series">${SERIES_FORME.map(s => `<span><i style="background:${s.couleur}"></i>${s.nom}</span>`).join("")}<span><i class="pointille"></i>prévu</span>${change ? `<span><i class="fantome"></i>avant ta modif</span>` : ""}<span>▲ match</span></div>
     </div>
-    ${courbeForme(p, passe, futur)}
-    <h3 class="titre-section">Charge par semaine</h3>
-    ${barresCharge(p, passe, futur)}
-    <div class="previsions">
-      ${avenir.length ? `<div><b>Tes prochains matchs (tournois et interclubs), d'après ton programme :</b><ul>${avenir.map(x => {
+    ${courbeForme(p, passe, futur, change ? avantModif!.points : [])}
+    <div class="impact">
+      <div class="chiffre"><span>Charge sur 7 jours</span><b>${charge}${dCharge}</b><small class="${charge > optimum * 1.15 ? "ko" : charge < optimum * 0.7 ? "neutre" : "ok"}">optimum ≈ ${optimum}</small></div>
+      <div class="chiffre"><span>Forme dans 2 semaines</span><b>${dans2.forme}${delta(dans2)}</b><small>fatigue ${dans2.fatigue}</small></div>
+      <div class="matchs-prevus">${avenir.length ? `<ul>${avenir.map(x => {
         const [txt, ton] = conseil(x.forme);
-        return `<li>${dateCourte(x.date)} · ${esc(x.tournoi!)} : forme prévue <b>${x.forme}</b> <span class="badge-statut ${ton}">${txt}</span> <span class="discret">(condition ${x.condition}, fatigue ${x.fatigue})</span></li>`;
-      }).join("")}</ul></div>` : `<p class="discret">Ni tournoi ni interclubs dans les 8 prochaines semaines.</p>`}
-      <p class="discret">La projection suit ta semaine type, tes jours réglés à part, tes midis et tes tournois inscrits (une journée de tableau compte environ ${3.5} matchs). Modifie ton programme : la courbe se met à jour aussitôt.</p>
+        return `<li><span class="discret">${dateCourte(x.date)}</span> ${esc(x.tournoi!)} · forme <b>${x.forme}</b>${delta(x)} <span class="badge-statut ${ton}">${txt}</span></li>`;
+      }).join("")}</ul>` : `<span class="discret">Ni tournoi ni interclubs dans les 8 prochaines semaines.</span>`}</div>
+      ${change ? `<button class="discret" data-action="oublier-comparaison" title="La courbe grise montre la forme prévue avant tes modifications d'aujourd'hui">Effacer la comparaison</button>` : ""}
     </div>
+  </div>`;
+}
+
+/** les détails repliés : charge semaine par semaine, explications et données brutes */
+function detailsFormeEtCharge(p: Partie): string {
+  const debut = (() => { const d = plusJours(p.date, -42); return d < debutDe(p) ? debutDe(p) : d; })();
+  const passe = (p.historiqueForme ?? []).filter(x => x.date >= debut && x.date < p.date);
+  const futur = projeterForme(p, 56);
+  return `<details class="donnees"><summary>Charge par semaine</summary>${barresCharge(p, passe, futur)}</details>
+    <details class="donnees"><summary>Comment c'est calculé</summary>
+      <p class="discret">La projection suit ta semaine type, tes jours réglés à part, tes midis et tes matchs prévus (une journée de tableau compte environ 3,5 matchs). La semaine type s'applique chaque semaine, sauf aux jours réglés à part dans le calendrier. Chaque modification met la courbe à jour aussitôt ; la courbe grise garde la prévision d'avant tes changements du jour.</p>
+    </details>
     <details class="donnees"><summary>Voir les données</summary>
       <table class="matchs"><tr><th>Date</th><th class="num">Forme</th><th class="num">Condition</th><th class="num">Fatigue</th><th class="num">Charge</th><th></th></tr>
       ${[...passe, ...futur].map(x => `${jourDe(x.date).getUTCDay() === 1 ? `<tr class="ligne-semaine"><td colspan="6">Semaine du ${dateCourte(x.date)}</td></tr>` : ""}<tr><td>${dateCourte(x.date)}${x.date >= p.date ? " <span class=\"discret\">prévu</span>" : ""}</td><td class="num">${x.forme}</td><td class="num">${x.condition}</td><td class="num">${x.fatigue}</td><td class="num">${x.charge}</td><td>${x.tournoi ? esc(x.tournoi) : ""}</td></tr>`).join("")}</table>
-    </details>
-  </section>`;
+    </details>`;
 }
 
 function ongletEntrainement(p: Partie): string {
@@ -796,11 +837,12 @@ function ongletEntrainement(p: Partie): string {
   })() : `<section class="carte"><p class="discret">Clique sur un jour du calendrier pour le régler à part : une séance en plus, du repos avant un tournoi…</p></section>`;
   return `<div class="pile">
     ${blocBlessure(p)}
-    ${blocFormeEtCharge(p)}
     <section class="carte programme">
-      <h2>Semaine type</h2>
-      <p class="discret">Appliquée chaque semaine, sauf aux jours réglés à part. Charge prévue cette semaine : <b>${Math.round(chargeSemaine(p))}</b> (optimum tenu dans la durée ≈ ${PARAMETRES_FORME.chargeRefHebdo}).</p>
+      <h2>Programme et forme</h2>
+      ${blocFormeEtCharge(p)}
+      <h3 class="titre-section">Semaine type</h3>
       <div class="jours">${semaineType}</div>
+      ${detailsFormeEtCharge(p)}
     </section>
     <div class="grille-entrainement">
       <section class="carte">
@@ -2254,7 +2296,8 @@ function surClic(ev: Event) {
     case "suivi": disciplineSuivi = el.dataset.discipline as Discipline; return rendre();
     case "resultats": disciplineResultats = el.dataset.discipline as Discipline; return rendre();
     case "choisir-jour": jourChoisi = el.dataset.date!; return rendre();
-    case "jour-type": return agir(() => definirJour(p, el.dataset.date!, null));
+    case "jour-type": retenirAvantModif(p); return agir(() => definirJour(p, el.dataset.date!, null));
+    case "oublier-comparaison": avantModif = null; return rendre();
     case "suivante": phaseJournee = null; return avancer(p, avancerJusquAuLundi);
     case "jour": return avancer(p, avancerJour);
     case "jusquau": phaseJournee = null; return avancer(p, avancerJusquAuTournoi);
@@ -2336,6 +2379,7 @@ function surClic(ev: Event) {
     }
     case "retirer-perso": {
       const i = Number(el.dataset.i);
+      retenirAvantModif(p);
       return agir(() => modifierProgramme(p, el.dataset.cible!, (c, perso) => [c, perso.filter((_, k) => k !== i)]));
     }
     case "exporter": return exporter(p);
@@ -2365,12 +2409,14 @@ function surChangement(ev: Event) {
   switch (el.dataset.action) {
     case "creneau": {
       const id = el.dataset.id!, coche = (el as HTMLInputElement).checked;
+      retenirAvantModif(p);
       return agir(() => modifierProgramme(p, el.dataset.cible!, (c, perso) => [coche ? [...c, id] : c.filter(x => x !== id), perso]));
     }
     case "ajouter-perso": {
       if (!el.value) return;
       const id = el.value;
       const duree = EXERCICES_PERSO.find(e => e.id === id)?.duree;
+      retenirAvantModif(p);
       return agir(() => modifierProgramme(p, el.dataset.cible!, (c, perso) => [c, [...perso, { id, ...(duree ? { duree } : {}) }]]));
     }
     case "cocher": {
