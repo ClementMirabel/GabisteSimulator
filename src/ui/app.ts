@@ -33,7 +33,7 @@ import { CHANCE_PARTENAIRE_AU_CHOIX, ECART_PAR_POINT_EXIGE, SEUIL_PARTENAIRE, SY
 import { classementsMembre, type MembreClub } from "../moteur/effectif.ts";
 import { FORMATS_EQUIPE, composerAuto, type Composition, type PlaceCompo, type RencontreTournoiEquipes } from "../moteur/equipes.ts";
 import { CODES_IC, DIVISIONS, placesIC, pointsDuMatch, type Aligne, type CompositionIC, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
-import { charger, effacer, enregistrer, exporter, importer } from "./sauvegarde.ts";
+import { chargerPartie, chargerSecours, effacer, enregistrer, exporter, importer, telechargerBrut, type Chargement } from "./sauvegarde.ts";
 import { PROFILS, parametresDuJoueur, type Profil } from "../moteur/profils.ts";
 import { STYLES, STYLES_JEU, styleDeNom, type StyleJeu } from "../moteur/styles.ts";
 import { MOTIVATION_DEPART, humeur } from "../moteur/motivation.ts";
@@ -49,7 +49,10 @@ type Onglet = "accueil" | "joueur" | "entrainement" | "tournois" | "club";
 let filChoisi: string | null = null;
 let filtreBoite: "tout" | "non-lus" | "attente" | "mail" | "messages" = "tout";
 
-let partie: Partie | null = charger();
+const chargement = chargerPartie();
+let partie: Partie | null = chargement.partie;
+/** une sauvegarde qui n'a pas pu être chargée : l'écran de récupération, au lieu d'une nouvelle partie qui l'écraserait */
+let recuperation: Chargement | null = chargement.probleme ? chargement : null;
 let racine: HTMLElement;
 let onglet: Onglet = "accueil";
 /** mois affiché dans les calendriers (AAAA-MM) */
@@ -2200,11 +2203,26 @@ function blocPalmares(p: Partie): string {
     }).join("")}</tr>`).join("")}</table></section>`;
 }
 
+/** la sauvegarde n'a pas pu être chargée : la garder, essayer la copie de secours, ou repartir (sur confirmation) */
+function ecranRecuperation(c: Chargement): string {
+  const secours = chargerSecours();
+  return `<main class="accueil erreur-affichage">
+    <h1>Ta sauvegarde n'a pas pu être chargée</h1>
+    <p>Rien n'est effacé : elle est toujours dans le navigateur. Raison : <b>${esc(c.probleme ?? "inconnue")}</b>.</p>
+    <div class="boutons">
+      ${c.brut ? `<button class="principal" data-action="telecharger-brut">Télécharger la sauvegarde telle quelle</button>` : ""}
+      ${secours ? `<button data-action="essayer-secours">Reprendre la copie de secours (${esc(secours.joueur.nom)}, ${dateLongue(secours.date)})</button>` : ""}
+      <button data-action="abandonner-sauvegarde">Commencer une nouvelle partie</button>
+    </div>
+    <p class="discret">La sauvegarde téléchargée pourra être réimportée après une mise à jour du jeu (écran d'accueil, « Reprendre une partie depuis un fichier »).</p>
+  </main>`;
+}
+
 function rendre() {
   const actif = document.activeElement as HTMLInputElement | null;
   const idActif = actif?.id, curseur = actif?.selectionStart ?? null;
   try {
-    racine.innerHTML = partie ? ecranPartie(partie) : ecranNouvellePartie();
+    racine.innerHTML = recuperation ? ecranRecuperation(recuperation) : partie ? ecranPartie(partie) : ecranNouvellePartie();
   } catch (e) {
     // plutôt qu'un écran vide : l'erreur, et de quoi sauver la partie
     console.error(e);
@@ -2267,6 +2285,18 @@ function surClic(ev: Event) {
   if (!el || el.tagName === "SELECT" || (el as HTMLInputElement).type === "checkbox") return;
   // un clic dans la fenêtre ne la ferme pas, sauf sur son bouton
   if (el.classList.contains("voile") && cibleClic.closest("[data-stop]")) return;
+  // l'écran de récupération d'une sauvegarde illisible
+  if (recuperation) {
+    if (el.dataset.action === "telecharger-brut" && recuperation.brut) telechargerBrut(recuperation.brut);
+    if (el.dataset.action === "essayer-secours") {
+      const secours = chargerSecours();
+      if (secours) { recuperation = null; sauver(secours); }
+    }
+    if (el.dataset.action === "abandonner-sauvegarde" && confirm("Effacer la sauvegarde illisible et commencer une nouvelle partie ? Pense à la télécharger d'abord.")) {
+      effacer(); recuperation = null; rendre();
+    }
+    return;
+  }
   const p = partie;
   if (!p) return;
   const t = el.dataset.tournoi!;
