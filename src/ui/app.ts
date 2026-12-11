@@ -66,6 +66,25 @@ const partenairesChoisis = new Map<string, Partial<Record<Discipline, string>>>(
 let message: string | null = null;
 /** la fenêtre « À propos et données » est ouverte */
 let aPropos = false;
+/** l'aide de premier lancement : l'étape affichée, ou null */
+let aide: number | null = null;
+const CLE_AIDE_VUE = "gabiste-simulateur:aide-vue";
+
+/** les étapes de l'aide : un titre, un texte, l'onglet montré derrière */
+const ETAPES_AIDE: { titre: string; texte: string; onglet: Onglet; club?: "joueurs" | "relations" | "interclubs" }[] = [
+  { titre: "Bienvenue au GAB !", onglet: "accueil",
+    texte: "Tu vis une saison de badminton au Grenoble Alpes Badminton, jour après jour : entraînements, tournois, interclubs et vie du club. L'objectif : progresser au classement, monter d'équipe en équipe jusqu'à la 1, et emmener le club vers le haut." },
+  { titre: "Le bouton Continuer", onglet: "accueil",
+    texte: "Il fait avancer le temps jusqu'au lundi suivant, et s'arrête de lui-même le matin d'un match ou sur un événement important. La petite flèche à côté permet d'avancer jour par jour. Quand quelqu'un attend ta réponse, le bouton devient « Répondre à… »." },
+  { titre: "Ta boîte de réception et ton téléphone", onglet: "accueil",
+    texte: "Les membres, les entraîneurs et les groupes du club t'écrivent : verres après l'entraînement, soirées, propositions de tournoi, sondages de présence. Y répondre, c'est ce qui crée les amitiés, et donc les partenaires de double et de mixte." },
+  { titre: "L'entraînement", onglet: "entrainement",
+    texte: "Ta semaine type : les créneaux du club que les entraîneurs t'ont attribués, le jeu libre du midi et tes séances perso. La courbe montre ta forme prévue : trop de charge avant un tournoi et tu y arrives sans fraîcheur. Clique sur un jour du calendrier pour le régler à part." },
+  { titre: "Les tournois", onglet: "tournois",
+    texte: "Les inscriptions ouvrent trois mois avant. Coche une ou deux disciplines et choisis ton partenaire ; « au choix », l'organisateur t'en trouve un, mais seulement environ quatre fois sur dix. Les points gagnés sont comptés le mercredi qui suit." },
+  { titre: "Interclubs et progression", onglet: "club", club: "interclubs",
+    texte: "Les capitaines te sélectionnent quand ta cote dépasse celle d'un titulaire, ou avec le soutien d'un partenaire ou de l'entraîneur. Chaque niveau d'expérience et chaque succès te donne des points à placer dans tes attributs, dans l'onglet Joueur. Bonne saison ! L'aide reste dans le menu (« Aide »)." },
+];
 /** le dépôt du projet : demandes de retrait, signalements */
 const DEPOT = "https://github.com/ClementMirabel/GabisteSimulator";
 /** discipline affichée dans le journal de suivi et dans les résultats de la page joueur */
@@ -2126,6 +2145,7 @@ function ecranPartie(p: Partie): string {
         <button data-action="theme">${document.documentElement.dataset.theme === "clair" ? "Thème sombre" : "Thème clair"}</button>
         <button data-action="exporter">Exporter la partie</button>
         <button data-action="nouvelle">Nouvelle partie</button>
+        <button data-action="aide">Aide</button>
         <button data-action="a-propos">À propos et données</button>
       </div></details>
     </nav>
@@ -2133,6 +2153,7 @@ function ecranPartie(p: Partie): string {
       <button data-action="theme">${document.documentElement.dataset.theme === "clair" ? "Thème sombre" : "Thème clair"}</button>
       <button data-action="exporter">Exporter la partie</button>
       <button data-action="nouvelle">Nouvelle partie</button>
+      <button data-action="aide">Aide</button>
       <button data-action="a-propos">À propos et données</button>
     </div>
   </aside>
@@ -2216,6 +2237,23 @@ function blocPalmares(p: Partie): string {
     }).join("")}</tr>`).join("")}</table></section>`;
 }
 
+/** l'aide de premier lancement, une étape à la fois */
+function fenetreAide(n: number): string {
+  const e = ETAPES_AIDE[n];
+  return `<div class="voile aide-voile">
+    <div class="fenetre aide" role="dialog" aria-modal="true" aria-labelledby="titre-aide" data-stop>
+      <div class="discret">${n + 1} / ${ETAPES_AIDE.length}</div>
+      <h2 id="titre-aide">${esc(e.titre)}</h2>
+      <p>${esc(e.texte)}</p>
+      <div class="boutons">
+        ${n > 0 ? `<button data-action="aide-precedente">Précédent</button>` : ""}
+        ${n < ETAPES_AIDE.length - 1 ? `<button class="principal" data-action="aide-suivante">Suivant</button><button data-action="aide-fermer">Passer</button>`
+          : `<button class="principal" data-action="aide-fermer">C'est parti !</button>`}
+      </div>
+    </div>
+  </div>`;
+}
+
 /** à propos du jeu : d'où viennent les données réelles, ce qui est inventé, comment demander un retrait */
 function fenetreAPropos(): string {
   return `<div class="voile" data-action="fermer-a-propos">
@@ -2258,7 +2296,7 @@ function rendre() {
   const actif = document.activeElement as HTMLInputElement | null;
   const idActif = actif?.id, curseur = actif?.selectionStart ?? null;
   try {
-    racine.innerHTML = (recuperation ? ecranRecuperation(recuperation) : partie ? ecranPartie(partie) : ecranNouvellePartie()) + (aPropos ? fenetreAPropos() : "");
+    racine.innerHTML = (recuperation ? ecranRecuperation(recuperation) : partie ? ecranPartie(partie) : ecranNouvellePartie()) + (aPropos ? fenetreAPropos() : "") + (aide != null && partie && !aPropos ? fenetreAide(aide) : "");
   } catch (e) {
     // plutôt qu'un écran vide : l'erreur, et de quoi sauver la partie
     console.error(e);
@@ -2324,6 +2362,17 @@ function surClic(ev: Event) {
   // la fenêtre « À propos et données », depuis n'importe quel écran
   if (el.dataset.action === "a-propos") { aPropos = true; return rendre(); }
   if (el.dataset.action === "fermer-a-propos") { aPropos = false; return rendre(); }
+  // l'aide : chaque étape montre l'onglet dont elle parle
+  const etapeAide = (n: number | null) => {
+    aide = n;
+    if (n != null) { onglet = ETAPES_AIDE[n].onglet; if (ETAPES_AIDE[n].club) sousOngletClub = ETAPES_AIDE[n].club!; }
+    else { onglet = "accueil"; localStorage.setItem(CLE_AIDE_VUE, "1"); }
+    rendre();
+  };
+  if (el.dataset.action === "aide") return etapeAide(0);
+  if (el.dataset.action === "aide-suivante" && aide != null) return etapeAide(Math.min(ETAPES_AIDE.length - 1, aide + 1));
+  if (el.dataset.action === "aide-precedente" && aide != null) return etapeAide(Math.max(0, aide - 1));
+  if (el.dataset.action === "aide-fermer") return etapeAide(null);
   // l'écran de récupération d'une sauvegarde illisible
   if (recuperation) {
     if (el.dataset.action === "telecharger-brut" && recuperation.brut) telechargerBrut(recuperation.brut);
@@ -2547,10 +2596,14 @@ function surEnvoi(ev: Event) {
   const graine = Math.floor(Math.random() * 2 ** 31);
   const incarne = String(donnees.get("incarne") || "");
   onglet = "accueil";
+  // la toute première partie : l'aide s'ouvre
+  if (!localStorage.getItem(CLE_AIDE_VUE)) aide = 0;
   sauver(incarne ? incarnerMembre(incarne, graine) : nouvellePartie({ nom, genre, attributs: attributsDeDepart(genre, profil), profil, style }, graine));
 }
 
 function surTouche(ev: KeyboardEvent) {
+  if (ev.key === "Escape" && aide != null) { aide = null; localStorage.setItem(CLE_AIDE_VUE, "1"); rendre(); return; }
+  if (ev.key === "Escape" && aPropos) { aPropos = false; rendre(); return; }
   if (ev.key === "Escape" && bilan) { bilan = null; rendre(); }
   else if (ev.key === "Escape" && telephone.ouvert) { telephone.ouvert = false; rendre(); }
   const el = ev.target as HTMLElement;

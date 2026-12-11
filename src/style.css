@@ -1044,3 +1044,9 @@ button.lien { background: none; border: none; padding: 0; margin-left: 1.2rem; f
 .a-propos ul { margin: 0.3rem 0; padding-left: 1.2rem; }
 .a-propos li { margin: 0.25rem 0; }
 .a-propos p, .a-propos li { line-height: 1.45; }
+
+/* aide de premier lancement : la fenêtre en bas, l'onglet visible derrière */
+.aide-voile { place-items: end center; background: rgb(10 14 22 / 0.35); }
+.fenetre.aide { width: min(560px, 100%); margin-bottom: 1.5rem; }
+.fenetre.aide p { line-height: 1.5; }
+@media (max-width: 900px) { .aide-voile { padding-bottom: calc(4.6rem + env(safe-area-inset-bottom)); } }
