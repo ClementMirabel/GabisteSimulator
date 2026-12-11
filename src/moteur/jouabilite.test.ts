@@ -121,3 +121,13 @@ describe("deux créneaux à la même heure", () => {
     expect(chevauchent(c("collectif-lundi"), c("jeunes-lundi"))).toBe(false);
   });
 });
+
+describe("retraits", () => {
+  it("un nom retiré est remplacé par un nom fictif, toujours le même ; liste vide : rien ne change", async () => {
+    const { pseudonyme, sansRetires, estRetire } = await import("./retraits");
+    expect(pseudonyme("Jean DUPONT", "homme")).toBe(pseudonyme("Jean DUPONT", "homme"));
+    expect(pseudonyme("Jeanne DUPONT", "femme")).toMatch(/^[A-ZÉ][a-zéè]+ [A-Z]+$/);
+    expect(estRetire("Jean DUPONT")).toBe(false);
+    expect(sansRetires("Paire attitrée en double avec Jean DUPONT")).toBe("Paire attitrée en double avec Jean DUPONT");
+  });
+});

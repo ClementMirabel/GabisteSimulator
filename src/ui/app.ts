@@ -64,6 +64,10 @@ const coches = new Map<string, Set<Discipline>>();
 /** partenaires choisis par tournoi avant l'inscription (identifiant de membre, ou « choix ») */
 const partenairesChoisis = new Map<string, Partial<Record<Discipline, string>>>();
 let message: string | null = null;
+/** la fenêtre « À propos et données » est ouverte */
+let aPropos = false;
+/** le dépôt du projet : demandes de retrait, signalements */
+const DEPOT = "https://github.com/ClementMirabel/GabisteSimulator";
 /** discipline affichée dans le journal de suivi et dans les résultats de la page joueur */
 let disciplineSuivi: Discipline = "simple";
 let disciplineResultats: Discipline = "simple";
@@ -170,6 +174,7 @@ function ecranNouvellePartie(): string {
       <button class="principal" type="submit">Commencer la saison 2026-2027</button>
     </form>
     <label class="lien">Reprendre une partie depuis un fichier <input type="file" id="import" accept=".json,application/json" hidden></label>
+    <button class="lien" data-action="a-propos">À propos et données</button>
   </main>`;
 }
 
@@ -2121,12 +2126,14 @@ function ecranPartie(p: Partie): string {
         <button data-action="theme">${document.documentElement.dataset.theme === "clair" ? "Thème sombre" : "Thème clair"}</button>
         <button data-action="exporter">Exporter la partie</button>
         <button data-action="nouvelle">Nouvelle partie</button>
+        <button data-action="a-propos">À propos et données</button>
       </div></details>
     </nav>
     <div class="pied-lateral">
       <button data-action="theme">${document.documentElement.dataset.theme === "clair" ? "Thème sombre" : "Thème clair"}</button>
       <button data-action="exporter">Exporter la partie</button>
       <button data-action="nouvelle">Nouvelle partie</button>
+      <button data-action="a-propos">À propos et données</button>
     </div>
   </aside>
   <div class="colonne">
@@ -2209,6 +2216,29 @@ function blocPalmares(p: Partie): string {
     }).join("")}</tr>`).join("")}</table></section>`;
 }
 
+/** à propos du jeu : d'où viennent les données réelles, ce qui est inventé, comment demander un retrait */
+function fenetreAPropos(): string {
+  return `<div class="voile" data-action="fermer-a-propos">
+    <div class="fenetre a-propos" role="dialog" aria-modal="true" aria-labelledby="titre-a-propos" data-stop>
+      <h2 id="titre-a-propos">À propos et données</h2>
+      <p><b>Gabiste Simulateur</b> est un jeu de carrière de badminton au Grenoble Alpes Badminton. C'est un projet indépendant et non officiel : ce n'est pas un produit de la FFBaD, de la ligue Auvergne-Rhône-Alpes ni du comité de l'Isère.</p>
+      <h3>Les données réelles</h3>
+      <ul>
+        <li><b>myffbad (FFBaD)</b> : classements, cotes et résultats publics des joueurs de la ligue et des membres du club. Un profil rendu privé par son titulaire n'apparaît jamais sous son nom.</li>
+        <li><b>ICBaD (FFBaD)</b> : poules, calendriers et lieux des interclubs 2026-2027, sans aucune composition nominative.</li>
+        <li><b>Comité Isère Badminton</b> : circuits jeunes et championnats départementaux. <b>Ligue AURA</b> : championnats régionaux.</li>
+      </ul>
+      <h3>Ce qui est inventé</h3>
+      <p>Tout le reste est de la fiction : niveaux réels, styles de jeu, amitiés, messages, conversations, résultats des matchs simulés, nouveaux adhérents. Rien de tout cela ne décrit les personnes réelles.</p>
+      <h3>Ta partie</h3>
+      <p>Elle est enregistrée uniquement dans ton navigateur : rien n'est envoyé nulle part. Pense à l'exporter de temps en temps pour la garder de côté.</p>
+      <h3>Demander un retrait</h3>
+      <p>Tu figures dans le jeu et tu ne le souhaites pas ? Ouvre une demande sur <a href="${DEPOT}/issues" target="_blank" rel="noopener">le dépôt du projet</a> : ton nom sera retiré à la mise à jour suivante.</p>
+      <div class="boutons"><button class="principal" data-action="fermer-a-propos">Fermer</button></div>
+    </div>
+  </div>`;
+}
+
 /** la sauvegarde n'a pas pu être chargée : la garder, essayer la copie de secours, ou repartir (sur confirmation) */
 function ecranRecuperation(c: Chargement): string {
   const secours = chargerSecours();
@@ -2228,7 +2258,7 @@ function rendre() {
   const actif = document.activeElement as HTMLInputElement | null;
   const idActif = actif?.id, curseur = actif?.selectionStart ?? null;
   try {
-    racine.innerHTML = recuperation ? ecranRecuperation(recuperation) : partie ? ecranPartie(partie) : ecranNouvellePartie();
+    racine.innerHTML = (recuperation ? ecranRecuperation(recuperation) : partie ? ecranPartie(partie) : ecranNouvellePartie()) + (aPropos ? fenetreAPropos() : "");
   } catch (e) {
     // plutôt qu'un écran vide : l'erreur, et de quoi sauver la partie
     console.error(e);
@@ -2291,6 +2321,9 @@ function surClic(ev: Event) {
   if (!el || el.tagName === "SELECT" || (el as HTMLInputElement).type === "checkbox") return;
   // un clic dans la fenêtre ne la ferme pas, sauf sur son bouton
   if (el.classList.contains("voile") && cibleClic.closest("[data-stop]")) return;
+  // la fenêtre « À propos et données », depuis n'importe quel écran
+  if (el.dataset.action === "a-propos") { aPropos = true; return rendre(); }
+  if (el.dataset.action === "fermer-a-propos") { aPropos = false; return rendre(); }
   // l'écran de récupération d'une sauvegarde illisible
   if (recuperation) {
     if (el.dataset.action === "telecharger-brut" && recuperation.brut) telechargerBrut(recuperation.brut);

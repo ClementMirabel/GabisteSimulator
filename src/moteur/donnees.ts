@@ -10,6 +10,7 @@ import championnats from "../donnees/championnats.json" with { type: "json" };
 import type { Classement } from "./classements.ts";
 import type { Genre } from "./club.ts";
 import type { Discipline } from "./niveau.ts";
+import { estRetire } from "./retraits.ts";
 
 /** un membre du club ; un profil privé (RGPD) n'a que son genre et son classement public */
 export type MembreReel =
@@ -139,4 +140,10 @@ export interface DonneesClub {
   tournoisRecurrents?: TournoiRecurrent[];
 }
 
-export const DONNEES_CLUB = club as unknown as DonneesClub;
+/** les données du club, sans les personnes qui ont demandé leur retrait (membres anonymes, adversaires écartés) */
+const BRUT_CLUB = club as unknown as DonneesClub;
+export const DONNEES_CLUB: DonneesClub = {
+  ...BRUT_CLUB,
+  membres: BRUT_CLUB.membres.map(m => (!m.anonyme && estRetire(m.nom) ? { anonyme: true, genre: m.genre, classements: m.classements } : m)),
+  adversaires: Object.fromEntries(Object.entries(BRUT_CLUB.adversaires).map(([d, xs]) => [d, xs.filter(a => !a.noms.some(estRetire))])) as DonneesClub["adversaires"],
+};

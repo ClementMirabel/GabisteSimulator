@@ -11,6 +11,7 @@ import type { Cotes } from "./cote.ts";
 import type { AdversaireConnu } from "./donnees.ts";
 import type { Discipline } from "./niveau.ts";
 import donnees from "../donnees/joueurs-regionaux.json" with { type: "json" };
+import { estRetire, pseudonyme, sansRetires } from "./retraits.ts";
 
 interface JoueurCompact {
   i: string; n: string; g: "H" | "F"; c: string | null; d: string | null;
@@ -50,9 +51,10 @@ export const CLUBS_REGIONAUX: Readonly<Record<string, { nom: string; ville: stri
   Object.fromEntries(Object.entries(brut.clubs ?? {}).map(([sigle, [nom, ville]]) => [sigle, { nom, ville }]));
 
 export const PROFILS_REGIONAUX: readonly ProfilRegional[] = brut.joueurs.map(j => ({
-  id: j.i, nom: j.n, genre: j.g === "F" ? "femme" : "homme", club: j.c, departement: j.d,
+  // une personne qui a demandé son retrait garde son jeu sous un nom fictif
+  id: j.i, nom: estRetire(j.n) ? pseudonyme(j.n, j.g === "F" ? "femme" : "homme") : j.n, genre: j.g === "F" ? "femme" : "homme", club: j.c, departement: j.d,
   cotes: { simple: j.k[0], double: j.k[1], mixte: j.k[2] },
-  etiquettes: j.e.map(n => brut.etiquettes[n]),
+  etiquettes: j.e.map(n => sansRetires(brut.etiquettes[n])),
   ecarts: Object.fromEntries(brut.attributs.map((a, n) => [a, j.a[n]]).filter(([, v]) => v)),
   tournoisParSaison: j.t ?? 3,
   ...(j.y ? { categorie: j.y } : {}),

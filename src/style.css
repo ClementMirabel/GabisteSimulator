@@ -1037,3 +1037,10 @@ button.placer:disabled { background: var(--surface-2); color: var(--discret); }
 .statut.titre { background: #b8860b; color: #fff; }
 .titre-gagne { margin: 0.4rem 0; padding: 0.4rem 0.6rem; border-radius: 3px; background: color-mix(in srgb, #d4a017 22%, transparent); font-weight: 700; }
 .pastille.titre { background: #d4a017; color: #fff; }
+
+/* à propos et données */
+button.lien { background: none; border: none; padding: 0; margin-left: 1.2rem; font: inherit; font-size: 0.9rem; }
+.a-propos h3 { margin: 1rem 0 0.3rem; font-size: 0.95rem; }
+.a-propos ul { margin: 0.3rem 0; padding-left: 1.2rem; }
+.a-propos li { margin: 0.25rem 0; }
+.a-propos p, .a-propos li { line-height: 1.45; }
