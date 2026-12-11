@@ -25,7 +25,7 @@ import {
 } from "./calendrier.ts";
 import { rangClassement, type Classement } from "./classements.ts";
 import {
-  CRENEAUX_GAB, MAX_CRENEAUX_ENCADRES, OBJECTIFS_CLUB, aleaDeCle, creneauxAccessibles, seanceDuCreneauLe, type Creneau, type Genre, type ProfilAcces,
+  CRENEAUX_GAB, MAX_CRENEAUX_ENCADRES, chevauchent, OBJECTIFS_CLUB, aleaDeCle, creneauxAccessibles, seanceDuCreneauLe, type Creneau, type Genre, type ProfilAcces,
 } from "./club.ts";
 import { ajusterCotes, pointsMatchDouble, pointsMatchSimple, type Cotes } from "./cote.ts";
 import { ETAT_FORME_REPOS, avancerJour as avancerJourForme, chargeSeance, lireForme, type LectureForme } from "./forme.ts";
@@ -486,7 +486,9 @@ const creneauDe = (id: string) => CRENEAUX_GAB.find(c => c.id === id)!;
 
 /** attribue un créneau (à la place d'un autre) : la semaine type suit dès la semaine à venir */
 function attribuerCreneau(p: Partie, id: string, remplace?: string): Partie {
-  const attribues = [...creneauxAttribues(p).filter(x => x !== remplace && x !== id), id];
+  // un créneau à la même heure qu'un autre le remplace d'office (on ne peut pas être à deux entraînements à la fois)
+  remplace ??= creneauxAttribues(p).find(x => x !== id && chevauchent(creneauDe(x), creneauDe(id)));
+  const attribues = [...creneauxAttribues(p).filter(x => x !== remplace && x !== id && !chevauchent(creneauDe(x), creneauDe(id))), id];
   if (attribues.length > MAX_CRENEAUX_ENCADRES) throw new Error(`Pas plus de ${MAX_CRENEAUX_ENCADRES} créneaux encadrés.`);
   const c = creneauDe(id);
   return {
@@ -740,7 +742,10 @@ export function seancesDuJour(p: Partie, date: string): SeanceProgrammee[] {
   const js = jourSemaine(date);
   // un jour de stage : la journée entière au gymnase, rien d'autre
   if (stageDuJour(p, date)) return [{ id: "stage-intensif", duree: 240 }];
-  const accessibles = creneauxDisponibles(p).filter(c => c.jour === js && creneaux.includes(c.id) && creneauTenuLe(p, c, date));
+  // deux créneaux qui se chevauchent : seul le premier du programme est suivi
+  const accessibles = creneauxDisponibles(p).filter(c => c.jour === js && creneaux.includes(c.id) && creneauTenuLe(p, c, date))
+    .sort((a, b) => creneaux.indexOf(a.id) - creneaux.indexOf(b.id))
+    .filter((c, i, xs) => !xs.slice(0, i).some(x => chevauchent(x, c)));
   // pendant les vacances scolaires, pas d'entraînement encadré : du jeu libre sur les mêmes créneaux
   const vacances = enVacances(date, p.saison ?? 0);
   // l'entraîneur adapte ses thèmes aux demandes du joueur et le conseille plus volontiers s'il lui fait confiance

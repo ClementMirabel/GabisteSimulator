@@ -114,7 +114,8 @@ export const CRENEAUX_GAB: readonly Creneau[] = [
   entrainement("jeunes-mardi", "Entraînement jeunes du mardi", 2, "18:00", "19:30", "Jordan THIRIET", "R5", "N3", resserre, { jeunes: true, capacite: 20 }),
   entrainement("jeunes-mercredi-elite", "Entraînement jeunes du mercredi (R5 et plus)", 3, "17:00", "18:30", "Jordan THIRIET", "R5", "N2", resserre,
     { jeunes: true, capacite: 20, salle: CLEMENCEAU }),
-  entrainement("jeunes-mercredi", "Entraînement jeunes du mercredi", 3, "17:30", "19:30", "Elwenn HOUHA", "D7", "R5", intermediaire,
+  // le groupe d'Elwenn accueille les jeunes jusqu'à D7 ; au-dessus, celui de Jordan à la même heure (on ne peut pas suivre les deux)
+  entrainement("jeunes-mercredi", "Entraînement jeunes du mercredi", 3, "17:30", "19:30", "Elwenn HOUHA", "NC", "D7", intermediaire,
     { jeunes: true, capacite: 24, salle: CLEMENCEAU }),
   entrainement("jeunes-jeudi", "Entraînement jeunes du jeudi", 4, "18:00", "19:30", "Elwenn HOUHA", "D7", "R5", intermediaire,
     { jeunes: true, capacite: 24, salle: CLEMENCEAU }),
@@ -146,6 +147,10 @@ export const libelleLongCreneau = (c: Creneau) =>
 
 /** identifiants de créneaux d'anciennes versions, pour relire les sauvegardes */
 export const ANCIENS_CRENEAUX: Record<string, string> = { jeunes: "jeunes-mercredi" };
+
+/** deux créneaux qui se chevauchent : impossible de suivre les deux le même soir */
+export const chevauchent = (a: Pick<Creneau, "jour" | "debut" | "fin">, b: Pick<Creneau, "jour" | "debut" | "fin">) =>
+  a.jour === b.jour && a.debut < b.fin && b.debut < a.fin;
 
 export const creneauxAccessibles = (p: ProfilAcces, creneaux: readonly Creneau[] = CRENEAUX_GAB): Creneau[] =>
   creneaux.filter(c => c.accessible(p));

@@ -13,7 +13,7 @@ import {
   type Tournoi,
 } from "../moteur/calendrier.ts";
 import { CLASSEMENTS, type Classement } from "../moteur/classements.ts";
-import { CRENEAUX_GAB, MAX_CRENEAUX_ENCADRES, OBJECTIFS_CLUB, type Genre } from "../moteur/club.ts";
+import { CRENEAUX_GAB, MAX_CRENEAUX_ENCADRES, OBJECTIFS_CLUB, chevauchent, type Genre } from "../moteur/club.ts";
 import { COMPTEUR_VIDE } from "../moteur/reglement.ts";
 import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
 import { DISCIPLINES, SEUILS_COTE, classementDeCote, probaVictoire, type Discipline } from "../moteur/niveau.ts";
@@ -646,10 +646,16 @@ function creneauxDuJour(p: Partie, js: number) {
 }
 
 function editeurJour(p: Partie, js: number, creneauxCoches: string[], perso: SeanceProgrammee[], cible: string): string {
-  return `${creneauxDuJour(p, js).map(({ c, ok, aDemander }) => `<label class="creneau ${ok ? "" : "verrou"}" title="${esc([c.nom, c.entraineur, c.salle, c.conditions].filter(Boolean).join(" · "))}">
-      <input type="checkbox" data-action="creneau" data-cible="${cible}" data-id="${c.id}" ${creneauxCoches.includes(c.id) && ok ? "checked" : ""} ${ok ? "" : "disabled"}>
-      <span>${c.seance === "jeu-libre" ? "Jeu libre" : c.alterne ? "Collectif" : c.jeunes ? "Jeunes" : "Club"} ${c.debut.replace(":", "h")}${c.entraineur ? ` · ${esc(c.entraineur.split(" ")[0])}` : ""}${ok ? "" : aDemander ? " · à demander à Jordan" : ` · ${esc(c.conditions)}`}</span>
-    </label>`).join("")}
+  const duJour = creneauxDuJour(p, js);
+  return `${duJour.map(({ c, ok: accessible, aDemander }) => {
+    // à la même heure qu'un créneau déjà coché : on ne peut pas suivre les deux
+    const conflit = !creneauxCoches.includes(c.id) ? duJour.find(x => x.c.id !== c.id && creneauxCoches.includes(x.c.id) && chevauchent(x.c, c))?.c : undefined;
+    const ok = accessible && !conflit;
+    return `<label class="creneau ${ok ? "" : "verrou"}" title="${esc(conflit ? `Même horaire que : ${conflit.nom}` : [c.nom, c.entraineur, c.salle, c.conditions].filter(Boolean).join(" · "))}">
+      <input type="checkbox" data-action="creneau" data-cible="${cible}" data-id="${c.id}" ${creneauxCoches.includes(c.id) && accessible ? "checked" : ""} ${ok ? "" : "disabled"}>
+      <span>${c.seance === "jeu-libre" ? "Jeu libre" : c.alterne ? "Collectif" : c.jeunes ? "Jeunes" : "Club"} ${c.debut.replace(":", "h")}${c.entraineur ? ` · ${esc(c.entraineur.split(" ")[0])}` : ""}${ok ? "" : conflit ? " · même horaire" : aDemander ? " · à demander à Jordan" : ` · ${esc(c.conditions)}`}</span>
+    </label>`;
+  }).join("")}
     ${perso.map((sp, i) => `<div class="perso">${esc(typeSeance(sp.id).nom)} <button class="retirer" data-action="retirer-perso" data-cible="${cible}" data-i="${i}" aria-label="Retirer">×</button></div>`).join("")}
     ${(() => {
       // pas plus de quelques exercices par semaine en dehors des entraînements, sinon le joueur s'use

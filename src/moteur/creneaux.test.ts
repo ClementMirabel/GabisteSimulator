@@ -44,14 +44,14 @@ describe("créneaux attribués", () => {
   });
 
   it("avec trois créneaux, accepter veut dire en laisser un", () => {
-    // un jeune R5 : mardi et mercredi jeunes attribués, puis on lui en a attribué un troisième
-    let p: Partie = { ...classe(partie("jeune"), "R5"), creneauxAttribues: ["mardi", "jeunes-mercredi", "jeunes-lundi"], creneauxProposes: ["mardi", "jeunes-mercredi", "jeunes-lundi", "jeunes-jeudi"] };
+    // un jeune R5 : mardi, jeudi et lundi jeunes attribués (le mercredi d'Elwenn s'arrête à D7)
+    let p: Partie = { ...classe(partie("jeune"), "R5"), creneauxAttribues: ["mardi", "jeunes-jeudi", "jeunes-lundi"], creneauxProposes: ["mardi", "jeunes-jeudi", "jeunes-lundi", "jeunes-mercredi"] };
     p = avancerJour(p);
     const invitation = invitationEnAttente(p)!;
-    expect(invitation.choix!.map(c => c.id)).toEqual(["remplacer:mardi", "remplacer:jeunes-mercredi", "remplacer:jeunes-lundi", "non"]);
-    p = repondre(p, invitation.id, "remplacer:jeunes-mercredi");
+    expect(invitation.choix!.map(c => c.id)).toEqual(["remplacer:mardi", "remplacer:jeunes-jeudi", "remplacer:jeunes-lundi", "non"]);
+    p = repondre(p, invitation.id, "remplacer:jeunes-jeudi");
     expect(creneauxAttribues(p)).toHaveLength(3);
-    expect(creneauxAttribues(p)).not.toContain("jeunes-mercredi");
+    expect(creneauxAttribues(p)).not.toContain("jeunes-jeudi");
     expect(creneauxAttribues(p)).toContain((invitation.action as { creneau: string }).creneau);
   });
 });

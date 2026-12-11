@@ -11,12 +11,12 @@ describe("jouabilité : départ, créneaux pour tous, rentrée", () => {
     expect(Object.values(h.classements)).toEqual(["D7", "D7", "D7"]);
     expect(Object.values(f.classements)).toEqual(["R6", "R6", "R6"]);
     expect(f.journal[0].texte).toMatch(/classée R6/);
-    // un jeune espoir part de plus bas, avec le Collectif progression pour s'entraîner
+    // un jeune espoir part de plus bas, avec l'entraînement jeunes du mercredi d'Elwenn (jusqu'à D7)
     const jh = nouvellePartie({ nom: "Test H", genre: "homme", attributs: attributsDeDepart("homme", "jeune"), profil: "jeune" }, 3);
     const jf = nouvellePartie({ nom: "Test F", genre: "femme", attributs: attributsDeDepart("femme", "jeune"), profil: "jeune" }, 3);
     expect(Object.values(jh.classements)).toEqual(["D9", "D9", "D9"]);
     expect(Object.values(jf.classements)).toEqual(["D8", "D8", "D8"]);
-    expect(creneauxDisponibles(jh).some(c => c.alterne)).toBe(true);
+    expect(creneauxDisponibles(jh).map(c => c.id)).toContain("jeunes-mercredi");
   });
 
   it("le Collectif progression accueille tous les niveaux adultes, encadré une semaine sur deux", () => {
@@ -109,5 +109,15 @@ describe("l'effectif au fil des saisons", () => {
     for (let n = 1; n <= 10; n++) expect(r.effectif.filter(m => m.equipe === n).length).toBe(p.effectif.filter(m => m.equipe === n).length);
     const partis = new Set(r.partis.map(m => m.id));
     expect(r.effectif.some(m => m.partenaireHabituel && partis.has(m.partenaireHabituel))).toBe(false);
+  });
+});
+
+describe("deux créneaux à la même heure", () => {
+  it("le mercredi de Jordan (17h) et celui d'Elwenn (17h30) se chevauchent ; le mardi adultes et le mardi jeunes non", async () => {
+    const { chevauchent, CRENEAUX_GAB } = await import("./club");
+    const c = (id: string) => CRENEAUX_GAB.find(x => x.id === id)!;
+    expect(chevauchent(c("jeunes-mercredi"), c("jeunes-mercredi-elite"))).toBe(true);
+    expect(chevauchent(c("mardi"), c("jeunes-mardi"))).toBe(false);
+    expect(chevauchent(c("collectif-lundi"), c("jeunes-lundi"))).toBe(false);
   });
 });

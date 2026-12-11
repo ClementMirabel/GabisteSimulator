@@ -38,7 +38,9 @@ describe("créneaux du club", () => {
   it("les jeunes : leurs créneaux selon leur niveau, en plus des créneaux adultes ; pas le midi", () => {
     const jeune = (c: ProfilAcces["meilleurClassement"]) => creneauxAccessibles({ meilleurClassement: c, genre: "homme", equipe: null, jeune: true }).map(x => x.id).filter(id => !id.startsWith("collectif"));
     expect(jeune("D7")).toEqual(["mardi", "jeunes-lundi", "jeunes-mercredi", "jeunes-jeudi"]);
-    expect(jeune("R5")).toEqual(["mardi", "mercredi-hommes", "jeunes-lundi", "jeunes-mardi", "jeunes-mercredi-elite", "jeunes-mercredi", "jeunes-jeudi"]);
+    // le mercredi d'Elwenn s'arrête à D7 : au-dessus, celui de Jordan à la même heure
+    expect(jeune("R5")).toEqual(["mardi", "mercredi-hommes", "jeunes-lundi", "jeunes-mardi", "jeunes-mercredi-elite", "jeunes-jeudi"]);
+    expect(jeune("P12")).toContain("jeunes-mercredi");
     expect(ids({ meilleurClassement: "R5", genre: "homme", equipe: null })).not.toContain("jeunes-lundi");
   });
 
