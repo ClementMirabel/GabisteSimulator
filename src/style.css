@@ -1043,6 +1043,7 @@ button.lien { background: none; border: none; padding: 0; margin-left: 1.2rem; f
 .a-propos h3 { margin: 1rem 0 0.3rem; font-size: 0.95rem; }
 .a-propos ul { margin: 0.3rem 0; padding-left: 1.2rem; }
 .a-propos li { margin: 0.25rem 0; }
+.a-propos summary { cursor: pointer; color: var(--accent); }
 .a-propos p, .a-propos li { line-height: 1.45; }
 
 /* aide de premier lancement : la fenêtre en bas, l'onglet visible derrière */

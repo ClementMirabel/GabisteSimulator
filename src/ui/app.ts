@@ -33,6 +33,7 @@ import { CHANCE_PARTENAIRE_AU_CHOIX, ECART_PAR_POINT_EXIGE, SEUIL_PARTENAIRE, SY
 import { classementsMembre, type MembreClub } from "../moteur/effectif.ts";
 import { FORMATS_EQUIPE, composerAuto, type Composition, type PlaceCompo, type RencontreTournoiEquipes } from "../moteur/equipes.ts";
 import { CODES_IC, placesIC, pointsDuMatch, type Aligne, type CompositionIC, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
+import { NOUVEAUTES, VERSION } from "./nouveautes.ts";
 import { chargerPartie, chargerSecours, effacer, enregistrer, exporter, importer, telechargerBrut, type Chargement } from "./sauvegarde.ts";
 import { PROFILS, parametresDuJoueur, type Profil } from "../moteur/profils.ts";
 import { STYLES, STYLES_JEU, styleDeNom, type StyleJeu } from "../moteur/styles.ts";
@@ -2266,6 +2267,8 @@ function fenetreAPropos(): string {
     <div class="fenetre a-propos" role="dialog" aria-modal="true" aria-labelledby="titre-a-propos" data-stop>
       <h2 id="titre-a-propos">À propos et données</h2>
       <p><b>Gabiste Simulateur</b> est un jeu de carrière de badminton au Grenoble Alpes Badminton. C'est un projet indépendant et non officiel : ce n'est pas un produit de la FFBaD, de la ligue Auvergne-Rhône-Alpes ni du comité de l'Isère.</p>
+      <p class="discret">Version ${esc(VERSION)} (bêta). Un bug, une idée ? Dis-le sur <a href="${DEPOT}/issues" target="_blank" rel="noopener">le dépôt du projet</a>.</p>
+      <details><summary>Nouveautés</summary>${NOUVEAUTES.map(v => `<p><b>${esc(v.version)}</b> <span class="discret">· ${esc(v.date)}</span></p><ul>${v.points.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`).join("")}</details>
       <h3>Les données réelles</h3>
       <ul>
         <li><b>myffbad (FFBaD)</b> : classements, cotes et résultats publics des joueurs de la ligue et des membres du club. Un profil rendu privé par son titulaire n'apparaît jamais sous son nom.</li>
