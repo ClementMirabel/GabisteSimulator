@@ -32,7 +32,7 @@ import { SUCCES, nomDuSucces } from "../moteur/succes.ts";
 import { CHANCE_PARTENAIRE_AU_CHOIX, ECART_PAR_POINT_EXIGE, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, libelleCreneau, synergie } from "../moteur/relations.ts";
 import { classementsMembre, type MembreClub } from "../moteur/effectif.ts";
 import { FORMATS_EQUIPE, composerAuto, type Composition, type PlaceCompo, type RencontreTournoiEquipes } from "../moteur/equipes.ts";
-import { CODES_IC, DIVISIONS, placesIC, pointsDuMatch, type Aligne, type CompositionIC, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
+import { CODES_IC, placesIC, pointsDuMatch, type Aligne, type CompositionIC, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
 import { chargerPartie, chargerSecours, effacer, enregistrer, exporter, importer, telechargerBrut, type Chargement } from "./sauvegarde.ts";
 import { PROFILS, parametresDuJoueur, type Profil } from "../moteur/profils.ts";
 import { STYLES, STYLES_JEU, styleDeNom, type StyleJeu } from "../moteur/styles.ts";
@@ -1457,7 +1457,9 @@ function carteAutresPoules(p: Partie, equipe: number): string {
 }
 
 function ongletInterclubsClub(p: Partie): string {
-  const poule = p.interclubs.poules.find(x => x.equipeGab === equipeIC)!;
+  // une partie commencée avant le départemental n'a que six équipes jusqu'à la rentrée suivante
+  const poule = p.interclubs.poules.find(x => x.equipeGab === equipeIC) ?? p.interclubs.poules[0];
+  equipeIC = poule.equipeGab;
   const gab = poule.equipes.find(e => e.gab != null)!;
   const classement = classementPouleIC(poule);
   const rangGab = classement.findIndex(l => l.equipe.id === gab.id) + 1;
@@ -1476,7 +1478,7 @@ function ongletInterclubsClub(p: Partie): string {
   const membres = [...p.effectif.filter(m => m.equipe === equipeIC), ...p.effectif.filter(m => m.equipe !== equipeIC && bilan.has(m.id))];
   const moiDedans = p.equipe === equipeIC || bilan.has("joueur");
   const scoreGab = (r: (typeof rencontres)[number]) => (r.domicile === gab.id ? r.score! : [r.score![1], r.score![0]]);
-  return `<div class="selecteur-equipes">${DIVISIONS.map(d => `<button class="${d.equipe === equipeIC ? "actif" : ""}" data-action="voir-equipe" data-equipe="${d.equipe}">Équipe ${d.equipe}<span>${p.interclubs.poules.find(x => x.equipeGab === d.equipe)?.division ?? d.division}</span></button>`).join("")}</div>
+  return `<div class="selecteur-equipes">${p.interclubs.poules.map(po => `<button class="${po.equipeGab === equipeIC ? "actif" : ""}" data-action="voir-equipe" data-equipe="${po.equipeGab}">Équipe ${po.equipeGab}<span>${esc(po.division)}</span></button>`).join("")}</div>
   <div class="grille-club">
     <div>
       <section class="carte">

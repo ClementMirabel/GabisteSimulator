@@ -185,7 +185,7 @@ select { border: 1px solid var(--bordure); background: var(--surface); border-ra
 .seance.club { background: var(--accent-doux); color: var(--accent); }
 .seance.midi { background: var(--neutre-doux); }
 .seance.perso { background: var(--ok-doux); color: var(--ok); }
-.etiquette-tournoi { background: #e8902f; color: #fff; border-radius: 4px; padding: 2px 4px; font-weight: 600; line-height: 1.25; }
+.etiquette-tournoi { background: #a85508; color: #fff; border-radius: 4px; padding: 2px 4px; font-weight: 600; line-height: 1.25; }
 .etiquette-tournoi span { display: block; font-weight: 400; font-size: 0.68rem; }
 .case.avec-tournoi { border-color: #e8902f; }
 .resultat-passe { border-left: 3px solid #e8902f; padding-left: 4px; color: var(--texte); line-height: 1.25; }
@@ -268,7 +268,7 @@ table.matchs tr.d td:nth-child(3) { color: var(--ko); }
 .remplissage.libre > span { background: var(--ok); }
 .remplissage.presque > span { background: #e8902f; }
 .remplissage.plein > span { background: var(--ko); }
-@media (max-width: 1300px) { .ligne-tournoi { grid-template-columns: 1fr 1fr; } .lt-tableaux { grid-column: 1 / -1; } .lt-actions { grid-column: 1 / -1; flex-direction: row; justify-content: flex-end; } }
+@media (max-width: 1600px) { .ligne-tournoi { grid-template-columns: 1fr 1fr; } .lt-tableaux { grid-column: 1 / -1; } .lt-actions { grid-column: 1 / -1; flex-direction: row; justify-content: flex-end; } }
 
 /* tournois : carte */
 .carte-tournois svg { width: 100%; height: auto; display: block; }
@@ -1050,3 +1050,6 @@ button.lien { background: none; border: none; padding: 0; margin-left: 1.2rem; f
 .fenetre.aide { width: min(560px, 100%); margin-bottom: 1.5rem; }
 .fenetre.aide p { line-height: 1.5; }
 @media (max-width: 900px) { .aide-voile { padding-bottom: calc(4.6rem + env(safe-area-inset-bottom)); } }
+
+/* la fiche joueur va jusqu'aux bords de la page : sur mobile, les marges de la page sont plus petites */
+@media (max-width: 900px) { .fiche-joueur { margin: -0.6rem -0.6rem 0.8rem; padding: 0.8rem 0.6rem; } }
