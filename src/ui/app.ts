@@ -1171,6 +1171,9 @@ interface Filtres {
   recherche: string;
 }
 let affichageTournois: "detail" | "tableau" = "detail";
+/** la liste des tournois s'affiche par paquets : une page légère, même sur téléphone */
+const PAS_TOURNOIS = 20;
+let limiteTournois = PAS_TOURNOIS;
 /** tournoi déplié dans l'affichage en tableau */
 let tournoiDeplie: string | null = null;
 const filtres: Filtres = {
@@ -1341,7 +1344,8 @@ function ongletTournois(p: Partie): string {
         <div class="onglets-discipline">${(["detail", "tableau"] as const).map(a => `<button class="${affichageTournois === a ? "actif" : ""}" data-action="affichage" data-affichage="${a}">${a === "detail" ? "Détaillé" : "Tableau"}</button>`).join("")}</div>
         <span class="discret">${tournois.length} tournoi${tournois.length > 1 ? "s" : ""} · ${aVenir} inscription${aVenir > 1 ? "s" : ""} à venir</span></div>
       <details class="aide"><summary>Comment marchent les inscriptions ?</summary><p class="discret">Inscriptions 3 mois avant, clôture 10 jours avant ; les gros tournois affichent complet plus tôt (liste d'attente possible, tranchée à la clôture). L'organisateur valide les inscriptions sous quelques jours. Un tableau par jour : avec les trois disciplines, simple ou mixte le samedi et double le dimanche ; avec double et mixte, double le samedi et mixte le dimanche. Le tirage, la semaine du tournoi, range les inscrits par cote en tableaux de niveau.</p></details>
-      ${!tournois.length ? `<p class="discret">Aucun tournoi ne correspond à ces filtres.</p>` : affichageTournois === "tableau" ? tableauTournois(p, tournois) : tournois.map(t => ligneTournoi(p, t)).join("")}
+      ${!tournois.length ? `<p class="discret">Aucun tournoi ne correspond à ces filtres.</p>` : affichageTournois === "tableau" ? tableauTournois(p, tournois.slice(0, limiteTournois)) : tournois.slice(0, limiteTournois).map(t => ligneTournoi(p, t)).join("")}
+      ${tournois.length > limiteTournois ? `<div class="boutons plus-tournois"><button data-action="plus-tournois">Afficher ${Math.min(PAS_TOURNOIS, tournois.length - limiteTournois)} tournois de plus</button> <span class="discret">${limiteTournois} sur ${tournois.length}</span></div>` : ""}
     </section>
   </div>
   ${blocResultats(p)}`;
@@ -2389,7 +2393,8 @@ function surClic(ev: Event) {
   if (!p) return;
   const t = el.dataset.tournoi!;
   switch (el.dataset.action) {
-    case "onglet": onglet = el.dataset.onglet as Onglet; message = null; return rendre();
+    case "onglet": onglet = el.dataset.onglet as Onglet; message = null; limiteTournois = PAS_TOURNOIS; return rendre();
+    case "plus-tournois": limiteTournois += PAS_TOURNOIS; return rendre();
     case "boite-fil": filChoisi = el.dataset.fil!; return agir(() => lireFil(p, el.dataset.fil!));
     case "boite-filtre": filtreBoite = el.dataset.valeur as typeof filtreBoite; return rendre();
     case "mois": mois = el.dataset.mois!; return rendre();
@@ -2420,7 +2425,7 @@ function surClic(ev: Event) {
     case "voir-tournoi": {
       ev.preventDefault();
       Object.assign(filtres, { inscrits: true });
-      affichageTournois = "tableau"; tournoiDeplie = t;
+      affichageTournois = "tableau"; tournoiDeplie = t; limiteTournois = 1000;
       return rendre();
     }
     case "suivi": disciplineSuivi = el.dataset.discipline as Discipline; return rendre();
@@ -2489,6 +2494,7 @@ function surClic(ev: Event) {
     case "f-ville": filtres.ville = el.dataset.ville && filtres.ville !== el.dataset.ville ? el.dataset.ville : null; return rendre();
     case "f-defaut":
       Object.assign(filtres, { disciplines: new Set(DISCIPLINES), niveaux: null, ouvert: true, bientot: true, places: false, inscrits: false, rayon: 100, mois: "", ville: null, recherche: "" });
+      limiteTournois = PAS_TOURNOIS;
       return rendre();
     case "inscrire": {
       const choix = [...(coches.get(t) ?? inscriptionA(p, t)?.disciplines ?? [])];
@@ -2525,6 +2531,8 @@ function surClic(ev: Event) {
 function surChangement(ev: Event) {
   const el = ev.target as HTMLInputElement | HTMLSelectElement;
   const p = partie;
+  // un filtre change : la liste des tournois repart du début
+  if (el.dataset.action?.startsWith("f-")) limiteTournois = PAS_TOURNOIS;
   // un choix dans un éditeur de composition : moyennes et hiérarchie recalculées sur place, sans rien envoyer
   if (el.classList.contains("choix-compo")) {
     const table = el.closest<HTMLTableElement>("table.editeur-compo");
@@ -2598,7 +2606,16 @@ function surEnvoi(ev: Event) {
   onglet = "accueil";
   // la toute première partie : l'aide s'ouvre
   if (!localStorage.getItem(CLE_AIDE_VUE)) aide = 0;
-  sauver(incarne ? incarnerMembre(incarne, graine) : nouvellePartie({ nom, genre, attributs: attributsDeDepart(genre, profil), profil, style }, graine));
+  // la saison se prépare (quelques secondes sur un téléphone) : un écran d'attente d'abord
+  racine.innerHTML = `<main class="accueil"><h1>Gabiste Simulateur</h1><p class="sous-titre">Préparation de la saison 2026-2027… calendrier, interclubs, effectif du club.</p></main>`;
+  setTimeout(() => {
+    try {
+      sauver(incarne ? incarnerMembre(incarne, graine) : nouvellePartie({ nom, genre, attributs: attributsDeDepart(genre, profil), profil, style }, graine));
+    } catch (e) {
+      message = (e as Error).message;
+      rendre();
+    }
+  }, 30);
 }
 
 function surTouche(ev: KeyboardEvent) {
@@ -2621,7 +2638,7 @@ export function demarrer(el: HTMLElement) {
   racine.addEventListener("change", surChangement);
   racine.addEventListener("input", ev => {
     const el = ev.target as HTMLInputElement;
-    if (el.dataset.action === "f-recherche") { filtres.recherche = el.value.trim(); rendre(); }
+    if (el.dataset.action === "f-recherche") { filtres.recherche = el.value.trim(); limiteTournois = PAS_TOURNOIS; rendre(); }
     if (el.dataset.action === "club-recherche") { filtresClub.recherche = el.value.trim(); filtresClub.limite = 50; rendre(); }
   });
   racine.addEventListener("submit", surEnvoi);
