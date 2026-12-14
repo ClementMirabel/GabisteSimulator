@@ -40,4 +40,10 @@ Le jeu est écrit en TypeScript, sans bibliothèque d'interface.
 
 Chaque push sur `main` lance les tests, puis met le jeu en ligne s'ils passent.
 
-Pour retirer une personne, ajoute son nom dans `src/donnees/retraits.json`, tel qu'il figure sur myffbad : il est remplacé partout par un nom fictif. Comme ce fichier est public, mieux vaut aussi effacer le nom des fichiers de données d'origine.
+### Retirer une personne
+
+```sh
+npm run retirer -- "Prénom NOM"
+```
+
+Le nom est effacé des fichiers de `src/donnees/` : un membre du club devient anonyme, un joueur de la région prend un nom fictif. La liste des demandes reste dans `donnees-locales/`, qui n'est pas publié. Après un nouvel export des données, `npm run retirer` seul refait tous les retraits. Les anciennes versions restent visibles dans l'historique du dépôt.

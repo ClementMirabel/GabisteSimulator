@@ -2280,7 +2280,7 @@ function fenetreAPropos(): string {
       <h3>Ta partie</h3>
       <p>Elle est enregistrée uniquement dans ton navigateur : rien n'est envoyé nulle part. Pense à l'exporter de temps en temps pour la garder de côté.</p>
       <h3>Demander un retrait</h3>
-      <p>Tu figures dans le jeu et tu ne le souhaites pas ? Ouvre une demande sur <a href="${DEPOT}/issues" target="_blank" rel="noopener">le dépôt du projet</a> : ton nom sera retiré à la mise à jour suivante.</p>
+      <p>Tu figures dans le jeu et tu ne le souhaites pas ? Ouvre une demande sur <a href="${DEPOT}/issues" target="_blank" rel="noopener">le dépôt du projet</a> : ton nom sera retiré à la mise à jour suivante. Ces demandes sont publiques, indique seulement le nom à retirer.</p>
       <div class="boutons"><button class="principal" data-action="fermer-a-propos">Fermer</button></div>
     </div>
   </div>`;
