@@ -8,7 +8,7 @@
  * tous les points donne donc exactement les mêmes chances que tirer le
  * résultat d'un coup. Changer de plan à une pause change la suite.
  */
-import type { Coaching, PlanDeJeu } from "./coaching.ts";
+import { effortDuPlan, type Coaching, type PlanDeJeu } from "./coaching.ts";
 import type { Hasard } from "./hasard.ts";
 import { PENTE_VICTOIRE, type Discipline } from "./niveau.ts";
 
@@ -25,6 +25,8 @@ export interface MatchEnCours {
   deroules?: string[];
   /** le plan suivi à chaque étape (une étape : jusqu'à la pause, ou jusqu'à la fin du set) */
   plans: PlanDeJeu[];
+  /** les points joués, chacun compté selon l'énergie mise (1 : normal) : ce que le match a coûté */
+  depense?: number;
   /** ce qu'il s'est passé pendant la dernière étape */
   resume?: string;
   /** ce que le joueur ressent de son plan, à la pause */
@@ -55,6 +57,12 @@ export function scoreDe(deroule: string): [number, number] {
   for (const c of deroule) if (c === "1") a++;
   return [a, deroule.length - a];
 }
+
+/** nombre de points joués depuis le début du match */
+export const pointsJoues = (m: Pick<MatchEnCours, "sets" | "deroules">) =>
+  m.sets.reduce((s, [a, b]) => s + a + b, 0) + (m.deroules?.[m.sets.length]?.length ?? 0);
+/** ce que le match a coûté, par rapport à un match joué normalement (1) */
+export const effortMoyen = (m: Pick<MatchEnCours, "sets" | "deroules" | "depense">) => (m.depense == null ? 1 : m.depense / Math.max(1, pointsJoues(m)));
 
 /** probabilité de gagner le set depuis chaque score, si chaque point se gagne avec la probabilité `q` */
 function tableDuSet(q: number): number[][] {
@@ -126,6 +134,7 @@ export function jouerEtape(h: Hasard, m: MatchEnCours, p: number, plan: PlanDeJe
   deroules[n] = points;
   return {
     ...m, deroules, plans: [...m.plans, { ...plan }], sets: setFini(a, b) ? [...m.sets, [a, b]] : m.sets,
+    depense: (m.depense ?? pointsJoues({ deroules: m.deroules?.slice(0, n), sets: m.sets }) + debut.length) + (points.length - debut.length) * effortDuPlan(plan).fatigue,
     resume: resumeEtape(debut, points), coaching: undefined, sensation: undefined,
   };
 }

@@ -27,9 +27,21 @@ import { STYLES, styleDeNom, type StyleJeu } from "./styles.ts";
 
 export type Curseur = "rythme" | "zone" | "risque";
 /** les trois curseurs ; en double, `cible` : -1 insister sur le premier adversaire, 1 sur le second, 0 neutre */
-export type PlanDeJeu = Record<Curseur, number> & { cible?: number };
+export type PlanDeJeu = Record<Curseur, number> & { cible?: number; /** énergie mise dans le match : -1 gérer, 0 normal, 1 à fond */ effort?: number };
 export const PLAN_NEUTRE: PlanDeJeu = { rythme: 0, zone: 0, risque: 0, cible: 0 };
 export const CURSEURS_PLAN: Curseur[] = ["rythme", "zone", "risque"];
+
+/**
+ * l'énergie que le joueur met dans un match : gérer fait jouer un peu moins
+ * bien et fatigue bien moins (pour les matchs suivants et les jours d'après),
+ * jouer à fond fait l'inverse
+ */
+export const EFFORTS = [
+  { valeur: -1, nom: "Gérer", points: -50, fatigue: 0.5 },
+  { valeur: 0, nom: "Normal", points: 0, fatigue: 1 },
+  { valeur: 1, nom: "À fond", points: 25, fatigue: 1.8 },
+] as const;
+export const effortDuPlan = (plan: Pick<PlanDeJeu, "effort">) => EFFORTS.find(e => e.valeur === plan.effort) ?? EFFORTS[1];
 
 interface Pole { nom: string; moi: Attribut[]; lui: Attribut[] }
 /** chaque curseur : le pôle négatif, puis le pôle positif */

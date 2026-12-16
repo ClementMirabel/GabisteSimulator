@@ -90,6 +90,8 @@ export interface JoueurInscrit {
   bonusMatchs?: Record<number, number>;
   /** ses matchs déjà joués point par point, par rang : les sets, ses points d'abord */
   matchsJoues?: Record<number, [number, number][]>;
+  /** l'énergie mise dans ses matchs déjà joués, par rang (1 : normal) : ce qu'ils lui ont coûté en fatigue */
+  efforts?: Record<number, number>;
   /** sang-froid, expérience et domicile : la pression des matchs qui comptent (voir stress.ts) */
   mental?: Mental;
   /** forme des adversaires à cette date (tout le monde reprend en septembre) : la sienne se compare à elle */
@@ -119,6 +121,8 @@ export interface MatchJoue {
   /** effet du stress sur le niveau du joueur pendant ce match, en points de cote */
   stress?: number;
   pointsJoueur?: number;
+  /** l'énergie que le joueur y a mise, si ce n'est pas un match normal (1) */
+  effort?: number;
 }
 
 export interface ResultatTournoi {
@@ -455,7 +459,7 @@ export function tirerMatch(h: Hasard, p: number): { vainqueur: "a" | "b"; sets: 
 
 /** secondes par point joué, pauses comprises (un 15-11 15-11 dure moins d'une demi-heure) */
 export const SECONDES_PAR_POINT = 32;
-const INTENSITE_MATCH = 8;
+export const INTENSITE_MATCH = 8;
 
 // ---------------------------------------------------------------- tableau
 
@@ -485,7 +489,7 @@ interface Contexte {
 }
 
 /** facteur de fatigue entre deux matchs de la même journée selon la récupération (50 → 1 ; 80 → 0,7) */
-const facteurRecuperation = (recuperation: number) => Math.max(0.6, Math.min(1.3, 1.5 - recuperation / 100));
+export const facteurRecuperation = (recuperation: number) => Math.max(0.6, Math.min(1.3, 1.5 - recuperation / 100));
 
 function passerAuJour(ctx: Contexte, jour: number) {
   while (ctx.jour < jour) {
@@ -516,7 +520,8 @@ function jouer(ctx: Contexte, tour: string, a: Participant, b: Participant): Mat
     return (joueur.partenaire ? (moi + joueur.partenaire.niveau) / 2 + (joueur.synergie ?? 0) : moi) + bonus + (stress ?? 0) + (joueur.ajustementJour ?? 0);
   };
   const probaA = probaVictoire(niveauDe(a), niveauDe(b), cfg.discipline);
-  const joue = a.joueur || b.joueur ? joueur.matchsJoues?.[ctx.matchs.filter(m => m.a.joueur || m.b.joueur).length] : undefined;
+  const rang = ctx.matchs.filter(m => m.a.joueur || m.b.joueur).length;
+  const joue = a.joueur || b.joueur ? joueur.matchsJoues?.[rang] : undefined;
   const { vainqueur, sets } = joue ? matchImpose(joue, a.joueur) : tirerMatch(ctx.h, probaA);
   const points = sets.reduce((s, x) => s + x.a + x.b, 0);
   const duree = (points * SECONDES_PAR_POINT) / 60;
@@ -531,7 +536,9 @@ function jouer(ctx: Contexte, tour: string, a: Participant, b: Participant): Mat
       : pointsMatchDouble([moi.cotes[0], moi.cotes[1]], [adv.cotes[0], adv.cotes[1]], victoire, e)[0];
     match.formeJoueur = formeJoueur;
     if (stress) match.stress = stress;
-    ctx.chargeDuJour += duree * INTENSITE_MATCH;
+    const effort = joueur.efforts?.[rang] ?? 1;
+    if (effort !== 1) match.effort = effort;
+    ctx.chargeDuJour += duree * INTENSITE_MATCH * effort;
   }
   ctx.matchs.push(match);
   return match;

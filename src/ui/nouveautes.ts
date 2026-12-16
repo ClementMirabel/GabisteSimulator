@@ -5,6 +5,14 @@ export const VERSION = version;
 
 export const NOUVEAUTES: readonly { version: string; date: string; points: readonly string[] }[] = [
   {
+    version: "0.11.0", date: "décembre 2026",
+    points: [
+      "Avant un match et à chaque pause, choisis l'énergie que tu y mets : gérer, normal ou à fond. Gérer un match facile garde de la forme pour la suite du tournoi.",
+      "La forme affichée avant un match tient compte des matchs déjà joués dans la journée, en interclubs aussi.",
+      "Le déroulé des points d'un match terminé se replie, pour alléger la page.",
+    ],
+  },
+  {
     version: "0.10.2", date: "décembre 2026",
     points: [
       "En match, le score ralentit à partir de 13 et annonce les volants de set et de match.",

@@ -156,3 +156,39 @@ describe("le jeu libre du midi", () => {
     expect(creneauTenuLe(p, midi, d)).toBe(false);
   });
 });
+
+describe("l'énergie mise dans un match", () => {
+  const plan = (effort: number) => ({ rythme: 0, zone: 0, risque: 0, cible: 0, effort });
+
+  it("gérer baisse les chances du match mais garde de la forme, jouer à fond fait l'inverse", async () => {
+    const { choixEffort } = await import("./partie");
+    const [gerer, normal, fond] = choixEffort(journeeDeTournoi()!);
+    expect(gerer.chances).toBeLessThan(normal.chances);
+    expect(fond.chances).toBeGreaterThan(normal.chances);
+    expect(gerer.forme).toBeGreaterThan(normal.forme + 0.5);
+    expect(fond.forme).toBeLessThan(normal.forme - 0.5);
+  });
+
+  it("la forme du match suivant en dépend, et le réglage revient à normal", async () => {
+    const { formeDuMoment } = await import("./partie");
+    const p = journeeDeTournoi()!;
+    const apres = (effort: number) => { const q = finirMatch(p, plan(effort)); const pts = q.journee!.dernierMatch!; return { q, parPoint: (formeDuMoment(p) - formeDuMoment(q)) / pts.sets.reduce((s, [a, b]) => s + a + b, 0) }; };
+    const gerer = apres(-1), normal = apres(0), fond = apres(1);
+    expect(gerer.parPoint).toBeLessThan(normal.parPoint);
+    expect(fond.parPoint).toBeGreaterThan(normal.parPoint);
+    expect(gerer.q.planDeJeu).toBeUndefined();
+    // la forme annoncée est bien celle du match suivant
+    const suivant = prochainMatchDuJoueur(fond.q);
+    if (suivant) expect(suivant.formeJoueur).toBeCloseTo(formeDuMoment(fond.q), 5);
+  });
+
+  it("changer d'énergie en cours de match compte au prorata des points joués", async () => {
+    const { effortMoyen } = await import("./match");
+    let q = commencerMatch(journeeDeTournoi()!, plan(1));
+    expect(effortMoyen(q.journee!.matchEnCours!)).toBeCloseTo(1.8, 5);
+    q = continuerMatch(q, plan(-1));
+    const e = effortMoyen(q.journee!.matchEnCours!);
+    expect(e).toBeGreaterThan(0.5);
+    expect(e).toBeLessThan(1.8);
+  });
+});
