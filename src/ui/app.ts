@@ -33,7 +33,7 @@ import { CHANCE_PARTENAIRE_AU_CHOIX, ECART_PAR_POINT_EXIGE, SEUIL_PARTENAIRE, SY
 import { classementsMembre, type MembreClub } from "../moteur/effectif.ts";
 import { FORMATS_EQUIPE, composerAuto, type Composition, type PlaceCompo, type RencontreTournoiEquipes } from "../moteur/equipes.ts";
 import { CODES_IC, placesIC, pointsDuMatch, type Aligne, type CompositionIC, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
-import { scoreDe, type MatchEnCours } from "../moteur/match.ts";
+import { delaiDuPoint, scoreDe, setFini, volantDeSet, type MatchEnCours } from "../moteur/match.ts";
 import { NOUVEAUTES, VERSION } from "./nouveautes.ts";
 import { chargerPartie, chargerSecours, effacer, enregistrer, exporter, importer, telechargerBrut, type Chargement } from "./sauvegarde.ts";
 import { PROFILS, parametresDuJoueur, type Profil } from "../moteur/profils.ts";
@@ -1786,7 +1786,7 @@ function faceAFace(titre: string, moi: CampFace, eux: CampFace, chances: number)
 /** après un match : victoire ou défaite, les sets en grand, les points */
 function bandeauResultat(titre: string, gagne: boolean, sets: [number, number][], adversaire: string, details: string, joue?: MatchEnCours): string {
   // joué point par point : le fil de chaque set
-  const fils = joue?.deroules && JSON.stringify(joue.sets) === JSON.stringify(sets) ? `<div class="fils-match">${joue.deroules.map(filDuSet).join("")}</div>` : "";
+  const fils = joue?.deroules && JSON.stringify(joue.sets) === JSON.stringify(sets) ? `<div class="legende-courbes"><span class="moi">toi</span><span class="eux">en face</span></div><div class="fils-match">${joue.deroules.map((d, i) => (d ? `<div class="set-deroule"><span class="nom-set">Set ${i + 1}</span>${courbesDuSet(d, true)}</div>` : "")).join("")}</div>` : "";
   return `<div class="bandeau-resultat ${gagne ? "gagne" : "perdu"}">
     <div class="tete-resultat"><b>${gagne ? "Victoire" : "Défaite"}</b><span>${titre}</span></div>
     <div class="sets-resultat">${sets.length ? sets.map(([a, b]) => `<span class="set ${a > b ? "gagne" : ""}"><b>${a}</b><i>${b}</i></span>`).join("") : `<span class="discret">forfait</span>`}</div>
@@ -1799,20 +1799,43 @@ function bandeauResultat(titre: string, gagne: boolean, sets: [number, number][]
 
 const BOUTONS_DEBUT_MATCH = `<div class="boutons"><button class="principal" data-action="commencer-match">Commencer le match</button><button data-action="match-dun-coup" title="Le match entier, avec ce plan">Jouer d'un coup</button></div>`;
 
-/** les points d'un set dans l'ordre : ceux du joueur en haut, ceux d'en face en bas */
-function filDuSet(deroule: string): string {
-  if (!deroule) return "";
-  const [a, b] = scoreDe(deroule);
-  return `<div class="fil-set" role="img" aria-label="Points du set, dans l'ordre : ${a} à ${b}">${[...deroule].map(c => `<i class="${c === "1" ? "moi" : ""}"></i>`).join("")}</div>`;
+/**
+ * la course au score d'un set : une courbe par camp, en abscisse les points joués, en ordonnée le score.
+ * L'échelle reste la même d'un set à l'autre (15-13, agrandie si le set se prolonge), pour que les courbes montent sans bouger.
+ */
+function courbesDuSet(deroule: string, petit = false): string {
+  if (!deroule && petit) return "";
+  const [L, H] = petit ? [160, 104] : [340, 150];
+  const g = 17, dr = 24, ht = 8, bas = 14;
+  const [a, b] = scoreDe(deroule), n = deroule.length;
+  const maxX = Math.max(28, n), maxY = Math.max(15, a, b);
+  const x = (k: number) => +(g + (k / maxX) * (L - g - dr)).toFixed(1), y = (v: number) => +(H - bas - (v / maxY) * (H - ht - bas)).toFixed(1);
+  const scores = Array.from({ length: n + 1 }, (_, k) => scoreDe(deroule.slice(0, k)));
+  const courbe = (k: 0 | 1) => `<polyline class="${k ? "eux" : "moi"}" points="${scores.map((sc, i) => `${x(i)},${y(sc[k])}`).join(" ")}"/>`;
+  // les deux scores au bout des courbes, écartés quand ils sont proches
+  const milieu = (y(a) + y(b)) / 2, ecart = Math.max(11, Math.abs(y(a) - y(b))) / 2, moiEnHaut = a > b || (a === b && deroule.endsWith("1"));
+  const bout = (k: 0 | 1) => `<circle class="${k ? "eux" : "moi"}" cx="${x(n)}" cy="${y(k ? b : a)}" r="${petit ? 3 : 4}"/><text class="bout" x="${x(n) + 6}" y="${Math.min(H - bas, milieu + (moiEnHaut === !k ? -ecart : ecart)) + 3.5}">${k ? b : a}</text>`;
+  const largeur = (L - g - dr) / maxX;
+  return `<svg class="courbes-set" viewBox="0 0 ${L} ${H}" role="img" aria-label="Évolution du score, point par point : ${a} à ${b}">
+    ${[0, 5, 10, 15, 20].filter(v => v <= maxY).map(v => `<line class="grille" x1="${g}" x2="${L - dr}" y1="${y(v)}" y2="${y(v)}"/><text x="${g - 4}" y="${y(v) + 3.5}" text-anchor="end">${v}</text>`).join("")}
+    ${(petit ? [10, 20, 30, 40] : [5, 10, 15, 20, 25, 30, 35, 40]).filter(k => k <= maxX).map(k => `<text x="${x(k)}" y="${H - 2}" text-anchor="middle">${k}</text>`).join("")}
+    ${moiEnHaut ? courbe(1) + courbe(0) + bout(1) + bout(0) : courbe(0) + courbe(1) + bout(0) + bout(1)}
+    ${scores.slice(1).map(([u, v], i) => `<g class="survol"><rect x="${x(i + 1) - largeur / 2}" y="0" width="${largeur}" height="${H - bas}"><title>${i + 1}${i ? "e" : "er"} point : ${u}-${v}</title></rect><line x1="${x(i + 1)}" x2="${x(i + 1)}" y1="${ht}" y2="${H - bas}"/></g>`).join("")}
+  </svg>`;
 }
+
+/** le volant, du côté de celui qui vient de gagner le point (et qui sert le suivant) */
+const VOLANT = `<svg class="icone-volant" viewBox="0 0 20 20" aria-hidden="true"><path class="plumes" d="M2 2 L7.5 13 L12.5 13 L18 2 L14 3.5 L10 2 L6 3.5 Z"/><path class="nervures" d="M6 3.5 L9 13 M10 2 V13 M14 3.5 L11 13 M4.6 7.5 H15.4"/><path class="bouchon" d="M7 13.5 H13 V15 A3 3 0 0 1 7 15 Z"/></svg>`;
 
 /** le tableau de score : les sets terminés, puis les points du set en cours */
 function tableauScore(moi: string[], eux: string[], m: Pick<MatchEnCours, "sets" | "deroules">): string {
   const enCours = m.deroules?.[m.sets.length];
   const points = enCours != null ? scoreDe(enCours) : null;
-  const ligne = (noms: string[], k: 0 | 1) => `<div class="ligne-score ${k ? "" : "moi"}"><span class="noms">${noms.map(n => esc(nomTableau(n))).join(" / ")}</span>
+  const dernier = enCours?.at(-1), change = enCours && enCours.length > 1 && enCours.at(-2) !== dernier;
+  const volant = (k: 0 | 1) => (points ? `<span class="volant ${change ? "passe" : "reste"}">${dernier === (k ? "0" : "1") ? VOLANT : ""}</span>` : "");
+  const ligne = (noms: string[], k: 0 | 1) => `<div class="ligne-score ${k ? "" : "moi"}"><span class="noms">${noms.map(n => esc(nomTableau(n))).join(" / ")}</span>${volant(k)}
     ${m.sets.map(s => `<span class="set-fini ${s[k] > s[1 - k] ? "gagne" : ""}">${s[k]}</span>`).join("")}${points ? `<b class="points">${points[k]}</b>` : ""}</div>`;
-  return `<div class="score-direct">${ligne(moi, 0)}${ligne(eux, 1)}</div>${filDuSet(enCours ?? m.deroules?.at(-1) ?? "")}`;
+  return `<div class="score-direct">${ligne(moi, 0)}${ligne(eux, 1)}</div>${courbesDuSet(enCours ?? m.deroules?.at(-1) ?? "")}`;
 }
 
 const campsDuMatch = (p: Partie): [string[], string[]] => {
@@ -1867,16 +1890,23 @@ function jouerEnDirect(p: Partie, suite: () => Partie) {
   const total = deroules.slice(set).reduce((s, d) => s + d.length, 0) - n;
   const pas = Math.max(45, Math.min(170, 4500 / Math.max(1, total)));
   carte.classList.add("en-cours", "en-direct");
-  carte.innerHTML = `<div class="tete-face"><span class="pastille-direct"></span>Set <span class="numero-set"></span></div><div class="zone-score"></div><div class="boutons"><button data-action="passer-direct">Passer</button></div>`;
-  const zone = carte.querySelector<HTMLElement>(".zone-score")!, numero = carte.querySelector<HTMLElement>(".numero-set")!;
+  carte.innerHTML = `<div class="tete-face"><span class="pastille-direct"></span>Set <span class="numero-set"></span><span class="volant-set"></span></div><div class="zone-score"></div><div class="boutons"><button data-action="passer-direct">Passer</button></div>`;
+  const zone = carte.querySelector<HTMLElement>(".zone-score")!, numero = carte.querySelector<HTMLElement>(".numero-set")!, volant = carte.querySelector<HTMLElement>(".volant-set")!;
   const dessiner = () => {
     numero.textContent = String(set + 1);
+    const [a, b] = scoreDe(deroules[set].slice(0, n)), pour = setFini(a, b) ? "" : volantDeSet(a, b);
+    // celui qui a déjà gagné un set joue le match
+    const gagnes = (k: 0 | 1) => apres.sets.slice(0, set).filter(s => s[k] > s[1 - k]).length;
+    const match = pour === "moi" ? gagnes(0) === 1 : pour === "eux" ? gagnes(1) === 1 : set === 2;
+    volant.textContent = pour ? ` · volant de ${match ? "match" : "set"} ${pour === "moi" ? "pour toi" : pour === "eux" ? "pour en face" : "des deux côtés"}` : "";
     zone.innerHTML = tableauScore(moi, eux, { sets: apres.sets.slice(0, set), deroules: [...deroules.slice(0, set), deroules[set].slice(0, n)] });
   };
   let minuteur = 0;
+  // la fin du set ralentit, pour le suspense ; une fois le set (ou l'étape) fini, plus rien à attendre
+  const delai = () => (n < deroules[set].length ? delaiDuPoint(...scoreDe(deroules[set].slice(0, n)), pas) : pas);
   const finir = () => { clearTimeout(minuteur); direct = null; sauver(q); racine.querySelector(".bandeau-resultat, .prochain-match")?.scrollIntoView({ block: "start" }); };
   const avancer = () => {
-    if (n < deroules[set].length) { n++; dessiner(); minuteur = window.setTimeout(avancer, pas); }
+    if (n < deroules[set].length) { n++; dessiner(); minuteur = window.setTimeout(avancer, delai()); }
     // la fin d'un set se savoure un instant
     else if (set + 1 < deroules.length && apres.sets.length > set) { set++; n = 0; minuteur = window.setTimeout(avancer, 700); }
     else minuteur = window.setTimeout(finir, 900);
@@ -1884,7 +1914,7 @@ function jouerEnDirect(p: Partie, suite: () => Partie) {
   direct = { finir };
   dessiner();
   carte.scrollIntoView({ block: "start" });
-  minuteur = window.setTimeout(avancer, 350);
+  minuteur = window.setTimeout(avancer, Math.max(350, delai()));
 }
 
 /** comment le joueur aborde son prochain match : pression, expérience, sang-froid, public */

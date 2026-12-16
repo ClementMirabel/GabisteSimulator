@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PLAN_NEUTRE } from "./coaching";
 import { creerHasard } from "./hasard";
-import { avecBonus, chancesActuelles, jouerEtape, matchFini, resumeEtape, scoreDe, setFini, type MatchEnCours } from "./match";
+import { avecBonus, chancesActuelles, delaiDuPoint, jouerEtape, matchFini, resumeEtape, scoreDe, setFini, volantDeSet, type MatchEnCours } from "./match";
 import { probaVictoire } from "./niveau";
 import { tirerMatch } from "./tournoi";
 
@@ -65,5 +65,19 @@ describe("match point par point", () => {
     expect(resumeEtape("", "0011111110")).toBe("Tu enchaînes 7 points d'affilée : de 0-2 à 7-2.");
     expect(resumeEtape("111", "11100000")).toBe("En face, 5 points d'affilée : de 3-0 à 3-5.");
     expect(resumeEtape("", "10101010")).toBe("Personne ne prend le large.");
+  });
+});
+
+describe("le suspense en fin de set", () => {
+  it("annonce le volant de set, jusqu'au point décisif", () => {
+    expect([volantDeSet(13, 10), volantDeSet(14, 10), volantDeSet(10, 14), volantDeSet(14, 14), volantDeSet(15, 14), volantDeSet(20, 20)])
+      .toEqual(["", "moi", "eux", "", "moi", "deux"]);
+  });
+
+  it("les points défilent plus lentement à partir de 13, et encore plus sur un volant de set", () => {
+    expect(delaiDuPoint(12, 12, 100)).toBe(100);
+    expect(delaiDuPoint(13, 5, 100)).toBeGreaterThan(170);
+    expect(delaiDuPoint(13, 13, 100)).toBeGreaterThan(delaiDuPoint(13, 5, 100));
+    expect(delaiDuPoint(14, 13, 100)).toBeGreaterThan(delaiDuPoint(13, 13, 100));
   });
 });

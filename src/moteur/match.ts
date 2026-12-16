@@ -35,6 +35,20 @@ export interface MatchEnCours {
 
 export const setFini = (a: number, b: number) => (Math.max(a, b) >= POINTS_DU_SET && Math.abs(a - b) >= 2) || Math.max(a, b) === POINT_DECISIF;
 
+/** qui peut finir le set au prochain point : personne, le joueur, l'adversaire ou les deux (à 20-20) */
+export function volantDeSet(a: number, b: number): "" | "moi" | "eux" | "deux" {
+  const moi = setFini(a + 1, b), eux = setFini(a, b + 1);
+  return moi && eux ? "deux" : moi ? "moi" : eux ? "eux" : "";
+}
+
+/** le score à partir duquel les points défilent plus lentement */
+export const FIN_DE_SET = 13;
+/** le temps (ms) avant d'afficher le point suivant, à ce score : `pas` d'ordinaire, de plus en plus long en fin de set */
+export function delaiDuPoint(a: number, b: number, pas: number): number {
+  if (Math.max(a, b) < FIN_DE_SET) return pas;
+  return volantDeSet(a, b) ? 950 : Math.min(a, b) >= FIN_DE_SET ? 750 : 550;
+}
+
 /** le score d'un set d'après ses points */
 export function scoreDe(deroule: string): [number, number] {
   let a = 0;

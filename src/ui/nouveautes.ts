@@ -5,6 +5,13 @@ export const VERSION = version;
 
 export const NOUVEAUTES: readonly { version: string; date: string; points: readonly string[] }[] = [
   {
+    version: "0.10.2", date: "décembre 2026",
+    points: [
+      "En match, le score ralentit à partir de 13 et annonce les volants de set et de match.",
+      "Deux courbes montrent la course au score, point par point, et un volant passe du côté de celui qui gagne le point.",
+    ],
+  },
+  {
     version: "0.10.1", date: "décembre 2026",
     points: ["En début de saison, tes adversaires reprennent aussi : ils n'ont plus leur meilleure forme dès septembre."],
   },
