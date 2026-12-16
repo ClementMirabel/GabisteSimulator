@@ -5,6 +5,10 @@ export const VERSION = version;
 
 export const NOUVEAUTES: readonly { version: string; date: string; points: readonly string[] }[] = [
   {
+    version: "0.10.1", date: "décembre 2026",
+    points: ["En début de saison, tes adversaires reprennent aussi : ils n'ont plus leur meilleure forme dès septembre."],
+  },
+  {
     version: "0.10.0", date: "décembre 2026",
     points: [
       "Les matchs se jouent point par point, en tournoi comme en interclubs : le score défile, avec une pause à 8 et entre les sets pour changer de plan de jeu.",

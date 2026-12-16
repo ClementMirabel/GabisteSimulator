@@ -34,7 +34,7 @@ import {
   type BilanTournoiEquipes, type Composition, type EquipeTournoi, type FormatEquipe, type RencontreTournoiEquipes,
 } from "./equipes.ts";
 import { creerHasard, entier, gaussienne, type Hasard } from "./hasard.ts";
-import { DISCIPLINES, POIDS_DISCIPLINES, classementDeCote, coteDeNote, niveauJoueur, noteDiscipline, probaVictoire, type Discipline } from "./niveau.ts";
+import { DISCIPLINES, POIDS_DISCIPLINES, classementDeCote, coteDeNote, formeDeReference, niveauJoueur, noteDiscipline, probaVictoire, type Discipline } from "./niveau.ts";
 import { ECART_TALENT, POINTS_PAR_NIVEAU, avancerJourJoueur, nouveauJoueur, placerPoint, type EtatJoueur } from "./progression.ts";
 import { complementarite, styleDeNom, styleProche, talentsDuStyle, type StyleJeu } from "./styles.ts";
 import { MOTIVATION, MOTIVATION_BASSE, MOTIVATION_DEPART, MOTIVATION_HABITUELLE, MOTIVATION_HAUTE, RETOUR_PAR_JOUR, SEUIL_ROUTINE, borneMotivation, effetMatch, multiplicateurXp } from "./motivation.ts";
@@ -1739,7 +1739,7 @@ function preparerJournee(p: Partie, date: string): Partie {
   const tirage = ins.tirages?.[d] ?? tirer(h, p, t, d, ins.partenaires?.[d]);
   const joueur: JoueurInscrit = {
     nom: p.joueur.nom, attributs: p.etat.attributs, genre: p.joueur.genre,
-    forme: p.etat.forme, cote: p.cotes[d],
+    forme: p.etat.forme, formeReference: formeDeReference(date), cote: p.cotes[d],
     ...(tirage.partenaire ? { partenaire: tirage.partenaire, synergie: tirage.partenaire.synergie ?? 0 } : {}),
     mental: {
       sangFroid: p.etat.attributs.sangFroid, experience: experienceDuJoueur(p).tournoi, ...(t.gab ? { domicile: true } : {}), ...(ins.coach ? { coach: true } : {}),
@@ -2764,7 +2764,7 @@ export function appliquerPlan(p: Partie, plan: PlanEntrainement): Partie {
 
 /** le joueur tel qu'il apparaît dans une composition d'interclubs : cotes officielles, niveau du jour */
 export function alignementJoueur(p: Partie, date?: string): Aligne {
-  const niveau = niveauJoueur(p.etat.attributs, p.joueur.genre, lireForme(p.etat.forme).forme);
+  const niveau = niveauJoueur(p.etat.attributs, p.joueur.genre, lireForme(p.etat.forme).forme, formeDeReference(date ?? p.date));
   // le jour de la rencontre : la pression, selon la division, l'expérience des interclubs et le sang-froid
   const r = date ? rencontreDuJour(p, date) : null;
   const stress = r ? effetStress({ sangFroid: p.etat.attributs.sangFroid, experience: experienceDuJoueur(p).interclubs, domicile: r.domicile },

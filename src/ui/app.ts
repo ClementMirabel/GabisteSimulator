@@ -16,7 +16,7 @@ import { CLASSEMENTS, type Classement } from "../moteur/classements.ts";
 import { CRENEAUX_GAB, MAX_CRENEAUX_ENCADRES, OBJECTIFS_CLUB, chevauchent, type Genre } from "../moteur/club.ts";
 import { COMPTEUR_VIDE } from "../moteur/reglement.ts";
 import { PARAMETRES_FORME, chargeSeance } from "../moteur/forme.ts";
-import { DISCIPLINES, SEUILS_COTE, classementDeCote, type Discipline } from "../moteur/niveau.ts";
+import { DISCIPLINES, FORME_DE_REFERENCE, SEUILS_COTE, classementDeCote, formeDeReference, type Discipline } from "../moteur/niveau.ts";
 import type { Cotes } from "../moteur/cote.ts";
 import {
   avancerJour, avancerJusquAuTournoi, etatSondage, voterSondage, estTournoiDuDeplacement, autresPoules, mouvementsDeDivision, candidatsIC, compositionProposeeIC, coequipiersPossibles, definirCompositionEquipe, definirCompositionIC, prochaineRencontreCapitaine, equipeAuTournoi, joueursDeLEquipe, monterEquipe, quitterEquipe, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
@@ -376,6 +376,10 @@ function chargeSemaine(p: Partie) {
   return semaineAVenir(p).reduce((s, j) => s + j.seances.reduce((x, sp) => x + chargeSeance(chargeDe(sp)), 0), 0);
 }
 
+/** en début de saison, personne n'est à son meilleur : la forme d'un adversaire ordinaire à cette date */
+const enReprise = (date: string) => formeDeReference(date) < FORME_DE_REFERENCE - 1;
+const formeDuJour = (p: Partie, date: string) => `forme du jour ${Math.round(lectureForme(p).forme)}${enReprise(date) ? ` (en face : environ ${Math.round(formeDeReference(date))})` : ""}`;
+
 function blocForme(p: Partie): string {
   const l = lectureForme(p);
   const [etat, ton] = etatForme(l.forme, l.fatigue, l.condition);
@@ -385,6 +389,7 @@ function blocForme(p: Partie): string {
     <div class="ligne"><span>Condition</span>${barre(l.condition, 120, "condition")}<span class="num">${Math.round(l.condition)}</span></div>
     <div class="ligne"><span>Fatigue</span>${barre(l.fatigue, 120, "fatigue")}<span class="num">${Math.round(l.fatigue)}</span></div>
     <div class="ligne" title="Le moral monte avec les victoires, les progrès et la vie du club ; il baisse avec les défaites, l'épuisement, la routine sans compétition et trop de week-ends enchaînés. Il joue un peu sur l'expérience gagnée et la concentration en match."><span>Moral</span>${barre(p.motivation ?? MOTIVATION_DEPART, 100, "moral")}<span class="num">${Math.round(p.motivation ?? MOTIVATION_DEPART)}</span></div>
+    ${enReprise(p.date) ? `<p class="discret">C'est la reprise pour tout le monde : la plupart des joueurs sont autour de <b>${Math.round(formeDeReference(p.date))}</b> en ce moment, et reviennent à ${FORME_DE_REFERENCE} début décembre.</p>` : ""}
     <p class="discret">Moral : <b>${humeur(p.motivation ?? MOTIVATION_DEPART)}</b>.</p>
     <p class="discret">Charge prévue cette semaine : <b>${Math.round(chargeSemaine(p))}</b> (hors tournoi) · charge optimale tenue dans la durée ≈ ${PARAMETRES_FORME.chargeRefHebdo}.
     ${l.ratioCharge != null && l.ratioCharge > 1.5 ? `<br><span class="moins">Charge récente très au-dessus de ton habitude : attention à la surcharge.</span>` : ""}</p>
@@ -1994,7 +1999,7 @@ function ecranJournee(p: Partie, j: JourneeTournoi): string {
     const camp = (x: Participant, detail?: string): CampFace => ({ noms: x.noms, classements: x.cotes.map(c => classementDeCote(c, genre, j.discipline)), cotes: x.cotes, clubs: x.clubs, detail });
     return `<div class="prochain-match">
       ${faceAFace(`Prochain match · ${esc(prochain.ronde != null ? `${prochain.tour}, tour ${prochain.ronde}` : prochain.tour)}`,
-        { ...camp(moi, `forme du jour ${Math.round(lectureForme(p).forme)}${tete(moi) ? ` · ${tete(moi)}` : ""}`), moi: 0 }, camp(adv, tete(adv) || undefined), chances)}
+        { ...camp(moi, `${formeDuJour(p, j.date)}${tete(moi) ? ` · ${tete(moi)}` : ""}`), moi: 0 }, camp(adv, tete(adv) || undefined), chances)}
       ${lignePression(p)}
       <div class="fiches-reperage">${(adversairesDuProchainMatch(p) ?? []).map(a => ficheReperage(ficheAdversaireIC(p, a.nom, a.cote, a.genre, j.discipline))).join("")}</div>
       ${panneauPlan(p.planDeJeu ?? PLAN_NEUTRE, j.discipline === "simple" ? [] : adv.noms)}
@@ -2126,7 +2131,7 @@ function ecranJourneeIC(p: Partie, j: JourneeIC): string {
     };
     return `<div class="prochain-match">
       ${faceAFace(`Prochain match · <b>${m.code}</b> · contre ${esc(nomEquipe(poule, r.domicile === gab ? r.exterieur : r.domicile))}`,
-        { ...camp(k as 0 | 1, `forme du jour ${Math.round(lectureForme(p).forme)}`), moi: m.joueurs[k].indexOf("joueur") }, camp((1 - k) as 0 | 1), chances)}
+        { ...camp(k as 0 | 1, formeDuJour(p, j.date)), moi: m.joueurs[k].indexOf("joueur") }, camp((1 - k) as 0 | 1), chances)}
       ${lignePression(p)}
       ${zoneMatchIC(m, k as 0 | 1, d)}
     </div>`;

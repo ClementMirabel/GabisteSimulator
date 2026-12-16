@@ -92,6 +92,8 @@ export interface JoueurInscrit {
   matchsJoues?: Record<number, [number, number][]>;
   /** sang-froid, expérience et domicile : la pression des matchs qui comptent (voir stress.ts) */
   mental?: Mental;
+  /** forme des adversaires à cette date (tout le monde reprend en septembre) : la sienne se compare à elle */
+  formeReference?: number;
   /** ajustement de niveau pour toute la journée (un verre la veille…), en points de cote */
   ajustementJour?: number;
 }
@@ -508,7 +510,7 @@ function jouer(ctx: Contexte, tour: string, a: Participant, b: Participant): Mat
     if (!p.joueur) return p.niveau + p.formeDuJour;
     const fatigue = ctx.chargeDuJour * facteurRecuperation(joueur.attributs.recuperation);
     formeJoueur = lireForme(ajouterCharge(ctx.etatDuJour, fatigue)).forme;
-    const moi = niveauJoueur(joueur.attributs, joueur.genre, formeJoueur)[cfg.discipline].cote;
+    const moi = niveauJoueur(joueur.attributs, joueur.genre, formeJoueur, joueur.formeReference)[cfg.discipline].cote;
     const bonus = joueur.bonusMatchs?.[ctx.matchs.filter(m => m.a.joueur || m.b.joueur).length] ?? 0;
     stress = joueur.mental ? effetStress(joueur.mental, pressionDuTour(tour)) : undefined;
     return (joueur.partenaire ? (moi + joueur.partenaire.niveau) / 2 + (joueur.synergie ?? 0) : moi) + bonus + (stress ?? 0) + (joueur.ajustementJour ?? 0);

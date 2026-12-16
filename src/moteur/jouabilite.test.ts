@@ -121,3 +121,23 @@ describe("deux créneaux à la même heure", () => {
     expect(chevauchent(c("collectif-lundi"), c("jeunes-lundi"))).toBe(false);
   });
 });
+
+describe("la reprise de septembre", () => {
+  it("les adversaires aussi retrouvent leur forme peu à peu, jusqu'en décembre", async () => {
+    const { formeDeReference, FORME_DE_REFERENCE } = await import("./niveau");
+    expect(formeDeReference("2026-09-01")).toBeLessThan(50);
+    expect(formeDeReference("2026-10-15")).toBeGreaterThan(formeDeReference("2026-09-15"));
+    for (const d of ["2026-12-05", "2027-01-20", "2027-06-15"]) expect(formeDeReference(d)).toBe(FORME_DE_REFERENCE);
+    expect(formeDeReference("2028-09-01")).toBe(formeDeReference("2026-09-01")); // chaque saison
+  });
+
+  it("à la rentrée, avec ses seuls entraînements du club, le joueur n'est pas pénalisé face aux autres", async () => {
+    const { formeDeReference, modificateurForme } = await import("./niveau");
+    const { avancerJourAuto, lectureForme } = await import("./partie");
+    let p = nouvellePartie({ nom: "Test H", genre: "homme", attributs: attributsDeDepart("homme") }, 4);
+    while (p.date < "2026-10-15") {
+      if (p.date > "2026-09-10") expect(modificateurForme(lectureForme(p).forme, formeDeReference(p.date))).toBeGreaterThan(-0.6);
+      p = avancerJourAuto(p);
+    }
+  });
+});

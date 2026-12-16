@@ -91,9 +91,25 @@ export function classementDeCote(cote: number, genre: Genre, d: Discipline): Cla
  */
 export const FORME_DE_REFERENCE = 65;
 
-/** points de note gagnés ou perdus le jour du match selon la forme (0-100) */
-export function modificateurForme(forme: number): number {
-  return Math.max(-5, Math.min(3, (forme - FORME_DE_REFERENCE) * 0.1));
+/** la forme d'un compétiteur ordinaire à la rentrée, et le nombre de jours qu'il met à retrouver sa forme de croisière */
+const FORME_DE_RENTREE = 48, JOURS_DE_REPRISE = 91;
+
+/**
+ * la forme d'un compétiteur ordinaire à une date : tout le monde coupe l'été,
+ * reprend en septembre et retrouve sa forme début décembre. Les adversaires
+ * suivent cette courbe : la forme du joueur se compare à elle, pas à la
+ * forme de croisière.
+ */
+export function formeDeReference(date: string): number {
+  const rentree = `${date.slice(0, 4)}-09-01`;
+  if (date < rentree) return FORME_DE_REFERENCE;
+  const jours = (Date.parse(date) - Date.parse(rentree)) / 86400000;
+  return FORME_DE_RENTREE + (FORME_DE_REFERENCE - FORME_DE_RENTREE) * Math.min(1, jours / JOURS_DE_REPRISE);
+}
+
+/** points de note gagnés ou perdus le jour du match selon la forme (0-100), face à des adversaires à la forme de référence */
+export function modificateurForme(forme: number, reference = FORME_DE_REFERENCE): number {
+  return Math.max(-5, Math.min(3, (forme - reference) * 0.1));
 }
 
 /**
@@ -114,8 +130,8 @@ export interface NiveauDiscipline {
 }
 
 /** niveau de jeu réel d'un joueur dans les trois tableaux (forme du jour comprise si fournie) */
-export function niveauJoueur(attributs: Attributs, genre: Genre, forme?: number): Record<Discipline, NiveauDiscipline> {
-  const bonus = forme == null ? 0 : modificateurForme(forme);
+export function niveauJoueur(attributs: Attributs, genre: Genre, forme?: number, reference = FORME_DE_REFERENCE): Record<Discipline, NiveauDiscipline> {
+  const bonus = forme == null ? 0 : modificateurForme(forme, reference);
   return Object.fromEntries(DISCIPLINES.map(d => {
     const note = noteDiscipline(attributs, d) + bonus;
     const cote = coteDeNote(note, genre, d);
