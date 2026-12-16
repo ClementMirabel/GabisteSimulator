@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { avancerJusquAuTournoi, connaissanceDe, creneauTenuLe, inscrire, jouerMatchAvecPlan, jouerProchainMatch, nouvellePartie, prochainMatchDuJoueur, terminerJournee, tournoisAVenir, complementariteAvec, type Partie } from "./partie";
+import { avancerJusquAuTournoi, connaissanceDe, creneauTenuLe, inscrire, finirMatch, commencerMatch, continuerMatch, nouvellePartie, prochainMatchDuJoueur, terminerJournee, tournoisAVenir, complementariteAvec, type Partie } from "./partie";
 import { PROFIL_D7 } from "./scenarios";
 import { complementarite } from "./styles";
 import { SEUILS_REPERAGE } from "./coaching";
@@ -28,15 +28,44 @@ describe("plan de jeu en tournoi", () => {
     const p = journeeDeTournoi();
     expect(p).not.toBeNull();
     const j = p!.journee!;
-    const avant = j.resultat.matchs.slice(0, j.revele);
+    const scores = (ms: typeof j.resultat.matchs) => ms.map(m => [m.tour, m.a.noms, m.b.noms, m.vainqueur, m.sets]);
+    const avant = scores(j.resultat.matchs.slice(0, j.revele));
     const plan = { rythme: 2, zone: 0, risque: -1, cible: 0 };
-    const q = jouerMatchAvecPlan(p!, plan);
-    expect(q.journee!.resultat.matchs.slice(0, j.revele)).toEqual(avant);
+    const q = finirMatch(p!, plan);
+    expect(scores(q.journee!.resultat.matchs.slice(0, j.revele))).toEqual(avant);
     expect(q.journee!.revele).toBeGreaterThan(j.revele);
     // le match joué, les curseurs reviennent au centre pour le suivant
     expect(q.planDeJeu).toBeUndefined();
-    // au neutre, le match se joue comme sans plan
-    expect(jouerMatchAvecPlan(p!, { rythme: 0, zone: 0, risque: 0, cible: 0 }).journee!.resultat.matchs).toEqual(jouerProchainMatch(p!).journee!.resultat.matchs);
+    // le score du match est celui des points joués, et les mêmes choix donnent le même match
+    const sets = q.journee!.resultat.matchs.filter(m => m.a.joueur || m.b.joueur).filter(m => q.journee!.resultat.matchs.indexOf(m) < q.journee!.revele).at(-1)!;
+    expect(sets.sets.map(s => (sets.a.joueur ? [s.a, s.b] : [s.b, s.a]))).toEqual(q.journee!.dernierMatch!.sets);
+    expect(finirMatch(p!, plan).journee).toEqual(q.journee);
+  });
+
+  it("le match s'arrête à la pause puis entre les sets : sensation, puis conseil ; les matchs suivants gardent ce score", () => {
+    const p = journeeDeTournoi()!;
+    const neutre = { rythme: 0, zone: 0, risque: 0, cible: 0 };
+    let q = commencerMatch(p, { ...neutre, zone: 2 });
+    expect(q.journee!.matchEnCours!.sets).toHaveLength(0);
+    expect(q.journee!.matchEnCours!.sensation).toMatch(/filet|plan/);
+    // rien n'est encore écrit dans le tableau
+    expect(q.journee!.revele).toBe(p.journee!.revele);
+    q = continuerMatch(q, neutre);
+    expect(q.journee!.matchEnCours!.sets).toHaveLength(1);
+    const c = q.journee!.matchEnCours!.coaching!;
+    expect(q.reperage![c.adversaire].reveles).toContain(c.revele);
+    q = finirMatch(q, neutre);
+    const premier = q.journee!.dernierMatch!.sets;
+    expect(q.journee!.matchEnCours).toBeUndefined();
+    while (prochainMatchDuJoueur(q)) q = finirMatch(q, neutre);
+    const mien = q.journee!.resultat.matchs.find(m => m.a.joueur || m.b.joueur)!;
+    expect(mien.sets.map(s => (mien.a.joueur ? [s.a, s.b] : [s.b, s.a]))).toEqual(premier);
+    expect(terminerJournee(q).resultats.at(-1)!.matchs[0].score).toBe(premier.map(([a, b]) => `${a}-${b}`).join(" "));
+  });
+
+  it("une journée terminée en plein match : le match va au bout", () => {
+    const q = commencerMatch(journeeDeTournoi()!);
+    expect(terminerJournee(q).journee ?? null).toBeNull();
   });
 });
 
@@ -52,22 +81,24 @@ describe("complémentarité des paires", () => {
 
 describe("plan de jeu, repérage et coaching en interclubs", () => {
   it("le match se joue set par set avec un plan ; entre deux sets, un coéquipier révèle un attribut de l'adversaire ; le score de la rencontre suit", async () => {
-    const { avancerJour, avancerJourAuto, commencerMatchIC, jouerSetIC, finirMatchEnCoursIC, nouvellePartie, prochainMatchICDuJoueur, terminerJourneeIC } = await import("./partie");
+    const { avancerJour, avancerJourAuto, nouvellePartie, prochainMatchICDuJoueur, terminerJourneeIC } = await import("./partie");
     const { attributsUniformes } = await import("./attributs");
     let p: import("./partie").Partie = { ...nouvellePartie({ nom: "Camille Roux", genre: "homme", attributs: attributsUniformes(60), profil: "adulte" }, 8), equipe: 6 };
     for (let i = 0; i < 200 && !p.journeeIC; i++) p = p.journee ? avancerJourAuto(p) : avancerJour(p.journee ? p : { ...p, equipe: 6 });
     expect(p.journeeIC).toBeTruthy();
     const prochain = prochainMatchICDuJoueur(p)!;
     const plan = { rythme: 1, zone: -1, risque: 0 };
-    p = commencerMatchIC(p, plan);
+    p = commencerMatch(p, plan);
+    expect(p.journeeIC!.matchEnCours!.sets).toHaveLength(0); // la pause du premier set
+    p = continuerMatch(p, plan);
     const mc = p.journeeIC!.matchEnCours!;
     expect(mc.sets).toHaveLength(1);
     expect(mc.coaching!.coach).not.toBe("Camille Roux");
     // l'attribut repéré par le coéquipier est mémorisé
     expect(p.reperage![mc.coaching!.adversaire].reveles).toContain(mc.coaching!.revele);
     expect(p.planDeJeu).toEqual(plan);
-    expect(() => jouerSetIC(p, plan)).not.toThrow();
-    p = finirMatchEnCoursIC(p, { rythme: 0, zone: 0, risque: 2 });
+    expect(() => continuerMatch(p, plan)).not.toThrow();
+    p = finirMatch(p, { rythme: 0, zone: 0, risque: 2 });
     expect(p.journeeIC!.matchEnCours).toBeUndefined();
     expect(p.journeeIC!.revele).toBe(prochain.index + 1);
     const r = p.journeeIC!.interclubs.poules.flatMap(po => po.rencontres).find(x => x.id === prochain.rencontre)!;

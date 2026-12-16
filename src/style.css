@@ -975,7 +975,6 @@ button.placer:disabled { background: var(--surface-2); color: var(--discret); }
 .curseur-plan input[type="range"] { width: 100%; accent-color: var(--accent); }
 .curseur-plan.conseille { background: var(--accent-doux); border-radius: 3px; }
 .conseil { display: block; font-size: 0.66rem; color: var(--accent); }
-.sets-en-cours { display: flex; gap: 0.35rem; align-items: center; margin: 0.4rem 0; }
 .coaching { background: var(--surface-2); border-left: 3px solid var(--serie-1); border-radius: var(--rayon); padding: 0.45rem 0.6rem; font-size: 0.85rem; margin: 0.4rem 0; }
 .barre.moral > span { background: #d4a017; }
 .forme-laterale + .forme-laterale { margin-top: 0.25rem; }
@@ -1054,3 +1053,25 @@ button.lien { background: none; border: none; padding: 0; margin-left: 1.2rem; f
 
 /* la fiche joueur va jusqu'aux bords de la page : sur mobile, les marges de la page sont plus petites */
 @media (max-width: 900px) { .fiche-joueur { margin: -0.6rem -0.6rem 0.8rem; padding: 0.8rem 0.6rem; } }
+
+/* ---------------------------------------------------------------- le match point par point */
+.score-direct { display: grid; gap: 2px; margin: 0.5rem 0 0.4rem; font-variant-numeric: tabular-nums; }
+.ligne-score { display: flex; align-items: stretch; background: var(--surface-2); border-left: 4px solid #3a4a66; min-height: 2.6rem; }
+.ligne-score.moi { border-color: var(--accent); }
+.ligne-score > * { display: grid; align-items: center; }
+.ligne-score .noms { flex: 1; min-width: 0; padding: 0.2rem 0.6rem; font-size: 0.9rem; }
+.ligne-score.moi .noms { font-weight: 700; }
+.ligne-score .set-fini { width: 2.2rem; justify-items: center; color: var(--discret); }
+.ligne-score .set-fini.gagne { color: var(--texte); font-weight: 700; }
+.ligne-score .points { width: 3.2rem; justify-items: center; font-size: 1.5rem; background: #3a4a66; color: #fff; }
+.ligne-score.moi .points { background: var(--accent); }
+.fil-set { display: flex; gap: 2px; height: 1.3rem; align-items: flex-end; }
+.fil-set i { flex: 0 1 0.55rem; height: 45%; background: #7d8ca6; border-radius: 1px; }
+.fil-set i.moi { align-self: flex-start; background: var(--accent); }
+.fils-match { display: grid; gap: 0.3rem; }
+.resume-etape { margin: 0.6rem 0 0.2rem; font-size: 0.9rem; }
+.prochain-match.en-cours .fiches-reperage { margin-top: 0.9rem; }
+.pastille-direct { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--accent); margin-right: 0.4rem; animation: direct 1s infinite alternate; }
+@keyframes direct { to { opacity: 0.25; } }
+@media (max-width: 480px) { .curseur-plan { grid-template-columns: 4.2rem 1fr 4.2rem; } .curseur-plan .nom-curseur { grid-column: 1 / -1; } }
+.prochain-match, .bandeau-resultat { scroll-margin-top: 4.5rem; }

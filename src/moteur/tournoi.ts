@@ -86,8 +86,10 @@ export interface JoueurInscrit {
   club?: string;
   /** synergie de la paire en double et en mixte, en points de cote (habitude de jouer ensemble) */
   synergie?: number;
-  /** bonus (ou malus) de niveau pour certains de ses matchs, par rang (0 = son premier match) : plan de match */
+  /** bonus (ou malus) de niveau pour certains de ses matchs, par rang (0 = son premier match) : journées commencées avant le point par point */
   bonusMatchs?: Record<number, number>;
+  /** ses matchs déjà joués point par point, par rang : les sets, ses points d'abord */
+  matchsJoues?: Record<number, [number, number][]>;
   /** sang-froid, expérience et domicile : la pression des matchs qui comptent (voir stress.ts) */
   mental?: Mental;
   /** ajustement de niveau pour toute la journée (un verre la veille…), en points de cote */
@@ -437,13 +439,6 @@ function scoreSet(h: Hasard, ps: number): [number, number] {
   return [perdant + 2, perdant];
 }
 
-/** un set seul : `p` = probabilité que A gagne le match (le set en découle) */
-export function tirerSet(h: Hasard, p: number): SetJoue {
-  const ps = probaSet(p);
-  const [g, perd] = scoreSet(h, ps);
-  return h.suivant() < ps ? { a: g, b: perd } : { a: perd, b: g };
-}
-
 /** déroulé d'un match ; `p` = probabilité que A gagne */
 export function tirerMatch(h: Hasard, p: number): { vainqueur: "a" | "b"; sets: SetJoue[] } {
   const ps = probaSet(p);
@@ -499,6 +494,12 @@ function passerAuJour(ctx: Contexte, jour: number) {
   }
 }
 
+/** un match déjà joué par le joueur, remis dans le sens du tableau */
+function matchImpose(joue: [number, number][], joueurEnA: boolean): { vainqueur: "a" | "b"; sets: SetJoue[] } {
+  const gagne = joue.filter(([moi, eux]) => moi > eux).length === 2;
+  return { vainqueur: gagne === joueurEnA ? "a" : "b", sets: joue.map(([moi, eux]) => (joueurEnA ? { a: moi, b: eux } : { a: eux, b: moi })) };
+}
+
 function jouer(ctx: Contexte, tour: string, a: Participant, b: Participant): MatchJoue {
   const { cfg, joueur } = ctx;
   let formeJoueur: number | undefined;
@@ -513,7 +514,8 @@ function jouer(ctx: Contexte, tour: string, a: Participant, b: Participant): Mat
     return (joueur.partenaire ? (moi + joueur.partenaire.niveau) / 2 + (joueur.synergie ?? 0) : moi) + bonus + (stress ?? 0) + (joueur.ajustementJour ?? 0);
   };
   const probaA = probaVictoire(niveauDe(a), niveauDe(b), cfg.discipline);
-  const { vainqueur, sets } = tirerMatch(ctx.h, probaA);
+  const joue = a.joueur || b.joueur ? joueur.matchsJoues?.[ctx.matchs.filter(m => m.a.joueur || m.b.joueur).length] : undefined;
+  const { vainqueur, sets } = joue ? matchImpose(joue, a.joueur) : tirerMatch(ctx.h, probaA);
   const points = sets.reduce((s, x) => s + x.a + x.b, 0);
   const duree = (points * SECONDES_PAR_POINT) / 60;
   const match: MatchJoue = { tour, jour: ctx.jour, a, b, vainqueur, sets, duree, probaA };

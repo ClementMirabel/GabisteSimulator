@@ -12,9 +12,10 @@
  * lui et de ce que les coéquipiers en savent : son style d'abord, puis ses
  * points forts et faibles, puis toute sa fiche.
  *
- * Coaching : à la fin d'un set d'interclubs, un coéquipier qui lit bien le
- * jeu dit ce qu'il a vu (un attribut de l'adversaire, juste ou non selon sa
- * vision du jeu) et suggère d'ajuster un curseur.
+ * Coaching : à la fin d'un set, un coéquipier, le partenaire ou l'entraîneur
+ * dit ce qu'il a vu (un attribut de l'adversaire, juste ou non selon sa
+ * vision du jeu) et suggère d'ajuster un curseur ; seul, le joueur se fie à
+ * sa propre lecture du jeu. À la pause, il sent si son plan fonctionne.
  */
 import { profilRegional } from "./regional.ts";
 import { ATTRIBUTS, INFOS_ATTRIBUTS, attributsUniformes, type Attribut, type Attributs } from "./attributs.ts";
@@ -153,6 +154,25 @@ export function attributsConnus(fiche: FicheAdversaire, connaissance: number, re
 /** la vision du jeu d'un coéquipier (0-1), d'après son niveau : un N lit mieux le jeu qu'un D */
 export const visionDe = (cote: number) => Math.max(0.35, Math.min(0.95, 0.35 + (cote - 1000) / 3000));
 
+/** ce que le joueur voit tout seul, d'après sa lecture du jeu */
+export const visionPropre = (moi: Attributs) => Math.max(0.25, Math.min(0.9, moi.lectureJeu / 100));
+
+/**
+ * à la pause, ce que le joueur ressent de son plan : le curseur qui compte le
+ * plus lui réussit, ou se retourne contre lui ; s'il lit mal le jeu, il ne sait pas
+ */
+export function sensationDuPlan(plan: PlanDeJeu, moi: Attributs, lui: Attributs, cle: string): string {
+  const effets = CURSEURS_PLAN.filter(c => plan[c]).map(c => ({ c, effet: bonusPlan({ ...PLAN_NEUTRE, [c]: plan[c] }, moi, lui) })).sort((x, y) => Math.abs(y.effet) - Math.abs(x.effet));
+  if (!effets.length) return "Tu joues ton jeu habituel.";
+  if (aleaDeCle(`${cle}|sensation`) > visionPropre(moi)) return "Difficile de dire si ton plan fonctionne.";
+  const { c, effet } = effets[0];
+  const pole = CURSEURS[c].poles[plan[c] > 0 ? 1 : 0].nom;
+  const jeu = pole === "fond de court" ? "en fond de court" : pole === "filet" ? "au filet" : pole;
+  return Math.abs(effet) < 5 ? "Ton plan ne change pas grand-chose." : effet > 0 ? `Jouer ${jeu} te réussit.` : `Jouer ${jeu} se retourne contre toi.`;
+}
+
+const prenomDe = (nom: string) => nom.split(" ").find(x => x !== x.toUpperCase()) ?? nom;
+
 export interface Coaching {
   coach: string;
   /** l'attribut de l'adversaire qu'il a repéré */
@@ -167,8 +187,13 @@ export interface Coaching {
  * il repère le vrai point faible de l'adversaire (sinon un attribut moins
  * utile), et conseille le changement de curseur qui rapporterait le plus
  */
-export function coacher(coach: { nom: string; cote: number }, fiche: FicheAdversaire, moi: Attributs, plan: PlanDeJeu, dejaConnus: Set<Attribut>, cle: string): Coaching {
-  const vision = visionDe(coach.cote);
+export function coacher(
+  coach: { nom: string; cote: number } | null, fiche: FicheAdversaire, moi: Attributs, plan: PlanDeJeu, dejaConnus: Set<Attribut>, cle: string, genre: Genre = "homme",
+  /** en double : de qui l'on parle */
+  nomVise?: string,
+): Coaching {
+  // personne au bord du terrain : c'est au joueur de lire le jeu
+  const vision = coach ? visionDe(coach.cote) : visionPropre(moi);
   const juste = aleaDeCle(`${cle}|lecture`) < vision;
   const inconnus = ATTRIBUTS.filter(x => !dejaConnus.has(x));
   const parFaiblesse = [...(inconnus.length ? inconnus : ATTRIBUTS)].sort((x, y) => fiche.attributs[x] - fiche.attributs[y]);
@@ -178,12 +203,19 @@ export function coacher(coach: { nom: string; cote: number }, fiche: FicheAdvers
   const gain = (o: { curseur: Curseur; sens: 1 | -1 }) => bonusPlan({ ...plan, [o.curseur]: plan[o.curseur] + o.sens }, moi, fiche.attributs) - bonusPlan(plan, moi, fiche.attributs);
   const meilleur = juste ? [...options].sort((a, b) => gain(b) - gain(a))[0] : options[Math.floor(aleaDeCle(`${cle}|conseil`) * options.length)];
   const conseil = meilleur && (!juste || gain(meilleur) > 0) ? meilleur : undefined;
-  const prenom = coach.nom.split(" ").find(x => x !== x.toUpperCase()) ?? coach.nom;
-  const v = fiche.attributs[revele];
-  const vu = `${v < 50 ? "il est faible" : v < 60 ? "il est moyen" : "il est solide"} en ${INFOS_ATTRIBUTS[revele].nom.toLowerCase()} (${v})`;
+  const v = fiche.attributs[revele], il = nomVise ? prenomDe(nomVise) : genre === "femme" ? "elle" : "il";
+  const vu = `${il} est ${v < 50 ? "faible" : v < 60 ? (genre === "femme" ? "moyenne" : "moyen") : "solide"} en ${INFOS_ATTRIBUTS[revele].nom.toLowerCase()} (${v})`;
   const pole = conseil ? CURSEURS[conseil.curseur].poles[conseil.sens > 0 ? 1 : 0].nom : null;
+  const jeu = pole === "fond de court" ? "en fond de court" : pole === "filet" ? "au filet" : pole;
+  if (!coach) {
+    return {
+      coach: "", revele, ...(conseil ? { conseil } : {}),
+      texte: `Personne au bord du terrain, à toi de lire le jeu : ${vu}.${jeu ? ` Jouer plus ${jeu} semble une bonne idée.` : " Ton plan semble le bon."}`,
+    };
+  }
+  const prenom = prenomDe(coach.nom);
   return {
     coach: coach.nom, revele, ...(conseil ? { conseil } : {}),
-    texte: `${prenom} vient te voir : « J'ai regardé, ${vu}.${pole ? ` Je jouerais plus ${pole === "fond de court" ? "en fond de court" : pole === "filet" ? "au filet" : pole}.` : " Garde ton plan, ça marche."} »`,
+    texte: `${prenom} vient te voir : « J'ai regardé, ${vu}.${jeu ? ` Je jouerais plus ${jeu}.` : " Garde ton plan, ça marche."} »`,
   };
 }

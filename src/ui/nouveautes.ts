@@ -5,6 +5,14 @@ export const VERSION = version;
 
 export const NOUVEAUTES: readonly { version: string; date: string; points: readonly string[] }[] = [
   {
+    version: "0.10.0", date: "décembre 2026",
+    points: [
+      "Les matchs se jouent point par point, en tournoi comme en interclubs : le score défile, avec une pause à 8 et entre les sets pour changer de plan de jeu.",
+      "À la pause, tu sens si ton plan fonctionne ; entre les sets, ton partenaire, l'entraîneur ou un coéquipier te conseille.",
+      "Tes chances de victoire évoluent avec le score, et le fil des points reste affiché après le match.",
+    ],
+  },
+  {
     version: "0.9.0", date: "décembre 2026",
     points: [
       "Dix équipes d'interclubs, de la N2 à la D4, avec leurs vraies poules ; une joueuse trouve sa place dès la rentrée.",

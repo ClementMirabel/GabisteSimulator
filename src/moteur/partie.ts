@@ -44,6 +44,7 @@ import { attraitDuClub, coordonneesDuLieu, departementsAutourDe, enAura, lieuDuC
 export { coordonneesDuLieu, lieuDuClub } from "./geographie.ts";
 import { amisDans, amisRegionaux, cerclesDuClub, grapheDuClub } from "./reseau.ts";
 import { classementPartiel, classementsLigue, codeGab, ligueInitiale, ligueSuivante, numeroGab, rangCommun, resultatsReels, type EquipeLigue, type LigneLigue } from "./ligue.ts";
+import { avecBonus, chancesActuelles, jouerEtape, matchFini, type MatchEnCours } from "./match.ts";
 import { PROFILS_REGIONAUX, adulteOuPresque, affiniteDePartenaire, enRetrait, meilleursJeunes, profilRegional, reservoirAvecLeClub, reservoirJeunes, type CategorieJeune, type ProfilRegional } from "./regional.ts";
 import {
   ENTRAINEUR, FIL_ENTRAINEUR, GROUPE_CLUB, REPONSES_VERRE_NON, REPONSES_VERRE_OUI, TEXTES_RETOUR, TEXTE_PROPOSITION_VERRE,
@@ -53,6 +54,7 @@ import {
   messageInvitationCreneau, reponseInvitationCreneau, texteDemandeCreneaux, reponseDemandeCreneaux,
   filEquipe, messagesAbsenceIC, messageMotivation, messageRefusPartenaire, messageVoyage, messageBlessure, messageComposition, messageDepannage, messageInvitationEquipe, messageCapitanat, messageNouvelleSaison, messageDatesSaison, messageRetourBlessure, messageSelection, messageSoutienEntraineur, messageSoutienPartenaire,
   prenomDe,
+  DIRECTEUR_SPORTIF,
 } from "./messages.ts";
 import {
   DEPANNAGES_SOUTIEN, MINIMUM_PAR_GENRE, SELECTION_INITIALE, SEMAINES_TRIMESTRE, auDessusDesTitulaires, entraineurSoutient, equipeAuDessus, niveauProche, partenaireSoutien, titulairesVises,
@@ -79,7 +81,7 @@ import {
   ANNONCE_DEPLACEMENT, ANNONCE_EVENEMENT, BOOST_DEPLACEMENT, AFFINITE_NOUVELLE_RENCONTRE, GAIN_EVENEMENT, annulationsDeLaSaison, enVacances, evenementsDeLaSaison, stagesDeLaSaison, type Stage,
 } from "./agenda.ts";
 import { EXPERIENCE_DE_DEPART, effetStress, pressionDuTour, pressionInterclubs, ressentiPression } from "./stress.ts";
-import { CURSEURS_PLAN, PLAN_NEUTRE, SEUILS_REPERAGE, attributsConnus, bonusPlan, cibleDuPlan, coacher, ficheAdversaire, type Coaching, type PlanDeJeu, type Reperage } from "./coaching.ts";
+import { CURSEURS_PLAN, PLAN_NEUTRE, SEUILS_REPERAGE, attributsConnus, bonusPlan, cibleDuPlan, coacher, ficheAdversaire, sensationDuPlan, type PlanDeJeu, type Reperage } from "./coaching.ts";
 import { QUALIFIES_FINALE, pointsDesConcurrents, rangAuCircuit } from "./circuitJeunes.ts";
 import { ageDeDepart, attributsDuProfil, enPartiels, parametresDuJoueur, periodesPartiels, type Profil } from "./profils.ts";
 import {
@@ -87,7 +89,7 @@ import {
   type PouleIC, type RencontreIC, weekendsInterclubsRegionaux,
   classementPoule as classementPouleIC,
 } from "./interclubs.ts";
-import { DEPARTEMENTS_AURA, TAILLES_SOIREE, composerTableau, genererInscrit, simulerTableau, tirerSet, type ConfigTableau, type Inscrit, type JoueurInscrit, type MatchJoue, type ResultatTournoi } from "./tournoi.ts";
+import { DEPARTEMENTS_AURA, TAILLES_SOIREE, composerTableau, genererInscrit, simulerTableau, type ConfigTableau, type Inscrit, type JoueurInscrit, type MatchJoue, type ResultatTournoi } from "./tournoi.ts";
 
 /** le programme d'un jour précis, qui remplace la semaine type ce jour-là */
 export interface JourProgramme {
@@ -243,6 +245,9 @@ export interface JourneeTournoi {
   revele: number;
   /** de quoi rejouer le tableau à l'identique (plan de match) : état du hasard, configuration, joueur */
   rejeu?: { hasard: number; cfg: ConfigTableau; joueur: JoueurInscrit };
+  /** le match du joueur en train de se jouer, et le dernier qu'il a joué point par point */
+  matchEnCours?: MatchEnCours;
+  dernierMatch?: MatchEnCours;
 }
 
 /**
@@ -282,8 +287,9 @@ export interface JourneeIC {
   ordre: { rencontre: string; code: CodeMatchIC; joueur: boolean }[];
   /** nombre de matchs déjà dévoilés */
   revele: number;
-  /** le match du joueur en train de se jouer, set par set */
+  /** le match du joueur en train de se jouer, et le dernier qu'il a joué point par point */
   matchEnCours?: MatchEnCoursIC;
+  dernierMatch?: MatchEnCours;
 }
 
 export type TypeEvenement = "entrainement" | "tournoi" | "tirage" | "inscription" | "interclubs" | "succes" | "progres" | "relation" | "classement" | "objectif" | "creneau" | "saison" | "info" | "blessure";
@@ -1764,6 +1770,7 @@ const estMatchDuJoueur = (m: MatchJoue) => m.a.joueur || m.b.joueur;
 export function jouerProchainMatch(p: Partie): Partie {
   const j = p.journee;
   if (!j) return p;
+  if (j.matchEnCours) return finirMatch(p);
   const matchs = j.resultat.matchs;
   let revele = j.revele;
   while (revele < matchs.length && !estMatchDuJoueur(matchs[revele])) revele++;
@@ -2165,6 +2172,8 @@ export function avancerJour(p: Partie): Partie {
 
 /** termine la journée de tournoi (les matchs restants sont joués) et passe au lendemain */
 export function terminerJournee(p: Partie): Partie {
+  // un match commencé va au bout
+  if (p.journee?.matchEnCours) p = finirMatch(p);
   if (!p.journee) return p;
   const { partie, matchs } = appliquerJournee(p, p.journee);
   // un jour de tournoi, pas d'entraînement
@@ -3177,12 +3186,15 @@ export function allerAMonMatchIC(p: Partie): Partie {
 export function jouerProchainMatchIC(p: Partie): Partie {
   const j = p.journeeIC;
   if (!j) return p;
+  if (j.matchEnCours) return finirMatch(p);
   const prochain = prochainMatchICDuJoueur(p);
   return { ...p, journeeIC: { ...j, revele: prochain ? prochain.index + 1 : j.ordre.length } };
 }
 
 /** termine la journée d'interclubs (les matchs restants sont joués) et passe au lendemain */
 export function terminerJourneeIC(p: Partie): Partie {
+  // un match commencé va au bout
+  if (p.journeeIC?.matchEnCours) p = finirMatch(p);
   const j = p.journeeIC;
   if (!j) return p;
   const jouees = j.jouees.map(({ equipe, rencontre }) => {
@@ -3498,21 +3510,6 @@ function effetDuPlan(p: Partie, plan: PlanDeJeu, adv: { nom: string; cote: numbe
   return Math.round(bonusPlan(plan, p.etat.attributs, visee.lui) * (d === "simple" ? 1 : POIDS_PLAN_DOUBLE) + visee.bonus);
 }
 
-/**
- * le joueur joue son prochain match de tournoi avec un plan de jeu : le
- * tableau est rejoué à l'identique jusqu'à ce match, qui reçoit l'effet du
- * plan (les plans des matchs précédents restent acquis)
- */
-export function jouerMatchAvecPlan(p: Partie, plan: PlanDeJeu): Partie {
-  const j = p.journee, m = prochainMatchDuJoueur(p), adv = adversairesDuProchainMatch(p);
-  if (!j || !m || !adv || !j.rejeu) return jouerProchainMatch(p);
-  const rang = j.resultat.matchs.filter(estMatchDuJoueur).indexOf(m);
-  const joueur = { ...j.rejeu.joueur, bonusMatchs: { ...(j.rejeu.joueur.bonusMatchs ?? {}), [rang]: effetDuPlan(p, plan, adv, j.discipline) } };
-  const resultat = simulerTableau(creerHasard(j.rejeu.hasard), j.rejeu.cfg, joueur, j.tirage.adversaires);
-  // le match joué, les curseurs reviennent au centre pour le suivant
-  return jouerProchainMatch({ ...p, planDeJeu: undefined, journee: { ...j, resultat, rejeu: { ...j.rejeu, joueur } } });
-}
-
 // ---------------------------------------------------------------- agenda du club
 
 /**
@@ -3711,13 +3708,10 @@ function matchICDuJoueur(j: JourneeIC, rencontre: string, code: CodeMatchIC) {
   return null;
 }
 
-/** le match du joueur, joué set par set : les sets du point de vue du joueur, le plan suivi à chaque set, le coaching reçu */
-export interface MatchEnCoursIC {
+/** le match du joueur dans la rencontre, point par point */
+export interface MatchEnCoursIC extends MatchEnCours {
   rencontre: string;
   code: CodeMatchIC;
-  sets: [number, number][];
-  plans: PlanDeJeu[];
-  coaching?: Coaching & { adversaire: string };
 }
 
 /** en double, le joueur n'est que la moitié de la paire : son plan pèse moins */
@@ -3820,38 +3814,6 @@ export function ficheAdversaireIC(p: Partie, nom: string, cote: number, genre: G
   return { nom, cote, fiche, connaissance, connus: attributsConnus(fiche, connaissance, p.reperage?.[nom]?.reveles) };
 }
 
-/** joue le set suivant du match en cours avec le plan choisi ; coaching si le match continue, sinon fin du match */
-function jouerUnSetIC(p: Partie, j: JourneeIC, mc: MatchEnCoursIC, plan: PlanDeJeu): Partie {
-  const x = matchICDuJoueur(j, mc.rencontre, mc.code)!;
-  const d = disciplineDuCode(mc.code);
-  const moy = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
-  // le joueur joue à son niveau du jour (forme, stress, verre de la veille) ; son partenaire et ses adversaires à leur cote
-  const niveauMoi = alignementJoueur(p, j.date).niveau[d];
-  const nous = moy(x.m.joueurs[x.k].map((id, n) => (id === ID_JOUEUR ? niveauMoi : x.m.cotes[x.k][n])));
-  const eux = moy(x.m.cotes[1 - x.k]);
-  const adv = adversairesIC(x, p.joueur.genre);
-  // en double, le ciblage : on vise surtout l'un des deux (attributs visés, et l'écart de niveau entre eux)
-  const visee = cibleDuPlan(plan, adv.map(a => ficheAdversaire(a.nom, a.cote, a.genre, d)), adv.map(a => a.cote));
-  // en double, la complémentarité des styles : la nôtre, et celle de la paire adverse
-  const partenaire = x.m.noms[x.k].find((_, i) => x.m.joueurs[x.k][i] !== ID_JOUEUR);
-  const styles = d === "simple" ? 0 : (partenaire ? complementariteAvec(p, partenaire) : 0) - (adv.length === 2 ? complementarite(styleDeNom(adv[0].nom), styleDeNom(adv[1].nom)) : 0);
-  const bonus = bonusPlan(plan, p.etat.attributs, visee.lui) * (d === "simple" ? 1 : POIDS_PLAN_DOUBLE) + visee.bonus + styles;
-  const n = mc.sets.length + 1;
-  const h = creerHasard(Math.floor(aleaDeCle(`${p.graine}|${j.date}|${mc.code}|set${n}|${CURSEURS_PLAN.map(c => plan[c]).join("")}${plan.cible ?? 0}`) * 2 ** 31));
-  const set = tirerSet(h, probaVictoire(nous + bonus, eux, d));
-  const suite: MatchEnCoursIC = { ...mc, sets: [...mc.sets, [set.a, set.b]], plans: [...mc.plans, { ...plan }], coaching: undefined };
-  const q = { ...p, planDeJeu: { ...plan } };
-  const gagnes = suite.sets.filter(([a, b]) => a > b).length, perdus = suite.sets.length - gagnes;
-  if (gagnes === 2 || perdus === 2) return finirMatchIC(q, j, suite, x);
-  // le coéquipier a observé l'un des adversaires
-  const coach = coachDuMatch(x);
-  const cible = adv[Math.floor(aleaDeCle(`${p.graine}|${j.date}|${mc.code}|cible${n}`) * adv.length)];
-  const info = ficheAdversaireIC(p, cible.nom, cible.cote, cible.genre, d);
-  const coaching = coach ? { ...coacher(coach, info.fiche, p.etat.attributs, plan, info.connus, `${p.graine}|${j.date}|${mc.code}|coaching${n}`), adversaire: cible.nom } : undefined;
-  const avecInfo = coaching ? reperer(q, [], { nom: cible.nom, attribut: coaching.revele }) : q;
-  return { ...avecInfo, journeeIC: { ...j, matchEnCours: { ...suite, coaching } } };
-}
-
 /** le match terminé remplace celui simulé le matin : score de la rencontre et points de cote suivent */
 function finirMatchIC(p: Partie, j: JourneeIC, mc: MatchEnCoursIC, x: NonNullable<ReturnType<typeof matchICDuJoueur>>): Partie {
   const d = disciplineDuCode(mc.code);
@@ -3877,25 +3839,126 @@ function finirMatchIC(p: Partie, j: JourneeIC, mc: MatchEnCoursIC, x: NonNullabl
   return { ...p, planDeJeu: undefined, journeeIC: { ...j, interclubs, points: [...totaux.entries()], revele: Math.max(j.revele, index + 1), matchEnCours: undefined } };
 }
 
-/** le joueur entre sur le terrain pour son prochain match, avec son plan de jeu */
-export function commencerMatchIC(p: Partie, plan: PlanDeJeu = p.planDeJeu ?? PLAN_NEUTRE): Partie {
-  const j = p.journeeIC, prochain = prochainMatchICDuJoueur(p);
-  if (!j || !prochain || j.matchEnCours) return p;
-  // les matchs qui le précèdent se jouent d'abord
-  return jouerUnSetIC(p, { ...j, revele: prochain.index }, { rencontre: prochain.rencontre, code: prochain.code, sets: [], plans: [] }, plan);
+// ---------------------------------------------------------------- le match du joueur, point par point (tournois et interclubs)
+
+/** tout ce qu'il faut pour jouer le match en cours, ou le prochain */
+interface ContexteMatch {
+  /** identifie le match, pour des tirages toujours les mêmes */
+  cle: string;
+  d: Discipline;
+  /** chances de victoire avec le jeu habituel */
+  proba: number;
+  adversaires: { nom: string; cote: number; genre: Genre }[];
+  /** en double et en mixte */
+  partenaire?: string;
+  /** qui conseille entre les sets ; null : personne, le joueur se débrouille */
+  coach: { nom: string; cote: number } | null;
+  /** le match en cours, s'il a commencé */
+  enCours?: MatchEnCours;
 }
 
-/** à la fin d'un set : le set suivant, avec le plan éventuellement ajusté */
-export function jouerSetIC(p: Partie, plan: PlanDeJeu): Partie {
-  const j = p.journeeIC, mc = j?.matchEnCours;
-  if (!j || !mc) throw new Error("Aucun match en cours.");
-  return jouerUnSetIC(p, j, mc, plan);
+/** cote d'un entraîneur qui coache : il lit très bien le jeu */
+const COTE_ENTRAINEUR = 2800;
+
+/** le match du joueur en cours, ou le prochain s'il n'y en a plus avant lui ; null quand il n'a plus de match */
+export function contexteMatch(p: Partie): ContexteMatch | null {
+  if (p.journee) {
+    const j = p.journee, m = prochainMatchDuJoueur(p), adversaires = adversairesDuProchainMatch(p);
+    if (!m || !adversaires || !j.rejeu) return null;
+    const rang = j.resultat.matchs.filter(estMatchDuJoueur).indexOf(m);
+    const entraineur = p.inscriptions.find(i => i.tournoiId === j.tournoiId)?.coach;
+    const partenaire = j.tirage.partenaire;
+    return {
+      cle: `${p.graine}|${j.date}|${j.tournoiId}|${j.discipline}|${rang}`, d: j.discipline, proba: m.a.joueur ? m.probaA : 1 - m.probaA, adversaires, partenaire: partenaire?.nom,
+      coach: entraineur ? { nom: DIRECTEUR_SPORTIF, cote: COTE_ENTRAINEUR } : partenaire ? { nom: partenaire.nom, cote: partenaire.cote } : null,
+      enCours: j.matchEnCours,
+    };
+  }
+  const j = p.journeeIC, mc = j?.matchEnCours, prochain = mc ?? prochainMatchICDuJoueur(p);
+  const x = j && prochain ? matchICDuJoueur(j, prochain.rencontre, prochain.code) : null;
+  if (!j || !x) return null;
+  const d = disciplineDuCode(x.m.code);
+  const moy = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  // le joueur joue à son niveau du jour (forme, stress, verre de la veille) ; son partenaire et ses adversaires à leur cote
+  const niveauMoi = alignementJoueur(p, j.date).niveau[d];
+  const nous = moy(x.m.joueurs[x.k].map((id, n) => (id === ID_JOUEUR ? niveauMoi : x.m.cotes[x.k][n])));
+  const adversaires = adversairesIC(x, p.joueur.genre);
+  // en double, la complémentarité des styles : la nôtre, et celle de la paire adverse
+  const partenaire = x.m.noms[x.k].find((_, i) => x.m.joueurs[x.k][i] !== ID_JOUEUR);
+  const styles = d === "simple" ? 0 : (partenaire ? complementariteAvec(p, partenaire) : 0) - (adversaires.length === 2 ? complementarite(styleDeNom(adversaires[0].nom), styleDeNom(adversaires[1].nom)) : 0);
+  return {
+    cle: `${p.graine}|${j.date}|${x.m.code}|${x.r.id}`, d, proba: probaVictoire(nous + styles, moy(x.m.cotes[1 - x.k]), d), adversaires, partenaire, coach: coachDuMatch(x), enCours: mc,
+  };
 }
 
-/** la fin du match d'un coup, avec le même plan à chaque set */
-export function finirMatchEnCoursIC(p: Partie, plan: PlanDeJeu): Partie {
+/** les chances de gagner le match en cours (d'après le score) ou le prochain, sans compter l'effet du plan */
+export function chancesDuMatch(p: Partie): number | null {
+  const c = contexteMatch(p);
+  return c && (c.enCours ? chancesActuelles(c.proba, c.enCours) : c.proba);
+}
+
+/** joue une étape du match (jusqu'à la pause, ou la fin du set) avec ce plan ; le match terminé, il compte dans la journée */
+function jouerEtapeDuMatch(p: Partie, c: ContexteMatch, m: MatchEnCours, plan: PlanDeJeu): Partie {
+  const visee = cibleDuPlan(plan, c.adversaires.map(a => ficheAdversaire(a.nom, a.cote, a.genre, c.d)), c.adversaires.map(a => a.cote));
+  const n = m.plans.length + 1;
+  const h = creerHasard(Math.floor(aleaDeCle(`${c.cle}|etape${n}|${CURSEURS_PLAN.map(x => plan[x]).join("")}${plan.cible ?? 0}`) * 2 ** 31));
+  const suite = jouerEtape(h, m, avecBonus(c.proba, effetDuPlan(p, plan, c.adversaires, c.d), c.d), plan);
+  const q: Partie = { ...p, planDeJeu: { ...plan } };
+  if (matchFini(suite)) return terminerMatch(q, suite);
+  // en plein set : le joueur sent si son plan fonctionne
+  if (suite.sets.length === m.sets.length) return avecMatchEnCours(q, { ...suite, sensation: sensationDuPlan(plan, p.etat.attributs, visee.lui, `${c.cle}|${n}`) });
+  // entre deux sets : on lui dit ce qu'on a vu de l'un des adversaires
+  const cible = c.adversaires[Math.floor(aleaDeCle(`${c.cle}|cible${n}`) * c.adversaires.length)];
+  const info = ficheAdversaireIC(p, cible.nom, cible.cote, cible.genre, c.d);
+  const coaching = { ...coacher(c.coach, info.fiche, p.etat.attributs, plan, info.connus, `${c.cle}|coaching${n}`, cible.genre, c.adversaires.length > 1 ? cible.nom : undefined), adversaire: cible.nom };
+  return avecMatchEnCours(reperer(q, [], { nom: cible.nom, attribut: coaching.revele }), { ...suite, coaching });
+}
+
+function avecMatchEnCours(p: Partie, m: MatchEnCours): Partie {
+  if (p.journee) return { ...p, journee: { ...p.journee, matchEnCours: m } };
+  return { ...p, journeeIC: { ...p.journeeIC!, matchEnCours: { ...p.journeeIC!.matchEnCours!, ...m } } };
+}
+
+/** le match est fini : son score prend sa place dans le tableau, ou dans la rencontre */
+function terminerMatch(p: Partie, m: MatchEnCours): Partie {
+  if (p.journeeIC) {
+    const j = p.journeeIC, mc = { ...j.matchEnCours!, ...m };
+    return finirMatchIC(p, { ...j, dernierMatch: m }, mc, matchICDuJoueur(j, mc.rencontre, mc.code)!);
+  }
+  // le tableau se rejoue à l'identique jusqu'à ce match, qui garde son score ; la suite en découle
+  const j = p.journee!, rejeu = j.rejeu!;
+  const rang = j.resultat.matchs.filter(estMatchDuJoueur).indexOf(prochainMatchDuJoueur(p)!);
+  const joueur = { ...rejeu.joueur, matchsJoues: { ...(rejeu.joueur.matchsJoues ?? {}), [rang]: m.sets } };
+  const resultat = simulerTableau(creerHasard(rejeu.hasard), rejeu.cfg, joueur, j.tirage.adversaires);
+  // le match joué, les curseurs reviennent au centre pour le suivant
+  return jouerProchainMatch({ ...p, planDeJeu: undefined, journee: { ...j, resultat, rejeu: { ...rejeu, joueur }, matchEnCours: undefined, dernierMatch: m } });
+}
+
+/** le joueur entre sur le terrain pour son prochain match, avec son plan de jeu : il joue jusqu'à la première pause */
+export function commencerMatch(p: Partie, plan: PlanDeJeu = p.planDeJeu ?? PLAN_NEUTRE): Partie {
+  if (p.journee?.matchEnCours || p.journeeIC?.matchEnCours) return p;
   let q = p;
-  for (let i = 0; i < 3 && q.journeeIC?.matchEnCours; i++) q = jouerSetIC(q, plan);
+  const prochain = prochainMatchICDuJoueur(p);
+  // les matchs qui le précèdent se jouent d'abord
+  if (p.journeeIC && prochain) q = { ...p, journeeIC: { ...p.journeeIC, revele: prochain.index, matchEnCours: { rencontre: prochain.rencontre, code: prochain.code, sets: [], plans: [] } } };
+  const c = contexteMatch(q);
+  if (!c) return p.journee ? jouerProchainMatch(p) : p;
+  return jouerEtapeDuMatch(q, c, { sets: [], plans: [] }, plan);
+}
+
+/** à une pause ou entre deux sets : la suite, avec le plan éventuellement ajusté */
+export function continuerMatch(p: Partie, plan: PlanDeJeu): Partie {
+  const c = contexteMatch(p);
+  if (!c?.enCours) throw new Error("Aucun match en cours.");
+  return jouerEtapeDuMatch(p, c, c.enCours, plan);
+}
+
+/** la fin du match d'un coup, avec le même plan (le match entier s'il n'a pas commencé) */
+export function finirMatch(p: Partie, plan: PlanDeJeu = p.planDeJeu ?? PLAN_NEUTRE): Partie {
+  const enCours = (x: Partie) => x.journee?.matchEnCours ?? x.journeeIC?.matchEnCours;
+  let q = enCours(p) ? p : commencerMatch(p, plan);
+  // un match dure trois sets au plus, de deux étapes chacun
+  for (let i = 0; i < 6 && enCours(q); i++) q = continuerMatch(q, plan);
   return q;
 }
 
