@@ -53,18 +53,32 @@ export function commentaireDuPoint(points: string, plan: Pick<PlanDeJeu, "zone" 
   return "";
 }
 
+/** volants de match que le joueur a sauvés (l'adversaire avait déjà un set, et un volant pour le deuxième) */
+export function volantsDeMatchSauves(deroules: readonly string[]): number {
+  let sauves = 0, setsEux = 0;
+  for (const points of deroules) {
+    for (let k = 1; k <= points.length; k++) {
+      const volant = volantDeSet(...scoreDe(points.slice(0, k - 1)));
+      if (setsEux === 1 && (volant === "eux" || volant === "deux") && points[k - 1] === "1") sauves++;
+    }
+    const [a, b] = scoreDe(points);
+    if (b > a) setsEux++;
+  }
+  return sauves;
+}
+
 /** les faits marquants d'un match terminé, du plus fort au plus anodin (deux au plus) */
 export function recitDuMatch(deroules: readonly string[], sets: readonly [number, number][]): string {
   if (!sets.length || deroules.length !== sets.length) return "";
   const gagne = sets.filter(([a, b]) => a > b).length === 2;
   const faits: { poids: number; texte: string }[] = [];
-  let sauves = 0, manques = 0, setsMoi = 0, setsEux = 0, record = { n: 0, moi: true, set: 0 };
+  const sauves = volantsDeMatchSauves(deroules);
+  let manques = 0, setsMoi = 0, record = { n: 0, moi: true, set: 0 };
   deroules.forEach((points, i) => {
     let pireRetard = { ecart: 0, a: 0, b: 0 }, meilleureAvance = { ecart: 0, a: 0, b: 0 };
     for (let k = 1; k <= points.length; k++) {
       const [a0, b0] = scoreDe(points.slice(0, k - 1)), [a, b] = scoreDe(points.slice(0, k));
       const volant = volantDeSet(a0, b0), moi = points[k - 1] === "1";
-      if (setsEux === 1 && (volant === "eux" || volant === "deux") && moi) sauves++;
       if (setsMoi === 1 && (volant === "moi" || volant === "deux") && !moi) manques++;
       if (b - a > pireRetard.ecart) pireRetard = { ecart: b - a, a, b };
       if (a - b > meilleureAvance.ecart) meilleureAvance = { ecart: a - b, a, b };
@@ -72,7 +86,7 @@ export function recitDuMatch(deroules: readonly string[], sets: readonly [number
       if (n > record.n) record = { n, moi, set: i + 1 };
     }
     const [a, b] = sets[i], nom = `${["premier", "deuxième", "troisième"][i]} set`;
-    if (a > b) setsMoi++; else setsEux++;
+    if (a > b) setsMoi++;
     if (a > b && pireRetard.ecart >= 5) faits.push({ poids: 5 + pireRetard.ecart, texte: `Mené ${pireRetard.a}-${pireRetard.b} au ${nom}, tu renverses le set.` });
     if (a < b && meilleureAvance.ecart >= 5) faits.push({ poids: 5 + meilleureAvance.ecart, texte: `Tu menais ${meilleureAvance.a}-${meilleureAvance.b} au ${nom}, mais il t'échappe.` });
     if (Math.max(a, b) > 15) faits.push({ poids: 5, texte: `Le ${nom} se joue au bout du suspense, ${a}-${b}.` });

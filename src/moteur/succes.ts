@@ -3,7 +3,8 @@
  * - un exploit (victoire avec peu de chances) renforce le sang-froid et la
  *   lecture du jeu, d'autant plus que les chances étaient faibles ; un set
  *   décisif gagné en match serré renforce le sang-froid et l'endurance ;
- * - des succès à débloquer (premier R6 battu, exploit à moins de 25 %…).
+ * - des succès à débloquer (premier R6 battu, exploit à moins de 25 %…),
+ *   dont ceux de la vie du club (verres, soirées, amitiés).
  */
 import type { Attribut, Attributs } from "./attributs.ts";
 import { rangClassement, type Classement } from "./classements.ts";
@@ -79,12 +80,14 @@ export interface Succes {
   description: string;
   /** points d'attributs gagnés en le débloquant (un niveau en donne autant que POINTS_SUCCES) */
   points: number;
+  /** un succès de la vie du club, en dehors des matchs */
+  social?: boolean;
 }
 
 /** points d'un succès ordinaire, et d'un succès difficile */
 export const POINTS_SUCCES = 5;
 export const POINTS_SUCCES_DIFFICILE = 10;
-const DIFFICILES = new Set(["battre-N2", "battre-N1", "exploit-10", "titre", "champion-departemental", "champion-regional", "trente-tableaux", "classe-N3", "sans-set-perdu"]);
+const DIFFICILES = new Set(["battre-N2", "battre-N1", "exploit-10", "titre", "champion-departemental", "champion-regional", "trente-tableaux", "classe-N3", "sans-set-perdu", "miracule", "quinze-zero", "habitue-buvette", "carnet-adresses", "paire-en-or", "inseparables"]);
 
 /** ce que l'on sait au moment de vérifier les succès */
 export interface ContexteSucces {
@@ -98,7 +101,35 @@ export interface ContexteSucces {
   meilleurClassement: Classement;
   /** titre gagné ce jour-là : vainqueur de la première série d'un championnat */
   titre?: "departemental" | "regional";
+  /** volants de match sauvés dans un match gagné, joué point par point */
+  volantsSauves?: number;
+  /** les sets du match qui vient de se terminer, joué point par point */
+  setsDuMatch?: [number, number][];
+  /** la vie du joueur au club */
+  vie?: VieAuClub;
 }
+
+/** ce que les succès de la vie du club regardent */
+export interface VieAuClub {
+  /** verres partagés dans la saison, et plus grande tablée à un verre qu'il a proposé */
+  verres: number;
+  tablee: number;
+  /** sorties des groupes du club dans la saison (running, vélo) */
+  sorties: number;
+  /** soirées et événements du club vécus dans la saison */
+  evenements: number;
+  /** membres qui acceptent de jouer avec lui, et sa plus forte affinité */
+  partenaires: number;
+  meilleureAffinite: number;
+  /** matchs de tournoi gagnés avec un même partenaire */
+  victoiresEnPaire: number;
+  /** il fait partie d'un groupe d'amis */
+  groupeAmis: boolean;
+  capitaine: boolean;
+}
+
+/** volants de match à sauver pour le succès « Miraculé » */
+export const VOLANTS_A_SAUVER = 3;
 
 const SERIES_A_BATTRE: Classement[] = ["R6", "R5", "R4", "N3", "N2", "N1"];
 
@@ -111,6 +142,15 @@ const SUCCES_SANS_POINTS: readonly (Omit<Succes, "points"> & { test: (c: Context
   { id: "exploit-25", nom: "Exploit", description: "Gagner un match avec moins de 25 % de chances", test: c => c.matchsDuJour.some(m => m.victoire && m.chances < 0.25) },
   { id: "exploit-10", nom: "Exploit retentissant", description: "Gagner un match avec moins de 10 % de chances", test: c => c.matchsDuJour.some(m => m.victoire && m.chances < 0.1) },
   { id: "remontada", nom: "Remontada", description: "Gagner un match après avoir perdu le premier set", test: c => c.matchsDuJour.some(m => m.victoire && m.sets[0][0] < m.sets[0][1]) },
+  { id: "miracule", nom: "Miraculé", description: `Sauver au moins ${VOLANTS_A_SAUVER} volants de match et s'imposer, en tournoi ou en interclubs`, test: c => (c.volantsSauves ?? 0) >= VOLANTS_A_SAUVER },
+  {
+    id: "rouleau", nom: "Rouleau compresseur", description: "Gagner un set en laissant 3 points au plus, en tournoi ou en interclubs",
+    test: c => [...c.matchsDuJour.map(m => m.sets), c.setsDuMatch ?? []].some(sets => sets.some(([a, b]) => a === 15 && b <= 3)),
+  },
+  {
+    id: "quinze-zero", nom: "Sans partage", description: "Gagner un set 15-0, en tournoi ou en interclubs",
+    test: c => [...c.matchsDuJour.map(m => m.sets), c.setsDuMatch ?? []].some(sets => sets.some(([a, b]) => a === 15 && b === 0)),
+  },
   { id: "point-decisif", nom: "Nerfs d'acier", description: "Gagner un set au point décisif, à 20-20", test: c => c.matchsDuJour.some(m => m.sets.some(([a, b]) => a === 21 && b === 20)) },
   { id: "sortie-poule", nom: "Sortie de poule", description: "Se qualifier pour le tableau final", test: c => !!c.stade && c.stade !== "poule" },
   { id: "finale", nom: "Première finale", description: "Atteindre une finale", test: c => c.stade === "finale" || c.stade === "vainqueur" },
@@ -129,6 +169,19 @@ const SUCCES_SANS_POINTS: readonly (Omit<Succes, "points"> & { test: (c: Context
     id: `classe-${serie}`, nom: `Classé ${serie}`, description: `Atteindre le classement ${serie} dans au moins une discipline`,
     test: (c: ContexteSucces) => rangClassement(c.meilleurClassement) >= rangClassement(serie),
   })),
+  ...([
+    ["courant-passe", "Le courant passe", "Trois membres du club acceptent de jouer en tournoi avec toi", v => v.partenaires >= 3],
+    ["troisieme-mi-temps", "Troisième mi-temps", "Partager un verre avec des membres du club", v => v.verres >= 1],
+    ["tournee-generale", "Tournée générale", "Proposer un verre et réunir au moins 5 personnes", v => v.tablee >= 5],
+    ["habitue-buvette", "Pilier de la buvette", "Partager 10 verres dans la même saison", v => v.verres >= 10],
+    ["de-toutes-les-fetes", "De toutes les fêtes", "Participer à 4 soirées ou événements du club dans la même saison", v => v.evenements >= 4],
+    ["bol-d-air", "Bol d'air", "Faire 10 sorties running ou vélo avec le club dans la même saison", v => v.sorties >= 10],
+    ["de-la-bande", "De la bande", "Entrer dans un groupe d'amis du club", v => v.groupeAmis],
+    ["carnet-adresses", "Carnet d'adresses", "Avoir 15 membres du club prêts à jouer en tournoi avec toi", v => v.partenaires >= 15],
+    ["paire-en-or", "Paire en or", "Gagner 15 matchs de tournoi avec le même partenaire du club", v => v.victoiresEnPaire >= 15],
+    ["inseparables", "Inséparables", "Atteindre 80 d'affinité avec un membre du club", v => v.meilleureAffinite >= 80],
+    ["brassard", "Le brassard", "Devenir capitaine d'une équipe d'interclubs", v => v.capitaine],
+  ] as [string, string, string, (v: VieAuClub) => boolean][]).map(([id, nom, description, ok]) => ({ id, nom, description, social: true, test: (c: ContexteSucces) => !!c.vie && ok(c.vie) })),
 ];
 
 export const SUCCES: readonly (Succes & { test: (c: ContexteSucces) => boolean })[] =
@@ -136,7 +189,7 @@ export const SUCCES: readonly (Succes & { test: (c: ContexteSucces) => boolean }
 
 /** le nom d'un succès accordé au féminin pour une joueuse (« Classée R6 », « Championne départementale ») */
 export const nomDuSucces = (nom: string, genre: "homme" | "femme") => genre !== "femme" ? nom
-  : nom.replace(/^Classé /, "Classée ").replace(/^Champion (départemental|régional)$/, (_, e: string) => `Championne ${e}e`).replace(/^Favori$/, "Favorite").replace(/^Habitué /, "Habituée ");
+  : nom.replace(/^Classé /, "Classée ").replace(/^Champion (départemental|régional)$/, (_, e: string) => `Championne ${e}e`).replace(/^Favori$/, "Favorite").replace(/^Miraculé$/, "Miraculée").replace(/^Habitué /, "Habituée ");
 
 /** succès nouvellement débloqués */
 export function succesDebloques(dejaObtenus: readonly string[], c: ContexteSucces): Succes[] {

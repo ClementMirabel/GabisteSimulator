@@ -32,6 +32,8 @@ export interface MatchEnCours {
   resume?: string;
   /** ce que le joueur ressent de son plan, à la pause */
   sensation?: string;
+  /** les succès débloqués par ce match */
+  succes?: { nom: string; points: number }[];
   /** quand l'adversaire s'est habitué à son jeu */
   reaction?: string;
   /** à la fin d'un set, le conseil reçu */

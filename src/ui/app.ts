@@ -343,10 +343,10 @@ function blocSucces(p: Partie): string {
   const liste = [...SUCCES].sort((a, b) => Number(obtenus.has(a.id)) - Number(obtenus.has(b.id)));
   return `<section class="carte succes">
     <div class="titre-bloc"><h2>Succès</h2><span class="discret">${obtenus.size} / ${SUCCES.length}</span></div>
-    <ul>${liste.map(s => `<li class="${obtenus.has(s.id) ? "obtenu" : ""}" title="${esc(s.description)}">
+    ${([["Sur le terrain", false], ["Au club", true]] as const).map(([titre, social]) => `<h3 class="titre-section">${titre}</h3><ul>${liste.filter(s => !!s.social === social).map(s => `<li class="${obtenus.has(s.id) ? "obtenu" : ""}" title="${esc(s.description)}">
       <span class="medaille" aria-hidden="true">${obtenus.has(s.id) ? "★" : "☆"}</span>
       <span><b>${esc(nomDuSucces(s.nom, p.joueur.genre))}</b> <span class="points-succes">+${s.points} pts</span><br><span class="discret">${esc(s.description)}${obtenus.has(s.id) ? ` · ${dateCourte(obtenus.get(s.id)!)}` : ""}</span></span>
-    </li>`).join("")}</ul>
+    </li>`).join("")}</ul>`).join("")}
   </section>`;
 }
 
@@ -1788,7 +1788,7 @@ function faceAFace(titre: string, moi: CampFace, eux: CampFace, chances: number)
 /** après un match : victoire ou défaite, les sets en grand, les points */
 function bandeauResultat(titre: string, gagne: boolean, sets: [number, number][], adversaire: string, details: string, joue?: MatchEnCours): string {
   // joué point par point : le fil de chaque set
-  const fils = joue?.deroules && JSON.stringify(joue.sets) === JSON.stringify(sets) ? `<p class="recit-match">${esc(recitDuMatch(joue.deroules, joue.sets))}</p><details class="deroule-match"><summary>Voir le déroulé des points</summary><div class="legende-courbes"><span class="moi">toi</span><span class="eux">en face</span></div><div class="fils-match">${joue.deroules.map((d, i) => (d ? `<div class="set-deroule"><span class="nom-set">Set ${i + 1}</span>${courbesDuSet(d, true)}</div>` : "")).join("")}</div></details>` : "";
+  const fils = joue?.deroules && JSON.stringify(joue.sets) === JSON.stringify(sets) ? `<p class="recit-match">${esc(recitDuMatch(joue.deroules, joue.sets))}</p>${(joue.succes ?? []).map(x => `<p class="succes-match">★ Succès débloqué : ${esc(x.nom)} <span>+${x.points} points à placer</span></p>`).join("")}<details class="deroule-match"><summary>Voir le déroulé des points</summary><div class="legende-courbes"><span class="moi">toi</span><span class="eux">en face</span></div><div class="fils-match">${joue.deroules.map((d, i) => (d ? `<div class="set-deroule"><span class="nom-set">Set ${i + 1}</span>${courbesDuSet(d, true)}</div>` : "")).join("")}</div></details>` : "";
   return `<div class="bandeau-resultat ${gagne ? "gagne" : "perdu"}">
     <div class="tete-resultat"><b>${gagne ? "Victoire" : "Défaite"}</b><span>${titre}</span></div>
     <div class="sets-resultat">${sets.length ? sets.map(([a, b]) => `<span class="set ${a > b ? "gagne" : ""}"><b>${a}</b><i>${b}</i></span>`).join("") : `<span class="discret">forfait</span>`}</div>

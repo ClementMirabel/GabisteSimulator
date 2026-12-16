@@ -472,7 +472,7 @@ table.matchs tr.ligne-semaine td { background: var(--surface-2); font-weight: 60
 .previsions li { margin: 0.2rem 0; }
 
 /* succès et effets des matchs */
-.succes ul { list-style: none; margin: 0; padding: 0; max-height: 22rem; overflow: auto; }
+.succes ul { list-style: none; margin: 0; padding: 0; max-height: 14rem; overflow: auto; }
 .succes li { display: flex; gap: 0.6rem; padding: 0.35rem 0; border-bottom: 1px solid var(--bordure); opacity: 0.55; font-size: 0.88rem; }
 .succes li.obtenu { opacity: 1; }
 .succes .medaille { font-size: 1.1rem; color: var(--discret); line-height: 1.2; }
@@ -989,6 +989,8 @@ button.placer:disabled { background: var(--surface-2); color: var(--discret); }
 .deroule-match summary { cursor: pointer; padding: 0.3rem 0; }
 .commentaire { min-height: 2.6em; margin: 0.4rem 0; font-size: 0.95rem; font-weight: 600; line-height: 1.3; }
 .recit-match { margin: 0.4rem 0 0; font-size: 0.9rem; }
+.succes-match { margin: 0.4rem 0 0; padding: 0.35rem 0.6rem; font-size: 0.9rem; font-weight: 700; background: var(--surface); border-left: 3px solid #d4a017; border-radius: var(--rayon); }
+.succes-match span { font-weight: 400; color: var(--discret); }
 .confiance { margin: 0.2rem 0; font-size: 0.85rem; }
 .confiance::before { content: ""; display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-right: 0.4rem; background: var(--discret); }
 .confiance.haut::before { background: #2e9e57; }

@@ -5,6 +5,14 @@ export const VERSION = version;
 
 export const NOUVEAUTES: readonly { version: string; date: string; points: readonly string[] }[] = [
   {
+    version: "0.12.1", date: "décembre 2026",
+    points: [
+      "Nouveau succès, « Miraculé » : sauver au moins 3 volants de match et s'imposer, en tournoi ou en interclubs.",
+      "« Rouleau compresseur » : gagner un set en laissant 3 points au plus. Et pour les plus ambitieux, « Sans partage » : le 15-0.",
+      "Onze succès de la vie du club : verres, soirées, sorties, groupe d'amis, paire fidèle, brassard de capitaine…",
+      "Corrigé : à la deuxième saison, on ne participe plus aux soirées du club qu'on a refusées."],
+  },
+  {
     version: "0.12.0", date: "décembre 2026",
     points: [
       "L'adversaire s'adapte : à force de voir le même plan de jeu, il s'y habitue et ce plan rapporte de moins en moins. Change de jeu à une pause pour le surprendre.",

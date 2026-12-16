@@ -73,7 +73,7 @@ import {
   CHANCE_PARTENAIRE_AU_CHOIX, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, affecterCreneaux, alignerCreneauxSurCercles, seuilPartenaireAvec, estomper, gainSelonGeneration, journeeEnPaire, presentsAuCreneau, renforcer, rencontresDeSeance, synergie,
   type Relations,
 } from "./relations.ts";
-import { SUCCES, effetDuMatch, nomDuSucces, succesDebloques, versMatchDuJoueur, type MatchDuJoueur } from "./succes.ts";
+import { SUCCES, effetDuMatch, nomDuSucces, succesDebloques, versMatchDuJoueur, type MatchDuJoueur, type Succes, type VieAuClub } from "./succes.ts";
 import { ATTRIBUTS, attributsUniformes, INFOS_ATTRIBUTS, type Attribut } from "./attributs.ts";
 import { blessuresDesMembres, estBlesseLe, membresBlessesLe, risqueDuJour, tirerBlessure, type Blessure, type BlessureMembre } from "./blessures.ts";
 import { COMPTEUR_VIDE, compterRencontre, equipesQueBruleraitUneRencontre, motifInterdit, niveauDivision, valeurEquipe, valeurReglementaire, type CompteurIC } from "./reglement.ts";
@@ -81,6 +81,7 @@ import {
   ANNONCE_DEPLACEMENT, ANNONCE_EVENEMENT, BOOST_DEPLACEMENT, AFFINITE_NOUVELLE_RENCONTRE, GAIN_EVENEMENT, annulationsDeLaSaison, enVacances, evenementsDeLaSaison, stagesDeLaSaison, type Stage,
 } from "./agenda.ts";
 import { EXPERIENCE_DE_DEPART, effetStress, pressionDuTour, pressionInterclubs, ressentiPression } from "./stress.ts";
+import { volantsDeMatchSauves } from "./recit.ts";
 import { avantagePointsCles, confianceDuMatch } from "./mental.ts";
 import { CURSEURS_PLAN, EFFORTS, PLAN_NEUTRE, SEUILS_REPERAGE, attributsConnus, bonusPlan, cibleDuPlan, coacher, effortDuPlan, ficheAdversaire, habitudeDe, habitudesPrises, reactionAdverse, sensationDuPlan, type Habitudes, type PlanDeJeu, type Reperage } from "./coaching.ts";
 import { QUALIFIES_FINALE, pointsDesConcurrents, rangAuCircuit } from "./circuitJeunes.ts";
@@ -2102,6 +2103,42 @@ function seancesEnClub(p: Partie, date: string): Partie {
   return recevoir({ ...p, relations, ...(motivation != null ? { motivation } : {}), journal: journal.length ? [...p.journal, ...journal] : p.journal }, whatsapp);
 }
 
+/** ce que les succès de la vie du club regardent, au soir de cette date */
+export function vieAuClub(p: Partie, date: string): VieAuClub {
+  const passees = (p.social?.sorties ?? []).filter(x => x.date <= date && x.participants.length);
+  const groupes = new Set(GROUPES.map(g => g.fil));
+  // les membres du club seulement : un partenaire d'un autre club ne compte pas
+  const liens = Object.entries(p.relations ?? {}).filter(([id]) => p.effectif.some(m => m.id === id)).map(([, r]) => r);
+  const max = (xs: number[]) => xs.reduce((a, b) => Math.max(a, b), 0);
+  return {
+    verres: passees.filter(x => !groupes.has(x.fil)).length,
+    tablee: max(passees.filter(x => x.proposeParJoueur).map(x => x.participants.length)),
+    sorties: passees.filter(x => groupes.has(x.fil)).length,
+    evenements: evenementsDe(p).filter(e => e.date <= date && (p.agenda?.evenements ?? []).includes(e.id)).length,
+    partenaires: liens.filter(r => r.affinite >= SEUIL_PARTENAIRE).length,
+    meilleureAffinite: max(liens.map(r => r.affinite)),
+    victoiresEnPaire: max(liens.map(r => r.victoires ?? 0)),
+    groupeAmis: amisDe(p, ID_JOUEUR).length > 0,
+    capitaine: p.capitanat != null,
+  };
+}
+
+/** le soir : les succès de la vie du club */
+function succesSociaux(p: Partie, date: string): Partie {
+  const nouveaux = succesDebloques((p.succes ?? []).map(x => x.id), { tousLesMatchs: [], matchsDuJour: [], tableauxJoues: 0, meilleurClassement: "NC", vie: vieAuClub(p, date) });
+  return nouveaux.length ? crediterSucces(p, nouveaux, date) : p;
+}
+
+/** les succès obtenus ce jour-là : leurs points à placer, un peu de moral, une ligne au journal */
+function crediterSucces(p: Partie, nouveaux: Succes[], date: string): Partie {
+  return {
+    ...p, etat: { ...p.etat, points: (p.etat.points ?? 0) + nouveaux.reduce((s, x) => s + x.points, 0) },
+    motivation: borneMotivation((p.motivation ?? MOTIVATION_DEPART) + nouveaux.length * MOTIVATION.succes),
+    succes: [...(p.succes ?? []), ...nouveaux.map(x => ({ id: x.id, date }))],
+    journal: [...p.journal, ...nouveaux.map(x => ({ date, type: "succes" as const, texte: `Succès débloqué : ${nomDuSucces(x.nom, p.joueur.genre)} (${x.description[0].toLowerCase()}${x.description.slice(1)}) · +${x.points} points à placer.` }))],
+  };
+}
+
 /** fin d'une journée : séances (ou matchs), interclubs, classement le mercredi soir, lendemain ; tirages le lundi */
 function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
   const date = p.date;
@@ -2138,6 +2175,7 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
   if (jourSemaine(date) === 3) partie = examinerSelection(miseAJourClassement(partie, date), date);
   if (jourSemaine(date) === 0) partie = evoluerCercles(partie, date);
   partie = sonderPresences(gererAgenda(gererCreneaux(annoncerComposition(prevenirAbsencesIC(partie, date), date), date), date), date);
+  partie = succesSociaux(partie, date);
   const lendemain = plusJours(date, 1);
   if (lendemain > finSaison(partie.saison ?? 0)) {
     partie = miseAJourClassement(partie, date);
@@ -3372,6 +3410,8 @@ export function saisonSuivante(p: Partie): Partie {
     matchsSaison: zeros(), inscriptions: [], equipesTournoi: [], journee: null, journeeIC: null, journeeEquipes: null,
     programme: { ...p.programme, exceptions: {} },
     social: p.social ? { ...p.social, sorties: [] } : p.social,
+    // les soirées et les stages reviennent chaque année : il faudra s'y réinscrire
+    agenda: undefined,
     palmares: [...(p.palmares ?? []), ...bilan.map(b => ({ ...b, saison: saison - 1 }))],
     objectifsAtteints: atteints,
     journal: [...p.journal, ...journal],
@@ -3972,8 +4012,22 @@ function avecMatchEnCours(p: Partie, m: MatchEnCours): Partie {
   return { ...p, journeeIC: { ...p.journeeIC!, matchEnCours: { ...p.journeeIC!.matchEnCours!, ...m } } };
 }
 
+/** un 15-0, ou un match gagné après avoir sauvé assez de volants de match : le succès tombe tout de suite, en tournoi comme en interclubs */
+function succesDuMatch(p: Partie, m: MatchEnCours): { partie: Partie; match: MatchEnCours } {
+  const gagne = m.sets.filter(([a, b]) => a > b).length === 2;
+  const nouveaux = succesDebloques((p.succes ?? []).map(x => x.id), {
+    tousLesMatchs: [], matchsDuJour: [], tableauxJoues: 0, meilleurClassement: "NC", setsDuMatch: m.sets, volantsSauves: gagne ? volantsDeMatchSauves(m.deroules ?? []) : 0,
+  });
+  if (!nouveaux.length) return { partie: p, match: m };
+  return {
+    match: { ...m, succes: nouveaux.map(x => ({ nom: nomDuSucces(x.nom, p.joueur.genre), points: x.points })) },
+    partie: crediterSucces(p, nouveaux, p.date),
+  };
+}
+
 /** le match est fini : son score prend sa place dans le tableau, ou dans la rencontre */
-function terminerMatch(p: Partie, m: MatchEnCours): Partie {
+function terminerMatch(avant: Partie, fini: MatchEnCours): Partie {
+  const { partie: p, match: m } = succesDuMatch(avant, fini);
   if (p.journeeIC) {
     const j = p.journeeIC, mc = { ...j.matchEnCours!, ...m };
     const depenses = [...(j.depenses ?? []), { minutes: (pointsJoues(m) * SECONDES_PAR_POINT) / 60, effort: effortMoyen(m) }];
@@ -4211,7 +4265,9 @@ export function incarnerMembre(nomMembre: string, graine: number): Partie {
   const midis = (membre.creneaux ?? []).filter(id => id.startsWith("midi-"));
   // ce qu'il a déjà vécu avant le jeu : première victoire, sortie de poule, battre un joueur de son niveau, son classement
   const meilleur = meilleurDe(classements);
-  const acquis = SUCCES.filter(x => x.id === "premiere-victoire" || x.id === "sortie-poule"
+  // les liens qu'il a déjà au club sont acquis aussi
+  const vie = vieAuClub(p0, p0.date);
+  const acquis = SUCCES.filter(x => (x.social && x.test({ tousLesMatchs: [], matchsDuJour: [], tableauxJoues: 0, meilleurClassement: "NC", vie })) || x.id === "premiere-victoire" || x.id === "sortie-poule"
     || ((x.id.startsWith("battre-") || x.id.startsWith("classe-")) && rangClassement(x.id.split("-")[1] as Classement) <= rangClassement(meilleur)));
   return avecDatesDeSaison({
     ...p0, creneauxAttribues: attribues, creneauxProposes: ouverts,

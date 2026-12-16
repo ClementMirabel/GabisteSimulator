@@ -3,7 +3,8 @@ import { PLAN_NEUTRE } from "./coaching";
 import { creerHasard } from "./hasard";
 import { jouerEtape, matchFini, type MatchEnCours } from "./match";
 import { confianceDuMatch } from "./mental";
-import { commentaireDuPoint, recitDuMatch } from "./recit";
+import { commentaireDuPoint, recitDuMatch, volantsDeMatchSauves } from "./recit";
+import { succesDebloques } from "./succes";
 
 describe("le mental pendant un match", () => {
   it("une série gagnée remonte la confiance, une série perdue l'entame, moins avec du sang-froid", () => {
@@ -46,6 +47,36 @@ describe("le récit du match", () => {
     // mené 5-14 au troisième set, il sauve neuf volants de match
     const retour = serie(5, "1") + serie(14, "0") + serie(11, "1");
     expect(recitDuMatch([facile, perdu, retour], [[15, 3], [3, 15], [16, 14]])).toMatch(/^Tu sauves 9 volants de match avant de t'imposer/);
+    expect(volantsDeMatchSauves([facile, perdu, retour])).toBe(9);
+    // sans set perdu avant, ce ne sont que des volants de set
+    expect(volantsDeMatchSauves([retour, facile])).toBe(0);
+    const ids = (volantsSauves: number) => succesDebloques([], { tousLesMatchs: [], matchsDuJour: [], tableauxJoues: 0, meilleurClassement: "NC", volantsSauves }).map(s => s.id);
+    expect(ids(3)).toEqual(["miracule"]);
+    expect(ids(2)).toEqual([]);
     expect(recitDuMatch([], [[15, 3], [15, 3]])).toBe("");
+  });
+});
+
+describe("les succès de la vie du club", () => {
+  const vie = { verres: 0, tablee: 0, sorties: 0, evenements: 0, partenaires: 0, meilleureAffinite: 0, victoiresEnPaire: 0, groupeAmis: false, capitaine: false };
+  const ids = (x: Partial<typeof vie>, autres = {}) => succesDebloques([], { tousLesMatchs: [], matchsDuJour: [], tableauxJoues: 0, meilleurClassement: "NC", vie: { ...vie, ...x }, ...autres }).map(s => s.id);
+  it("verres, tablée, soirées, amitiés et brassard", () => {
+    expect(ids({})).toEqual([]);
+    expect(ids({ verres: 1, tablee: 5 })).toEqual(["troisieme-mi-temps", "tournee-generale"]);
+    expect(ids({ evenements: 4, sorties: 10 })).toEqual(["de-toutes-les-fetes", "bol-d-air"]);
+    expect(ids({ partenaires: 3, meilleureAffinite: 80 })).toEqual(["courant-passe", "inseparables"]);
+    expect(ids({ groupeAmis: true, capitaine: true })).toEqual(["de-la-bande", "brassard"]);
+  });
+  it("un set gagné 15-0, pas un set perdu", () => {
+    expect(ids({}, { setsDuMatch: [[15, 0], [15, 12]] })).toEqual(["rouleau", "quinze-zero"]);
+    expect(ids({}, { setsDuMatch: [[15, 3], [15, 12]] })).toEqual(["rouleau"]);
+    expect(ids({}, { setsDuMatch: [[0, 15], [12, 15]] })).toEqual([]);
+  });
+
+  it("les soirées acceptées une saison ne valent pas pour la suivante", async () => {
+    const { attributsDeDepart, nouvellePartie, saisonSuivante, vieAuClub } = await import("./partie");
+    const p = { ...nouvellePartie({ nom: "Test H", genre: "homme" as const, attributs: attributsDeDepart("homme") }, 4), terminee: true, agenda: { evenements: ["integration", "badnoel"], stages: [] } };
+    expect(vieAuClub(p, "2027-06-30").evenements).toBe(2);
+    expect(vieAuClub(saisonSuivante(p), "2028-06-30").evenements).toBe(0);
   });
 });
