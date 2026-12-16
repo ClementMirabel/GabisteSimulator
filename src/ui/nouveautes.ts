@@ -5,6 +5,14 @@ export const VERSION = version;
 
 export const NOUVEAUTES: readonly { version: string; date: string; points: readonly string[] }[] = [
   {
+    version: "0.12.0", date: "décembre 2026",
+    points: [
+      "L'adversaire s'adapte : à force de voir le même plan de jeu, il s'y habitue et ce plan rapporte de moins en moins. Change de jeu à une pause pour le surprendre.",
+      "Un plan adapté à tes points forts et aux points faibles d'en face compte davantage, même contre plus fort que toi.",
+      "Ta confiance monte et descend avec les séries de points et les volants de set ; le sang-froid limite les baisses et fait la différence sur les points clés.",
+      "Les moments forts du match sont commentés en direct, et résumés une fois le match terminé."],
+  },
+  {
     version: "0.11.0", date: "décembre 2026",
     points: [
       "Avant un match et à chaque pause, choisis l'énergie que tu y mets : gérer, normal ou à fond. Gérer un match facile garde de la forme pour la suite du tournoi.",

@@ -192,3 +192,26 @@ describe("l'énergie mise dans un match", () => {
     expect(e).toBeLessThan(1.8);
   });
 });
+
+describe("l'adversaire s'adapte", () => {
+  const filet = { rythme: 0, zone: 2, risque: 0 };
+  it("il s'habitue au même jeu, plus vite s'il lit bien le jeu, et oublie quand on change", async () => {
+    const { habitudesPrises } = await import("./coaching");
+    const h = (n: number, lecture = 55) => habitudesPrises(Array(n).fill(filet), lecture)["zone+"]!;
+    expect(h(1)).toBeLessThan(h(2));
+    expect(h(2)).toBeLessThan(h(3));
+    expect(h(2, 80)).toBeGreaterThan(h(2, 40));
+    expect(habitudesPrises([filet, filet, { rythme: 2, zone: 0, risque: 0 }], 55)["zone+"]).toBeLessThan(h(2) / 2);
+    expect(habitudesPrises(Array(5).fill({ rythme: 0, zone: 0, risque: 0 }), 55)).toEqual({});
+  });
+
+  it("le plan compris rapporte moins, un mauvais plan reste mauvais", async () => {
+    const { bonusPlan } = await import("./coaching");
+    const { attributsUniformes } = await import("./attributs");
+    const bon = { ...attributsUniformes(50), filet: 65, finesse: 62 }, mauvais = { ...attributsUniformes(50), filet: 35, finesse: 38 }, lui = attributsUniformes(50);
+    expect(bonusPlan(filet, bon, lui, { "zone+": 0.8 })).toBeLessThan(bonusPlan(filet, bon, lui) / 2);
+    expect(bonusPlan(filet, mauvais, lui, { "zone+": 0.8 })).toBe(bonusPlan(filet, mauvais, lui));
+    // le plan compare les points forts, pas le niveau : il vaut autant contre plus fort
+    expect(bonusPlan(filet, bon, attributsUniformes(70))).toBe(bonusPlan(filet, bon, lui));
+  });
+});

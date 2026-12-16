@@ -61,23 +61,72 @@ export const CURSEURS: Record<Curseur, { libelle: string; poles: [Pole, Pole] }>
 };
 
 /** points de cote d'un curseur poussé à fond, pour un avantage maximal (ou un désavantage) */
-export const POINTS_CURSEUR = 35;
+export const POINTS_CURSEUR = 80;
 
-const moyenne = (a: Attributs, xs: Attribut[]) => xs.reduce((s, x) => s + a[x], 0) / xs.length;
+const moyenne = (a: Attributs, xs: readonly Attribut[]) => xs.reduce((s, x) => s + a[x], 0) / xs.length;
 const borne = (x: number) => Math.max(-1, Math.min(1, x));
 
-/** avantage d'un pôle, de -1 à 1 : mes attributs qu'il demande, et la faiblesse de l'adversaire dans ce qu'il vise */
+/**
+ * avantage d'un pôle, de -1 à 1 : mes points forts dans ce qu'il demande, et les
+ * points faibles de l'adversaire dans ce qu'il vise. Chacun est comparé à son
+ * propre niveau moyen : l'écart de niveau entre les deux compte déjà dans les
+ * chances du match, un joueur plus faible a donc aussi un plan qui lui va.
+ */
 export function avantagePole(pole: Pole, moi: Attributs, lui: Attributs): number {
-  return borne(((moyenne(moi, pole.moi) - 55) + (55 - moyenne(lui, pole.lui))) / 20);
+  return borne(((moyenne(moi, pole.moi) - moyenne(moi, ATTRIBUTS)) + (moyenne(lui, ATTRIBUTS) - moyenne(lui, pole.lui))) / 12);
 }
 
-/** effet du plan sur le niveau du joueur, en points de cote */
-export function bonusPlan(plan: PlanDeJeu, moi: Attributs, lui: Attributs): number {
+// ---------------------------------------------------------------- l'adversaire s'adapte
+
+/** à quel point l'adversaire s'est habitué à chaque jeu (« zone+ » : au filet), de 0 à 1 (il l'a compris, ce jeu ne rapporte plus) */
+export type Habitudes = Partial<Record<string, number>>;
+const cleDuJeu = (c: Curseur | "cible", v: number) => `${c}${v > 0 ? "+" : "-"}`;
+/** ce qui reste d'une habitude après une étape jouée autrement */
+const OUBLI = 0.3;
+/** en une étape d'un jeu poussé à fond, l'habitude que prend l'adversaire : il apprend plus vite s'il lit bien le jeu */
+export const vitesseAdaptation = (lectureJeu: number) => Math.max(0.12, Math.min(0.4, 0.05 + lectureJeu / 250));
+
+/** les habitudes prises par l'adversaire, d'après les plans des étapes déjà jouées (une étape : environ un demi-set) */
+export function habitudesPrises(plans: readonly PlanDeJeu[], lectureJeu: number): Habitudes {
+  const h: Record<string, number> = {};
+  for (const plan of plans) {
+    for (const cle of Object.keys(h)) h[cle] *= OUBLI;
+    for (const c of [...CURSEURS_PLAN, "cible"] as const) {
+      const v = plan[c] ?? 0;
+      if (!v) continue;
+      const cle = cleDuJeu(c, v);
+      // ce jeu-là continue : pas d'oubli, l'habitude se renforce
+      h[cle] = Math.min(1.5, (h[cle] ?? 0) / OUBLI + vitesseAdaptation(lectureJeu) * (c === "cible" ? 1 : Math.abs(v) / 2));
+    }
+  }
+  return h;
+}
+/** l'habitude prise par l'adversaire face à ce réglage d'un curseur */
+export const habitudeDe = (h: Habitudes, c: Curseur | "cible", v: number) => (v ? h[cleDuJeu(c, v)] ?? 0 : 0);
+/** à partir de là, on voit que l'adversaire s'habitue, puis qu'il a compris */
+export const SEUILS_HABITUDE = { remarque: 0.45, compris: 0.8 } as const;
+
+const jeuDuPole = (pole: string) => (pole === "fond de court" ? "en fond de court" : pole === "filet" ? "au filet" : pole);
+
+/** ce que le joueur remarque : l'adversaire s'est habitué au jeu qui lui rapportait */
+export function reactionAdverse(plan: PlanDeJeu, h: Habitudes, moi: Attributs, lui: Attributs, plusieurs: boolean): string | undefined {
+  const lu = CURSEURS_PLAN.map(c => ({ c, v: plan[c], h: habitudeDe(h, c, plan[c]) }))
+    .filter(x => x.h >= SEUILS_HABITUDE.remarque && bonusPlan({ ...PLAN_NEUTRE, [x.c]: x.v }, moi, lui) > 0).sort((a, b) => b.h - a.h)[0];
+  if (!lu) return undefined;
+  const jeu = jeuDuPole(CURSEURS[lu.c].poles[lu.v > 0 ? 1 : 0].nom);
+  return lu.h >= SEUILS_HABITUDE.compris
+    ? `${plusieurs ? "Tes adversaires ont" : "Ton adversaire a"} compris ton jeu ${jeu} : il ne rapporte presque plus rien, change quelque chose.`
+    : `${plusieurs ? "Tes adversaires s'habituent" : "Ton adversaire s'habitue"} à ton jeu ${jeu}.`;
+}
+
+/** effet du plan sur le niveau du joueur, en points de cote ; ce qui rapporte rapporte moins si l'adversaire s'y est habitué */
+export function bonusPlan(plan: PlanDeJeu, moi: Attributs, lui: Attributs, habitudes: Habitudes = {}): number {
   let total = 0;
   for (const c of CURSEURS_PLAN) {
     const v = Math.max(-2, Math.min(2, Math.round(plan[c] ?? 0)));
     if (!v) continue;
-    total += (Math.abs(v) / 2) * POINTS_CURSEUR * avantagePole(CURSEURS[c].poles[v > 0 ? 1 : 0], moi, lui);
+    const avantage = avantagePole(CURSEURS[c].poles[v > 0 ? 1 : 0], moi, lui);
+    total += (Math.abs(v) / 2) * POINTS_CURSEUR * avantage * (avantage > 0 ? 1 - habitudeDe(habitudes, c, v) : 1);
   }
   return Math.round(total);
 }
@@ -173,13 +222,13 @@ export const visionPropre = (moi: Attributs) => Math.max(0.25, Math.min(0.9, moi
  * à la pause, ce que le joueur ressent de son plan : le curseur qui compte le
  * plus lui réussit, ou se retourne contre lui ; s'il lit mal le jeu, il ne sait pas
  */
-export function sensationDuPlan(plan: PlanDeJeu, moi: Attributs, lui: Attributs, cle: string): string {
-  const effets = CURSEURS_PLAN.filter(c => plan[c]).map(c => ({ c, effet: bonusPlan({ ...PLAN_NEUTRE, [c]: plan[c] }, moi, lui) })).sort((x, y) => Math.abs(y.effet) - Math.abs(x.effet));
+export function sensationDuPlan(plan: PlanDeJeu, moi: Attributs, lui: Attributs, cle: string, habitudes: Habitudes = {}): string {
+  const effets = CURSEURS_PLAN.filter(c => plan[c]).map(c => ({ c, effet: bonusPlan({ ...PLAN_NEUTRE, [c]: plan[c] }, moi, lui, habitudes) })).sort((x, y) => Math.abs(y.effet) - Math.abs(x.effet));
   if (!effets.length) return "Tu joues ton jeu habituel.";
   if (aleaDeCle(`${cle}|sensation`) > visionPropre(moi)) return "Difficile de dire si ton plan fonctionne.";
   const { c, effet } = effets[0];
   const pole = CURSEURS[c].poles[plan[c] > 0 ? 1 : 0].nom;
-  const jeu = pole === "fond de court" ? "en fond de court" : pole === "filet" ? "au filet" : pole;
+  const jeu = jeuDuPole(pole);
   return Math.abs(effet) < 5 ? "Ton plan ne change pas grand-chose." : effet > 0 ? `Jouer ${jeu} te réussit.` : `Jouer ${jeu} se retourne contre toi.`;
 }
 
@@ -203,6 +252,8 @@ export function coacher(
   coach: { nom: string; cote: number } | null, fiche: FicheAdversaire, moi: Attributs, plan: PlanDeJeu, dejaConnus: Set<Attribut>, cle: string, genre: Genre = "homme",
   /** en double : de qui l'on parle */
   nomVise?: string,
+  /** ce à quoi l'adversaire s'est habitué : le coéquipier en tient compte */
+  habitudes: Habitudes = {},
 ): Coaching {
   // personne au bord du terrain : c'est au joueur de lire le jeu
   const vision = coach ? visionDe(coach.cote) : visionPropre(moi);
@@ -212,13 +263,13 @@ export function coacher(
   const revele = juste ? parFaiblesse[0] : parFaiblesse[Math.floor(aleaDeCle(`${cle}|autre`) * parFaiblesse.length)];
   // le meilleur ajustement d'un cran, d'après la vraie fiche s'il lit bien le jeu, au hasard sinon
   const options = CURSEURS_PLAN.flatMap(c => ([-1, 1] as const).filter(s => Math.abs(plan[c] + s) <= 2).map(sens => ({ curseur: c, sens })));
-  const gain = (o: { curseur: Curseur; sens: 1 | -1 }) => bonusPlan({ ...plan, [o.curseur]: plan[o.curseur] + o.sens }, moi, fiche.attributs) - bonusPlan(plan, moi, fiche.attributs);
+  const gain = (o: { curseur: Curseur; sens: 1 | -1 }) => bonusPlan({ ...plan, [o.curseur]: plan[o.curseur] + o.sens }, moi, fiche.attributs, habitudes) - bonusPlan(plan, moi, fiche.attributs, habitudes);
   const meilleur = juste ? [...options].sort((a, b) => gain(b) - gain(a))[0] : options[Math.floor(aleaDeCle(`${cle}|conseil`) * options.length)];
   const conseil = meilleur && (!juste || gain(meilleur) > 0) ? meilleur : undefined;
   const v = fiche.attributs[revele], il = nomVise ? prenomDe(nomVise) : genre === "femme" ? "elle" : "il";
   const vu = `${il} est ${v < 50 ? "faible" : v < 60 ? (genre === "femme" ? "moyenne" : "moyen") : "solide"} en ${INFOS_ATTRIBUTS[revele].nom.toLowerCase()} (${v})`;
   const pole = conseil ? CURSEURS[conseil.curseur].poles[conseil.sens > 0 ? 1 : 0].nom : null;
-  const jeu = pole === "fond de court" ? "en fond de court" : pole === "filet" ? "au filet" : pole;
+  const jeu = pole && jeuDuPole(pole);
   if (!coach) {
     return {
       coach: "", revele, ...(conseil ? { conseil } : {}),

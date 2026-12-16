@@ -10,6 +10,7 @@
  */
 import { effortDuPlan, type Coaching, type PlanDeJeu } from "./coaching.ts";
 import type { Hasard } from "./hasard.ts";
+import { confianceApres, confianceDuMatch, effetMental, type MentalDuMatch } from "./mental.ts";
 import { PENTE_VICTOIRE, type Discipline } from "./niveau.ts";
 
 export const POINTS_DU_SET = 15;
@@ -31,6 +32,8 @@ export interface MatchEnCours {
   resume?: string;
   /** ce que le joueur ressent de son plan, à la pause */
   sensation?: string;
+  /** quand l'adversaire s'est habitué à son jeu */
+  reaction?: string;
   /** à la fin d'un set, le conseil reçu */
   coaching?: Coaching & { adversaire: string };
 }
@@ -117,9 +120,10 @@ export const matchFini = (m: Pick<MatchEnCours, "sets">) => {
 
 /**
  * joue l'étape suivante : jusqu'à la pause, ou jusqu'à la fin du set.
- * `p` est la probabilité de gagner le match avec le plan suivi.
+ * `p` est la probabilité de gagner le match avec le plan suivi ; `mental` :
+ * la confiance et les points clés font varier celle de chaque point.
  */
-export function jouerEtape(h: Hasard, m: MatchEnCours, p: number, plan: PlanDeJeu): MatchEnCours {
+export function jouerEtape(h: Hasard, m: MatchEnCours, p: number, plan: PlanDeJeu, mental?: MentalDuMatch & { d: Discipline }): MatchEnCours {
   const n = m.sets.length;
   const deroules = [...(m.deroules ?? [])].slice(0, n + 1);
   while (deroules.length <= n) deroules.push("");  // un match commencé avant le point par point n'a pas ses premiers sets
@@ -128,14 +132,19 @@ export function jouerEtape(h: Hasard, m: MatchEnCours, p: number, plan: PlanDeJe
   let [a, b] = scoreDe(points);
   const avantPause = Math.max(a, b) < PAUSE;
   const q = probaDuPoint(p);
+  // ce que 50 points de cote changent à un point : le mental déplace la probabilité d'autant
+  const pour50 = mental ? (probaDuPoint(avecBonus(p, 50, mental.d)) - probaDuPoint(avecBonus(p, -50, mental.d))) / 2 : 0;
+  let confiance = mental ? confianceDuMatch(m, mental.sangFroid) : 0;
   do {
-    if (h.suivant() < q) { a++; points += "1"; } else { b++; points += "0"; }
+    const x = mental ? q + (pour50 * effetMental(confiance, a, b, mental)) / 50 : q;
+    if (h.suivant() < x) { a++; points += "1"; } else { b++; points += "0"; }
+    if (mental) confiance = confianceApres(confiance, points, mental.sangFroid);
   } while (!setFini(a, b) && !(avantPause && Math.max(a, b) === PAUSE));
   deroules[n] = points;
   return {
     ...m, deroules, plans: [...m.plans, { ...plan }], sets: setFini(a, b) ? [...m.sets, [a, b]] : m.sets,
     depense: (m.depense ?? pointsJoues({ deroules: m.deroules?.slice(0, n), sets: m.sets }) + debut.length) + (points.length - debut.length) * effortDuPlan(plan).fatigue,
-    resume: resumeEtape(debut, points), coaching: undefined, sensation: undefined,
+    resume: resumeEtape(debut, points), coaching: undefined, sensation: undefined, reaction: undefined,
   };
 }
 

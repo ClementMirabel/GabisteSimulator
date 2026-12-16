@@ -20,7 +20,7 @@ import { DISCIPLINES, FORME_DE_REFERENCE, SEUILS_COTE, classementDeCote, formeDe
 import type { Cotes } from "../moteur/cote.ts";
 import {
   avancerJour, avancerJusquAuTournoi, etatSondage, voterSondage, estTournoiDuDeplacement, autresPoules, mouvementsDeDivision, candidatsIC, compositionProposeeIC, coequipiersPossibles, definirCompositionEquipe, definirCompositionIC, prochaineRencontreCapitaine, equipeAuTournoi, joueursDeLEquipe, monterEquipe, quitterEquipe, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
-  lectureForme, lireFil, modifiable, etatSelection, commencerMatch, continuerMatch, finirMatch, contexteMatch, chancesDuMatch, choixEffort, formeDuMoment, adversairesDuProchainMatch, complementariteAvec, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
+  lectureForme, lireFil, modifiable, etatSelection, commencerMatch, continuerMatch, finirMatch, contexteMatch, chancesDuMatch, choixEffort, confianceDuJoueur, jeuxLus, formeDuMoment, adversairesDuProchainMatch, complementariteAvec, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
   conflitsInterclubs, pressionDuProchainMatch, categorieJeune, placerPointJoueur, incarnerMembre, membresIncarnables, attributsDeDepart, classementCircuitJeunes, ficheAdversaireIC, tableauxDeTournoi, rencontreAVenir,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
@@ -33,13 +33,15 @@ import { CHANCE_PARTENAIRE_AU_CHOIX, ECART_PAR_POINT_EXIGE, SEUIL_PARTENAIRE, SY
 import { classementsMembre, type MembreClub } from "../moteur/effectif.ts";
 import { FORMATS_EQUIPE, composerAuto, type Composition, type PlaceCompo, type RencontreTournoiEquipes } from "../moteur/equipes.ts";
 import { CODES_IC, placesIC, pointsDuMatch, type Aligne, type CompositionIC, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
+import { ressentiConfiance } from "../moteur/mental.ts";
+import { commentaireDuPoint, recitDuMatch } from "../moteur/recit.ts";
 import { delaiDuPoint, scoreDe, setFini, volantDeSet, type MatchEnCours } from "../moteur/match.ts";
 import { NOUVEAUTES, VERSION } from "./nouveautes.ts";
 import { chargerPartie, chargerSecours, effacer, enregistrer, exporter, importer, telechargerBrut, type Chargement } from "./sauvegarde.ts";
 import { PROFILS, parametresDuJoueur, type Profil } from "../moteur/profils.ts";
 import { STYLES, STYLES_JEU, styleDeNom, type StyleJeu } from "../moteur/styles.ts";
 import { MOTIVATION_DEPART, humeur } from "../moteur/motivation.ts";
-import { CURSEURS, CURSEURS_PLAN, PLAN_NEUTRE, SEUILS_REPERAGE, type Curseur, type PlanDeJeu } from "../moteur/coaching.ts";
+import { CURSEURS, CURSEURS_PLAN, PLAN_NEUTRE, SEUILS_HABITUDE, SEUILS_REPERAGE, type Curseur, type Habitudes, type PlanDeJeu } from "../moteur/coaching.ts";
 import { COUT_POINT, POINTS_PAR_NIVEAU, coutPoint, xpPourNiveau } from "../moteur/progression.ts";
 import { boutonTelephone, carteSondage, notifications, panneauTelephone, type EtatTelephone } from "./telephone.ts";
 import { SEUIL_PLAN, peutDemanderPlan, tauxPresence, SUIVI_INITIAL, DELAI_PLAN } from "../moteur/entraineur.ts";
@@ -83,7 +85,7 @@ const ETAPES_AIDE: { titre: string; texte: string; onglet: Onglet; club?: "joueu
   { titre: "L'entraînement", onglet: "entrainement",
     texte: "Ta semaine type : les créneaux du club que les entraîneurs t'ont attribués, le jeu libre du midi et tes séances perso. La courbe montre ta forme prévue : trop de charge avant un tournoi et tu y arrives sans fraîcheur. Clique sur un jour du calendrier pour le régler à part." },
   { titre: "Les tournois", onglet: "tournois",
-    texte: "Les inscriptions ouvrent trois mois avant. Coche une ou deux disciplines et choisis ton partenaire ; « au choix », l'organisateur t'en trouve un, mais seulement environ quatre fois sur dix. Le jour venu, le match se joue point par point : à chaque pause, tu peux changer de plan de jeu et d'énergie. Gérer un match facile garde de la forme pour la suite. Les points gagnés sont comptés le mercredi qui suit." },
+    texte: "Les inscriptions ouvrent trois mois avant. Coche une ou deux disciplines et choisis ton partenaire ; « au choix », l'organisateur t'en trouve un, mais seulement environ quatre fois sur dix. Le jour venu, le match se joue point par point : à chaque pause, tu peux changer de plan de jeu et d'énergie : à force de voir le même jeu, l'adversaire s'y habitue. Gérer un match facile garde de la forme pour la suite. Les points gagnés sont comptés le mercredi qui suit." },
   { titre: "Interclubs et progression", onglet: "club", club: "interclubs",
     texte: "Les capitaines te sélectionnent quand ta cote dépasse celle d'un titulaire, ou avec le soutien d'un partenaire ou de l'entraîneur. Chaque niveau d'expérience et chaque succès te donne des points à placer dans tes attributs, dans l'onglet Joueur. Bonne saison ! L'aide reste dans le menu (« Aide »)." },
 ];
@@ -1786,7 +1788,7 @@ function faceAFace(titre: string, moi: CampFace, eux: CampFace, chances: number)
 /** après un match : victoire ou défaite, les sets en grand, les points */
 function bandeauResultat(titre: string, gagne: boolean, sets: [number, number][], adversaire: string, details: string, joue?: MatchEnCours): string {
   // joué point par point : le fil de chaque set
-  const fils = joue?.deroules && JSON.stringify(joue.sets) === JSON.stringify(sets) ? `<details class="deroule-match"><summary>Voir le déroulé des points</summary><div class="legende-courbes"><span class="moi">toi</span><span class="eux">en face</span></div><div class="fils-match">${joue.deroules.map((d, i) => (d ? `<div class="set-deroule"><span class="nom-set">Set ${i + 1}</span>${courbesDuSet(d, true)}</div>` : "")).join("")}</div></details>` : "";
+  const fils = joue?.deroules && JSON.stringify(joue.sets) === JSON.stringify(sets) ? `<p class="recit-match">${esc(recitDuMatch(joue.deroules, joue.sets))}</p><details class="deroule-match"><summary>Voir le déroulé des points</summary><div class="legende-courbes"><span class="moi">toi</span><span class="eux">en face</span></div><div class="fils-match">${joue.deroules.map((d, i) => (d ? `<div class="set-deroule"><span class="nom-set">Set ${i + 1}</span>${courbesDuSet(d, true)}</div>` : "")).join("")}</div></details>` : "";
   return `<div class="bandeau-resultat ${gagne ? "gagne" : "perdu"}">
     <div class="tete-resultat"><b>${gagne ? "Victoire" : "Défaite"}</b><span>${titre}</span></div>
     <div class="sets-resultat">${sets.length ? sets.map(([a, b]) => `<span class="set ${a > b ? "gagne" : ""}"><b>${a}</b><i>${b}</i></span>`).join("") : `<span class="discret">forfait</span>`}</div>
@@ -1859,10 +1861,12 @@ function carteMatchEnCours(p: Partie): string {
     <div class="jauge-chances" role="img" aria-label="Chances estimées : ${chances} %"><span class="moi" style="width:${Math.max(8, Math.min(92, chances))}%">${chances} %</span><span class="eux">${100 - chances} %</span></div>
     <div class="legende-chances"><span>Tes chances à ce score</span><span>Les siennes</span></div>
     ${m.resume || m.sensation ? `<p class="resume-etape">${esc([m.resume, m.sensation].filter(Boolean).join(" "))}</p>` : ""}
+    <p class="confiance ${ressentiConfiance(confianceDuJoueur(p)).ton}">${esc(ressentiConfiance(confianceDuJoueur(p)).texte)}.</p>
+    ${m.reaction ? `<p class="reaction-adverse">${esc(m.reaction)}</p>` : ""}
     ${m.coaching ? `<div class="coaching">${esc(m.coaching.texte)}</div>` : ""}
     ${panneauEffort(p, m.plans.at(-1) ?? PLAN_NEUTRE)}
-    ${panneauPlan(m.plans.at(-1) ?? PLAN_NEUTRE, eux.length === 2 ? eux : [], m.coaching?.conseil)}
-    <div class="boutons"><button class="principal" data-action="continuer-match">${score ? "Reprendre le set" : `Jouer le ${n === 3 ? "set décisif" : `set ${n}`}`}</button><button data-action="finir-match">Finir le match avec ce plan</button></div>
+    ${panneauPlan(m.plans.at(-1) ?? PLAN_NEUTRE, eux.length === 2 ? eux : [], m.coaching?.conseil, jeuxLus(p))}
+    <div class="boutons"><button class="principal" data-action="continuer-match">${score ? "Reprendre le set" : `Jouer le ${n === 3 ? "set décisif" : `set ${n}`}`}</button><button data-action="finir-match" title="Attention : à force de voir le même jeu, en face on s'y habitue">Finir le match avec ce plan</button></div>
     <div class="fiches-reperage">${infos.map(ficheReperage).join("")}</div>
   </div>`;
 }
@@ -1891,13 +1895,16 @@ function jouerEnDirect(p: Partie, suite: () => Partie) {
   const total = deroules.slice(set).reduce((s, d) => s + d.length, 0) - n;
   const pas = Math.max(45, Math.min(170, 4500 / Math.max(1, total)));
   carte.classList.add("en-cours", "en-direct");
-  carte.innerHTML = `<div class="tete-face"><span class="pastille-direct"></span>Set <span class="numero-set"></span><span class="volant-set"></span></div><div class="zone-score"></div><div class="boutons"><button data-action="passer-direct">Passer</button></div>`;
+  carte.innerHTML = `<div class="tete-face"><span class="pastille-direct"></span>Set <span class="numero-set"></span><span class="volant-set"></span></div><div class="zone-score"></div><p class="commentaire" aria-live="off">&nbsp;</p><div class="boutons"><button data-action="passer-direct">Passer</button></div>`;
   const zone = carte.querySelector<HTMLElement>(".zone-score")!, numero = carte.querySelector<HTMLElement>(".numero-set")!, volant = carte.querySelector<HTMLElement>(".volant-set")!;
+  const commentaire = carte.querySelector<HTMLElement>(".commentaire")!;
   const dessiner = () => {
     numero.textContent = String(set + 1);
     const [a, b] = scoreDe(deroules[set].slice(0, n)), pour = setFini(a, b) ? "" : volantDeSet(a, b);
     // celui qui a déjà gagné un set joue le match
     const gagnes = (k: 0 | 1) => apres.sets.slice(0, set).filter(s => s[k] > s[1 - k]).length;
+    const phrase = commentaireDuPoint(deroules[set].slice(0, n), apres.plans.at(-1), p.joueur.nom, { moi: gagnes(0) === 1, eux: gagnes(1) === 1 });
+    if (phrase) commentaire.textContent = phrase;
     const match = pour === "moi" ? gagnes(0) === 1 : pour === "eux" ? gagnes(1) === 1 : set === 2;
     volant.textContent = pour ? ` · volant de ${match ? "match" : "set"} ${pour === "moi" ? "pour toi" : pour === "eux" ? "pour en face" : "des deux côtés"}` : "";
     zone.innerHTML = tableauScore(moi, eux, { sets: apres.sets.slice(0, set), deroules: [...deroules.slice(0, set), deroules[set].slice(0, n)] });
@@ -1942,16 +1949,18 @@ function ficheReperage(info: ReturnType<typeof ficheAdversaireIC>): string {
 }
 
 /** le plan de jeu : trois curseurs (et, en double, la cible) ; le conseil du coéquipier est mis en avant */
-function panneauPlan(plan: PlanDeJeu, adversaires: string[], conseil?: { curseur: Curseur; sens: 1 | -1 }): string {
+function panneauPlan(plan: PlanDeJeu, adversaires: string[], conseil?: { curseur: Curseur; sens: 1 | -1 }, lus: Habitudes = {}): string {
   const nomAttrs = (xs: Attribut[]) => xs.map(a => INFOS_ATTRIBUTS[a].nom.toLowerCase()).join(", ");
   const curseur = (c: Curseur) => {
     const [neg, pos] = CURSEURS[c].poles;
     const conseille = conseil?.curseur === c;
+    // un jeu auquel les adversaires se sont habitués
+    const lu = (signe: "+" | "-") => { const h = lus[c + signe] ?? 0; return h >= SEUILS_HABITUDE.remarque ? `<span class="jeu-lu">${h >= SEUILS_HABITUDE.compris ? "compris" : "on s'y habitue"}</span>` : ""; };
     return `<label class="curseur-plan ${conseille ? "conseille" : ""}">
       <span class="nom-curseur">${CURSEURS[c].libelle}${conseille ? ` <span class="conseil">conseil : plus ${conseil!.sens > 0 ? pos.nom : neg.nom}</span>` : ""}</span>
-      <span class="pole" title="${esc(`Demande : ${nomAttrs(neg.moi)} · vise chez lui : ${nomAttrs(neg.lui)}`)}">${neg.nom}</span>
+      <span class="pole" title="${esc(`Demande : ${nomAttrs(neg.moi)} · vise chez lui : ${nomAttrs(neg.lui)}`)}">${neg.nom}${lu("-")}</span>
       <input type="range" name="plan-${c}" min="-2" max="2" step="1" value="${plan[c] ?? 0}">
-      <span class="pole" title="${esc(`Demande : ${nomAttrs(pos.moi)} · vise chez lui : ${nomAttrs(pos.lui)}`)}">${pos.nom}</span>
+      <span class="pole" title="${esc(`Demande : ${nomAttrs(pos.moi)} · vise chez lui : ${nomAttrs(pos.lui)}`)}">${pos.nom}${lu("+")}</span>
     </label>`;
   };
   const cible = adversaires.length === 2 ? `<label class="curseur-plan">
