@@ -39,6 +39,36 @@ export function badge(theme: ThemeParcours, niveau: number, avancee?: number): s
   </svg>`;
 }
 
+const texte = (t: string, y: number, taille: number) => `<text x="50" y="${y}" font-size="${taille}" text-anchor="middle">${t}</text>`;
+/** les trophées insolites : une icône par exploit, dans le même hexagone */
+const ICONES_TROPHEES: Record<string, string> = {
+  // un cœur qui repart
+  miracule: `<path fill-rule="evenodd" d="M50 76C30 62 22 52 22 41C22 31.5 29 25 37 25C43 25 47.5 28 50 33C52.5 28 57 25 63 25C71 25 78 31.5 78 41C78 52 70 62 50 76ZM26 45V49.5H38.5L42.5 41L49 59L55.5 37L60 49.5H74V45H63.2L55.6 25.8L48.6 49L43 33.5L35.6 45Z"/>`,
+  // un rouleau compresseur
+  rouleau: `<path fill-rule="evenodd" d="M34 45A15 15 0 1 0 34 75A15 15 0 1 0 34 45ZM34 54.5A5.5 5.5 0 1 1 34 65.5A5.5 5.5 0 1 1 34 54.5Z"/><path fill-rule="evenodd" d="M45 28H72V33H69V48H78V61H76A9.5 9.5 0 0 0 58 61H52A18.5 18.5 0 0 0 42 43.5L45 33ZM50 33L48 46H64V33Z"/><circle cx="67" cy="66" r="8"/>`,
+  "quinze-zero": texte("15", 49, 33) + `<rect x="33" y="53" width="34" height="3.5" rx="1.7"/>` + texte("0", 81, 28),
+  // une balance à l'équilibre : 20 partout
+  "point-decisif": `<path fill-rule="evenodd" d="M47.5 24H52.5V31H74V35.5H71.8L80 55H59L67.2 35.5H52.5V69H63V75H37V69H47.5V35.5H32.8L41 55H20L28.2 35.5H26V31H47.5ZM30.5 41L26.6 51H34.4ZM69.5 41L65.6 51H73.4Z"/><path d="M20 57H41A10.5 8 0 0 1 20 57ZM59 57H80A10.5 8 0 0 1 59 57Z"/>`,
+  // un chronomètre
+  marathon: `<path fill-rule="evenodd" d="M43 20H57V26H53V31.2A22.5 22.5 0 0 1 64.5 36L68 32.5L72 36.5L68.5 40A22.5 22.5 0 1 1 47 31.2V26H43ZM50 37.5A16 16 0 1 0 50 69.5A16 16 0 1 0 50 37.5Z"/><path d="M47.8 42H52.2V52L58.5 58.2L55.4 61.3L47.8 54Z"/>`,
+  // une flamme qui renaît
+  phenix: `<path fill-rule="evenodd" d="M52 20C55 32 72 38 72 56C72 69 62 78 50 78C38 78 28 69 28 56C28 47 33 41 37 36C38 42 40 45 43 46C42 36 45 26 52 20ZM51 50C46 55 41 58 41 64.5C41 70 45 73 50 73C55 73 59 70 59 64.5C59 58 53 56 51 50Z"/>`,
+  // un gardon bien frais
+  fetard: `<path fill-rule="evenodd" d="M20 50C28 35 40 31 50 33L58 27L60 36C64 38.5 67 42 69 45.5L81 35C78 45 78 55 81 65L69 54.5C64 64 54 69 44 67L38 73L36.5 64.5C29 62 23.5 57 20 50ZM33 43.5A3.4 3.4 0 1 0 33 50.3A3.4 3.4 0 1 0 33 43.5Z"/>`,
+  // un bouclier sans une égratignure
+  "sans-set-perdu": `<path fill-rule="evenodd" d="M50 21C58 26 66 28 75 28C76 52 68 69 50 79C32 69 24 52 25 28C34 28 42 26 50 21ZM45.8 62.5L66 42.5L61.2 37.6L45.8 53L38.8 46L34 50.8Z"/>`,
+  // un plateau bien garni
+  "tournee-generale": `<path d="M27 36H39L37.5 60H28.5ZM44 28H56L54.5 60H45.5ZM61 36H73L71.5 60H62.5Z"/><path d="M21 63H79V67.5H53V73H60V77H40V73H47V67.5H21Z"/>`,
+};
+
+/** un trophée : en or pour les plus durs, en argent sinon ; `cache` : secret, pas encore découvert */
+export function badgeTrophee(id: string, gagne: boolean, dur: boolean, cache = false): string {
+  return `<svg class="badge-theme trophee-badge ${gagne ? "niveau-gagne" : "niveau-0"}" viewBox="0 0 100 100" aria-hidden="true" style="--theme:#4a3b2a">
+    <path class="fond" d="${HEXAGONE}"/><path d="${HEXAGONE}" fill="url(#relief-badge)"/><path class="bord" d="${HEXAGONE}"/>
+    <g class="icone" fill="${gagne ? `url(#matiere-${dur ? 4 : 3})` : "#000"}">${cache ? texte("?", 69, 54) : ICONES_TROPHEES[id] ?? ""}</g>
+  </svg>`;
+}
+
 const degrade = (id: string, couleurs: [number, string][], axe = 'x1="20" y1="15" x2="80" y2="85"') =>
   `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" ${axe}>${couleurs.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join("")}</linearGradient>`;
 const matiere = (n: number, contenu: string) => `<pattern id="matiere-${n}" patternUnits="userSpaceOnUse" width="100" height="100">${contenu}</pattern>`;

@@ -115,6 +115,7 @@ function montrerPaliers(xs: Moments["paliers"], p: Partie, badge: (theme: ThemeP
           <small>${suivant ? `Ensuite : ${suivant.libelle[0].toLowerCase()}${suivant.libelle.slice(1)} (${Math.min(suivant.cible, Math.floor(suivant.valeur(c)))} / ${suivant.cible})` : "Le sommet du thème !"}</small></span></div>`;
       }).join("")}${xs.length > 3 ? `<small>et ${xs.length - 3} autre${xs.length > 4 ? "s" : ""}</small>` : ""}</div>
     </div>
+    <small class="talent-attend">${xs.length > 1 ? "Des talents à renforcer" : "Un talent à renforcer"} dans ton parcours (onglet Joueur)</small>
   </div>`;
   agrandirHexagone(el.querySelector(".hexagone")!, avant, niveaux);
 }

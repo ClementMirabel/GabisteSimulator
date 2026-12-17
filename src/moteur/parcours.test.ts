@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MATIERES, POINTS_PALIERS, THEMES, nouveauxPaliers, type Carriere } from "./parcours";
-import { attributsDeDepart, avancerParcours, carriereDe, nouvellePartie, type Partie } from "./partie";
+import { ATOUTS, MATIERES, THEMES, atoutsDuTheme, nouveauxPaliers, type Atout, type Atouts, type Carriere } from "./parcours";
+import { attributsDeDepart, avancerParcours, carriereDe, connaissanceDe, nouvellePartie, renforcerAtout, talentsAChoisir, type Partie } from "./partie";
 import { SUCCES, succesDebloques } from "./succes";
 
 const partie = () => nouvellePartie({ nom: "Test P", genre: "homme", attributs: attributsDeDepart("homme") }, 4);
@@ -11,7 +11,6 @@ const match = (score: string, victoire: boolean, chances?: number) => ({ tour: "
 describe("le parcours", () => {
   it("chaque thème a un palier par matière, et chaque succès a sa place", () => {
     for (const t of THEMES) expect(t.paliers).toHaveLength(MATIERES.length);
-    expect(POINTS_PALIERS).toHaveLength(MATIERES.length);
     const places = new Set<string>([...THEMES.map(t => t.id), "trophee"]);
     for (const s of SUCCES) expect(places.has(s.theme)).toBe(true);
     expect(SUCCES.filter(s => s.indice).every(s => s.theme === "trophee")).toBe(true);
@@ -28,7 +27,7 @@ describe("le parcours", () => {
     expect(carriereDe(p)).toMatchObject({ tableaux: 1, finales: 1, tableauxGagnes: 1, outsider: 2, exploits: 1, troisSets: 1, retours: 1, prolongations: 1, victoiresEquipe: 1, moments: 3 });
   });
 
-  it("les paliers se gagnent dans l'ordre, rapportent des points, et ne se perdent pas", () => {
+  it("les paliers se gagnent dans l'ordre, donnent un talent à choisir, et ne se perdent pas", () => {
     const c: Carriere = { ...zero, tableaux: 12, tableauxGagnes: 50 };
     // sans quatre finales, pas d'or malgré les tableaux gagnés
     expect(nouveauxPaliers(c, {}).map(x => [x.theme.id, x.rang])).toEqual([["competiteur", 0], ["competiteur", 1]]);
@@ -36,7 +35,8 @@ describe("le parcours", () => {
     const p = { ...partie(), resultats: [1, 2, 3].map(() => tableau({})) } as unknown as Partie;
     const q = avancerParcours(p, "2026-10-04");
     expect(q.paliers).toEqual({ competiteur: ["2026-10-04"] });
-    expect((q.etat.points ?? 0) - (p.etat.points ?? 0)).toBe(POINTS_PALIERS[0]);
+    expect(q.etat.points).toBe(p.etat.points);
+    expect(talentsAChoisir(q)).toBe(1);
     expect(avancerParcours(q, "2026-10-05")).toBe(q);
   });
 
@@ -53,5 +53,24 @@ describe("le parcours", () => {
     expect(ids({ setsDuMatch: [[5, 15], [15, 10], [12, 15]] })).not.toContain("phenix");
     expect(ids({ setsDuMatch: [[18, 16], [16, 18], [17, 15]] })).toContain("marathon");
     expect(ids({ stade: "vainqueur", lendemainDeVerre: true })).toContain("fetard");
+  });
+
+  it("un palier renforce un talent de son thème, une seule fois", () => {
+    for (const t of THEMES) expect(atoutsDuTheme(t.id)).toHaveLength(2);
+    const p = { ...partie(), paliers: { mental: ["2026-10-01", "2026-11-01"] } } as Partie;
+    expect(() => renforcerAtout(p, "endurant")).toThrow(/palier/);
+    const q = renforcerAtout(renforcerAtout(p, "tueur"), "tueur");
+    expect(q.atouts).toEqual({ tueur: 2 });
+    expect(talentsAChoisir(q)).toBe(0);
+    expect(() => renforcerAtout(q, "tete-froide")).toThrow();
+    for (const a of Object.keys(ATOUTS) as Atout[]) expect(ATOUTS[a].effet(2)).not.toBe(ATOUTS[a].effet(1));
+  });
+
+  it("l'œil de lynx connaît d'avance une part des inconnus, plus grande à chaque rang", () => {
+    const connus = (atouts: Atouts) => Array.from({ length: 200 }, (_, i) => connaissanceDe({ ...partie0, atouts }, `Inconnu ${i}`)).filter(x => x >= 2).length;
+    const partie0 = partie();
+    expect(connus({})).toBe(0);
+    expect(connus({ lynx: 1 })).toBeGreaterThan(15);
+    expect(connus({ lynx: 4 })).toBeGreaterThan(connus({ lynx: 1 }) * 2);
   });
 });

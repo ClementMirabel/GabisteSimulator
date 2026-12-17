@@ -94,6 +94,8 @@ export interface JoueurInscrit {
   efforts?: Record<number, number>;
   /** sang-froid, expérience et domicile : la pression des matchs qui comptent (voir stress.ts) */
   mental?: Mental;
+  /** talents : part de fatigue en moins entre deux matchs, points de cote face à mieux classé */
+  atouts?: { recuperation: number; outsider: number };
   /** forme des adversaires à cette date (tout le monde reprend en septembre) : la sienne se compare à elle */
   formeReference?: number;
   /** ajustement de niveau pour toute la journée (un verre la veille…), en points de cote */
@@ -512,9 +514,9 @@ function jouer(ctx: Contexte, tour: string, a: Participant, b: Participant): Mat
   let stress: number | undefined;
   const niveauDe = (p: Participant) => {
     if (!p.joueur) return p.niveau + p.formeDuJour;
-    const fatigue = ctx.chargeDuJour * facteurRecuperation(joueur.attributs.recuperation);
+    const fatigue = ctx.chargeDuJour * facteurRecuperation(joueur.attributs.recuperation) * (1 - (joueur.atouts?.recuperation ?? 0));
     formeJoueur = lireForme(ajouterCharge(ctx.etatDuJour, fatigue)).forme;
-    const moi = niveauJoueur(joueur.attributs, joueur.genre, formeJoueur, joueur.formeReference)[cfg.discipline].cote;
+    const moi = niveauJoueur(joueur.attributs, joueur.genre, formeJoueur, joueur.formeReference)[cfg.discipline].cote + (coteOfficielle(p === a ? b : a) > coteOfficielle(p) ? joueur.atouts?.outsider ?? 0 : 0);
     const bonus = joueur.bonusMatchs?.[ctx.matchs.filter(m => m.a.joueur || m.b.joueur).length] ?? 0;
     stress = joueur.mental ? effetStress(joueur.mental, pressionDuTour(tour)) : undefined;
     return (joueur.partenaire ? (moi + joueur.partenaire.niveau) / 2 + (joueur.synergie ?? 0) : moi) + bonus + (stress ?? 0) + (joueur.ajustementJour ?? 0);

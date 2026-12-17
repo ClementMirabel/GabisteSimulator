@@ -1,15 +1,13 @@
 /**
  * Le parcours du joueur : six thèmes, cinq paliers chacun. À chaque palier, l'icône
  * du badge change de matière (plastique, bronze, argent, or, plume
- * d'oie) et rapporte quelques points à placer. Les paliers se gagnent dans
+ * d'oie), et le joueur renforce d'un rang l'un des deux talents du thème. Les paliers se gagnent dans
  * l'ordre et ne se perdent pas. Tout se calcule d'après l'historique de la
  * partie ; les succès (succes.ts) sont rangés dans ces mêmes thèmes.
  */
 export type ThemeParcours = "competiteur" | "chasseur" | "mental" | "bosseur" | "equipe" | "club";
 
 export const MATIERES = ["plastique", "bronze", "argent", "or", "plume d'oie"] as const;
-/** points à placer gagnés à chaque palier */
-export const POINTS_PALIERS = [2, 3, 4, 5, 6] as const;
 
 /** ce que les paliers regardent, sur toute la carrière */
 export interface Carriere {
@@ -81,3 +79,33 @@ export function nouveauxPaliers(c: Carriere, paliers: Paliers): { theme: Theme; 
     return Array.from({ length: niveauDuTheme(theme, c, acquis) - acquis }, (_, i) => ({ theme, rang: acquis + i }));
   });
 }
+
+// ---------------------------------------------------------------- talents
+
+export type Atout = "endurant" | "grands-jours" | "tombeur" | "lynx" | "tete-froide" | "tueur" | "applique" | "solide" | "vestiaire" | "maillot" | "copain" | "bonne-humeur";
+
+/**
+ * deux talents par thème ; chaque palier gagné en renforce un d'un rang, au choix du joueur et pour de bon.
+ * `parRang` : l'effet d'un rang (une part, ou des points de cote), lu par le moteur ; `effet` : ce qu'il donne, en clair
+ */
+export const ATOUTS: Record<Atout, { theme: ThemeParcours; nom: string; icone: string; parRang: number; effet: (rang: number) => string }> = {
+  endurant: { theme: "competiteur", nom: "Endurant", icone: "🔋", parRang: 0.12, effet: r => `${12 * r} % de fatigue en moins entre deux matchs de la journée` },
+  "grands-jours": { theme: "competiteur", nom: "Grands jours", icone: "🎬", parRang: 0.16, effet: r => `${16 * r} % de pression en moins avant les matchs` },
+  tombeur: { theme: "chasseur", nom: "Tombeur", icone: "🎯", parRang: 12, effet: r => `+${12 * r} points de cote face à mieux classé que toi` },
+  lynx: { theme: "chasseur", nom: "Œil de lynx", icone: "👁️", parRang: 0.18, effet: r => `${18 * r} % de chances de connaître déjà les forces d'un inconnu` },
+  "tete-froide": { theme: "mental", nom: "Tête froide", icone: "🧊", parRang: 0.17, effet: r => `ta confiance baisse ${17 * r} % moins vite dans un match` },
+  tueur: { theme: "mental", nom: "Tueur", icone: "⚡", parRang: 0.2, effet: r => `+${18 * r} points de cote sur les points clés` },
+  applique: { theme: "bosseur", nom: "Appliqué", icone: "📈", parRang: 0.03, effet: r => `${3 * r} % d'expérience en plus aux séances et aux matchs` },
+  solide: { theme: "bosseur", nom: "Solide", icone: "🛠️", parRang: 0.12, effet: r => `${12 * r} % de risque de blessure en moins` },
+  vestiaire: { theme: "equipe", nom: "À l'écoute", icone: "🗣️", parRang: 0.05, effet: r => `les conseils au bord du terrain tombent juste ${5 * r} % plus souvent` },
+  maillot: { theme: "equipe", nom: "L'amour du maillot", icone: "👕", parRang: 5, effet: r => `+${5 * r} points de cote en interclubs et par équipes` },
+  copain: { theme: "club", nom: "Bon copain", icone: "🤝", parRang: 0.06, effet: r => `tes amitiés grandissent ${6 * r} % plus vite` },
+  "bonne-humeur": { theme: "club", nom: "Bonne humeur", icone: "☀️", parRang: 0.1, effet: r => `ton moral baisse ${10 * r} % moins` },
+};
+export const atoutsDuTheme = (t: ThemeParcours) => (Object.keys(ATOUTS) as Atout[]).filter(a => ATOUTS[a].theme === t);
+
+/** le rang de chaque talent */
+export type Atouts = Partial<Record<Atout, number>>;
+/** les choix qui restent à faire dans un thème : un par palier gagné */
+export const choixARegler = (paliers: Paliers | undefined, atouts: Atouts | undefined, t: ThemeParcours): number =>
+  Math.max(0, (paliers?.[t]?.length ?? 0) - atoutsDuTheme(t).reduce((s, a) => s + (atouts?.[a] ?? 0), 0));

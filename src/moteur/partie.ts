@@ -82,10 +82,10 @@ import {
 } from "./agenda.ts";
 import { EXPERIENCE_DE_DEPART, effetStress, pressionDuTour, pressionInterclubs, ressentiPression } from "./stress.ts";
 import { volantsDeMatchSauves } from "./recit.ts";
-import { MATIERES, POINTS_PALIERS, nouveauxPaliers, type Carriere, type Paliers } from "./parcours.ts";
+import { ATOUTS, MATIERES, THEMES, choixARegler, nouveauxPaliers, type Atout, type Atouts, type Carriere, type Paliers } from "./parcours.ts";
 import { statsDuMoment, type StatsDuMoment } from "./statsdumoment.ts";
-import { avantagePointsCles, confianceDuMatch } from "./mental.ts";
-import { CURSEURS_PLAN, EFFORTS, PLAN_NEUTRE, SEUILS_REPERAGE, attributsConnus, bonusPlan, cibleDuPlan, coacher, conseilDuBanc, effortDuPlan, ficheAdversaire, habitudeDe, habitudesPrises, reactionAdverse, sensationDuPlan, type Habitudes, type PlanDeJeu, type Reperage } from "./coaching.ts";
+import { avantagePointsCles, confianceDuMatch, sangFroidRenforce } from "./mental.ts";
+import { CURSEURS_PLAN, EFFORTS, PLAN_NEUTRE, SEUILS_REPERAGE, attributsConnus, bonusPlan, cibleDuPlan, coacher, conseilDuBanc, effortDuPlan, ficheAdversaire, habitudeDe, habitudesPrises, reactionAdverse, sensationDuPlan, visionDe, type Habitudes, type PlanDeJeu, type Reperage } from "./coaching.ts";
 import { QUALIFIES_FINALE, pointsDesConcurrents, rangAuCircuit } from "./circuitJeunes.ts";
 import { ageDeDepart, attributsDuProfil, enPartiels, parametresDuJoueur, periodesPartiels, type Profil } from "./profils.ts";
 import {
@@ -339,6 +339,8 @@ export interface Partie {
   succes?: { id: string; date: string }[];
   /** paliers gagnés dans chaque thème du parcours (absent : une partie d'avant le parcours) */
   paliers?: Paliers;
+  /** rang de chaque talent choisi aux paliers du parcours */
+  atouts?: Atouts;
   /** ce que le joueur sait de ses adversaires (par nom) */
   reperage?: Record<string, Reperage>;
   /** motivation du joueur (0-100) : voir motivation.ts */
@@ -1563,7 +1565,7 @@ function appliquerTournoiEquipes(p: Partie, t: Tournoi, format: FormatEquipe, bi
       { date: p.date, type: "tournoi", texte }],
     pointsEnAttente: Object.fromEntries(DISCIPLINES.map(d => [d, p.pointsEnAttente[d] + (points[d] ?? 0)])) as Cotes,
     matchsSaison: Object.fromEntries(DISCIPLINES.map(d => [d, p.matchsSaison[d] + lignes.filter(l => l.d === d).length])) as Record<Discipline, number>,
-    motivation: borneMotivation((p.motivation ?? MOTIVATION_DEPART) + motivationDeLaJournee(lignes.map(l => l.ligne.victoire), bilan.stade)),
+    motivation: borneMotivation((p.motivation ?? MOTIVATION_DEPART) + pertesAdoucies(p, motivationDeLaJournee(lignes.map(l => l.ligne.victoire), bilan.stade))),
   };
   // les adversaires affrontés se dévoilent un peu plus
   suite = reperer(suite, mesMatchs.flatMap(({ m }) => m.joueurs[1].map(x => x.nom)));
@@ -1802,8 +1804,9 @@ function preparerJournee(p: Partie, date: string): Partie {
     forme: p.etat.forme, formeReference: formeDeReference(date), cote: p.cotes[d],
     ...(tirage.partenaire ? { partenaire: tirage.partenaire, synergie: tirage.partenaire.synergie ?? 0 } : {}),
     mental: {
-      sangFroid: p.etat.attributs.sangFroid, experience: experienceDuJoueur(p).tournoi, ...(t.gab ? { domicile: true } : {}), ...(ins.coach ? { coach: true } : {}),
+      sangFroid: p.etat.attributs.sangFroid, experience: experienceDuJoueur(p).tournoi, ...(t.gab ? { domicile: true } : {}), ...(ins.coach ? { coach: true } : {}), allegement: atout(p, "grands-jours"),
     },
+    atouts: { recuperation: atout(p, "endurant"), outsider: atout(p, "tombeur") },
     ajustementJour: (verreLaVeille(p, date) ? MALUS_VERRE_VEILLE : 0) + encouragementDuClub(p, t) + effetMatch(p.motivation ?? MOTIVATION_DEPART),
   };
   const cfg: ConfigTableau = {
@@ -1939,7 +1942,7 @@ function appliquerJournee(p: Partie, j: JourneeTournoi): { partie: Partie; match
       // chaque succès débloqué donne des points à placer
       etat: { ...p.etat, attributs, points: (p.etat.points ?? 0) + nouveaux.reduce((s, x) => s + x.points, 0) },
       historiqueMatchs, reperage,
-      motivation: borneMotivation((p.motivation ?? MOTIVATION_DEPART) + motivationDeLaJournee(vus.map(v => v.victoire), r.stade) + nouveaux.length * MOTIVATION.succes),
+      motivation: borneMotivation((p.motivation ?? MOTIVATION_DEPART) + pertesAdoucies(p, motivationDeLaJournee(vus.map(v => v.victoire), r.stade)) + nouveaux.length * MOTIVATION.succes),
       succes: [...(p.succes ?? []), ...nouveaux.map(x => ({ id: x.id, date: j.date }))],
       pointsEnAttente: { ...p.pointsEnAttente, [d]: p.pointsEnAttente[d] + r.pointsCote },
       matchsSaison: { ...p.matchsSaison, [d]: p.matchsSaison[d] + mesMatchs.length },
@@ -2141,7 +2144,7 @@ function seancesEnClub(p: Partie, date: string): Partie {
   const amis = new Set(amisDe(p, ID_JOUEUR));
   let avecAmis = false;
   for (const c of creneaux) {
-    const gains = rencontresDeSeance(disponibles(p, date), c.id, date, p.graine, valeur, p.joueur.profil === "jeune");
+    const gains = rencontresDeSeance(disponibles(p, date), c.id, date, p.graine, valeur, p.joueur.profil === "jeune").map(g => ({ ...g, gain: g.gain * (1 + atout(p, "copain")) }));
     if (gains.some(g => amis.has(g.id))) avecAmis = true;
     const r = renforcer(relations, gains, date);
     // les amis de ceux avec qui il a joué, qu'il connaît déjà, l'apprécient un peu plus aussi
@@ -2213,7 +2216,7 @@ export function carriereDe(p: Partie): Carriere {
 
 /**
  * le soir : les paliers du parcours franchis ce jour-là. Une partie commencée avant le parcours reçoit
- * d'un coup ceux qu'elle a déjà mérités, sans points (ses succès en ont déjà donné)
+ * d'un coup ceux qu'elle a déjà mérités, et les choix de talents qui vont avec
  */
 export function avancerParcours(p: Partie, date = p.date): Partie {
   const reprise = !p.paliers, nouveaux = nouveauxPaliers(carriereDe(p), p.paliers ?? {});
@@ -2222,9 +2225,22 @@ export function avancerParcours(p: Partie, date = p.date): Partie {
   for (const { theme } of nouveaux) paliers[theme.id] = [...(paliers[theme.id] ?? []), reprise ? "" : date];
   if (reprise) return { ...p, paliers };
   return {
-    ...p, paliers, etat: { ...p.etat, points: (p.etat.points ?? 0) + nouveaux.reduce((s, x) => s + POINTS_PALIERS[x.rang], 0) },
-    journal: [...p.journal, ...nouveaux.map(({ theme, rang }) => ({ date, type: "succes" as const, texte: `Parcours ${theme.nom} : badge en ${MATIERES[rang]} ! ${theme.paliers[rang].libelle} · +${POINTS_PALIERS[rang]} points à placer.` }))],
+    ...p, paliers,
+    journal: [...p.journal, ...nouveaux.map(({ theme, rang }) => ({ date, type: "succes" as const, texte: `Parcours ${theme.nom} : badge en ${MATIERES[rang]} ! ${theme.paliers[rang].libelle} · un talent à renforcer (onglet Joueur, Parcours).` }))],
   };
+}
+
+/** l'effet d'un talent : son rang fois ce que donne un rang (0 s'il n'a pas été choisi) */
+const atout = (p: Partie, a: Atout): number => (p.atouts?.[a] ?? 0) * ATOUTS[a].parRang;
+
+/** les talents à renforcer : un par palier gagné et pas encore réglé */
+export const talentsAChoisir = (p: Partie): number => THEMES.reduce((s, t) => s + choixARegler(p.paliers, p.atouts, t.id), 0);
+
+/** renforce d'un rang un des deux talents d'un thème, contre un palier gagné ; c'est définitif */
+export function renforcerAtout(p: Partie, a: Atout): Partie {
+  if (!ATOUTS[a]) throw new Error("Talent inconnu.");
+  if (!choixARegler(p.paliers, p.atouts, ATOUTS[a].theme)) throw new Error("Pas de talent à renforcer dans ce thème : gagne d'abord un palier.");
+  return { ...p, atouts: { ...(p.atouts ?? {}), [a]: (p.atouts?.[a] ?? 0) + 1 } };
 }
 
 /** le soir : les succès de la vie du club */
@@ -2256,7 +2272,7 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
     ...(tournoi ? { tournoi } : {}),
   };
   const enClub = seances.some(sp => sp.id === "match-competition") ? p : seancesEnClub(p, date);
-  const etat = avancerJourJoueur(p.etat, seances, parametresDuJoueur(p.joueur.profil, p.joueur.age), multiplicateurXp(p.motivation ?? MOTIVATION_DEPART));
+  const etat = avancerJourJoueur(p.etat, seances, parametresDuJoueur(p.joueur.profil, p.joueur.age), multiplicateurXp(p.motivation ?? MOTIVATION_DEPART) * (1 + atout(p, "applique")));
   // un niveau franchi : des points à placer
   const niveauxGagnes = (etat.niveau ?? 1) - (p.etat.niveau ?? 1);
   const journalNiveau: Evenement[] = niveauxGagnes > 0
@@ -2536,7 +2552,7 @@ function rapprocher(p: Partie, gains: { id: string; gain: number }[], date: stri
   p = { ...p, motivation: borneMotivation((p.motivation ?? MOTIVATION_DEPART) + MOTIVATION.social) };
   // entre jeunes ou entre adultes, on se rapproche plus vite
   const jeune = p.joueur.profil === "jeune";
-  gains = gains.map(g => ({ ...g, gain: gainSelonGeneration(g.gain, jeune, !!membreDe(p, g.id)?.jeune) }));
+  gains = gains.map(g => ({ ...g, gain: gainSelonGeneration(g.gain, jeune, !!membreDe(p, g.id)?.jeune) * (g.gain > 0 ? 1 + atout(p, "copain") : 1) }));
   const r0 = renforcer(p.relations ?? {}, gains, date, false);
   const r1 = renforcer(r0.relations, gainsDesAmis(p, r0.relations, gains), date, false);
   const r = { relations: r1.relations, nouveauxPartenaires: [...r0.nouveauxPartenaires, ...r1.nouveauxPartenaires] };
@@ -2912,12 +2928,12 @@ export function alignementJoueur(p: Partie, date?: string, forme = lireForme(p.e
   const niveau = niveauJoueur(p.etat.attributs, p.joueur.genre, forme, formeDeReference(date ?? p.date));
   // le jour de la rencontre : la pression, selon la division, l'expérience des interclubs et le sang-froid
   const r = date ? rencontreDuJour(p, date) : null;
-  const stress = r ? effetStress({ sangFroid: p.etat.attributs.sangFroid, experience: experienceDuJoueur(p).interclubs, domicile: r.domicile },
+  const stress = r ? effetStress({ sangFroid: p.etat.attributs.sangFroid, experience: experienceDuJoueur(p).interclubs, domicile: r.domicile, allegement: atout(p, "grands-jours") },
     pressionInterclubs(r.division), "interclubs") : 0;
   const verre = date && verreLaVeille(p, date) ? MALUS_VERRE_VEILLE : 0;
   // la motivation : plus ou moins concentré
   const moral = date ? effetMatch(p.motivation ?? MOTIVATION_DEPART) : 0;
-  for (const d of DISCIPLINES) niveau[d] = { ...niveau[d], cote: niveau[d].cote + stress + verre + moral };
+  for (const d of DISCIPLINES) niveau[d] = { ...niveau[d], cote: niveau[d].cote + stress + verre + moral + (r ? atout(p, "maillot") : 0) };
   return {
     id: ID_JOUEUR, nom: p.joueur.nom, genre: p.joueur.genre, cotes: p.cotes,
     niveau: Object.fromEntries(DISCIPLINES.map(d => [d, niveau[d].cote])) as Cotes,
@@ -2939,13 +2955,13 @@ export function pressionDuProchainMatch(p: Partie): { effet: number; texte: stri
     const m = prochainMatchDuJoueur(p);
     const t = tournoiDe(p, p.journee.tournoiId);
     if (!m || !t) return null;
-    const effet = effetStress({ sangFroid, experience: exp.tournoi, domicile: !!t.gab }, pressionDuTour(m.tour));
+    const effet = effetStress({ sangFroid, experience: exp.tournoi, domicile: !!t.gab, allegement: atout(p, "grands-jours") }, pressionDuTour(m.tour));
     return { effet, ...ressentiPression(effet), raison: `${m.tour}${t.gab ? ", à domicile" : ""}` };
   }
   if (p.journeeIC) {
     const r = rencontreDuJour(p, p.date);
     if (!r) return null;
-    const effet = effetStress({ sangFroid, experience: exp.interclubs, domicile: r.domicile }, pressionInterclubs(r.division), "interclubs");
+    const effet = effetStress({ sangFroid, experience: exp.interclubs, domicile: r.domicile, allegement: atout(p, "grands-jours") }, pressionInterclubs(r.division), "interclubs");
     return { effet, ...ressentiPression(effet), raison: `interclubs ${r.division}${r.domicile ? ", à domicile" : ""}` };
   }
   const x = rencontreEnCoursEquipes(p);
@@ -2958,7 +2974,7 @@ export function pressionDuProchainMatch(p: Partie): { effet: number; texte: stri
 
 /** la pression d'une rencontre de tournoi par équipes : celle du même tour en tournoi */
 const stressEnEquipe = (p: Partie, r: RencontreTournoiEquipes) =>
-  effetStress({ sangFroid: p.etat.attributs.sangFroid, experience: experienceDuJoueur(p).tournoi }, pressionDuTour(r.tour.toLowerCase()));
+  effetStress({ sangFroid: p.etat.attributs.sangFroid, experience: experienceDuJoueur(p).tournoi, allegement: atout(p, "grands-jours") }, pressionDuTour(r.tour.toLowerCase()));
 
 /** malus de niveau le lendemain d'un verre (fatigue, sommeil écourté), en points de cote */
 export const MALUS_VERRE_VEILLE = -30;
@@ -3399,12 +3415,15 @@ export function terminerJourneeIC(p: Partie): Partie {
   // les adversaires du joueur se dévoilent un peu plus
   const mesAdversaires = j.ordre.filter(m => m.joueur).flatMap(o => { const x = matchICDuJoueur(j, o.rencontre, o.code); return x ? x.m.noms[1 - x.k] : []; });
   const mesResultats = j.ordre.filter(m => m.joueur).flatMap(o => { const x = matchICDuJoueur(j, o.rencontre, o.code); return x && x.m.sets.length ? [x.m.vainqueur === x.k] : []; });
-  const avecMoral = { ...p, journeeIC: null, motivation: borneMotivation((p.motivation ?? MOTIVATION_DEPART) + motivationDeLaJournee(mesResultats)) };
+  const avecMoral = { ...p, journeeIC: null, motivation: borneMotivation((p.motivation ?? MOTIVATION_DEPART) + pertesAdoucies(p, motivationDeLaJournee(mesResultats))) };
   const q = appliquerInterclubs(reperer(avecMoral, mesAdversaires), j.date, j.interclubs, new Map(j.points), jouees, j.hasard);
   const disc = (code: string): Discipline => (code.startsWith("S") ? "simple" : code.startsWith("DX") || code === "MO" ? "mixte" : "double");
   // un match géré fatigue moins, un match joué à fond fatigue plus
   return finirJour(q, j.ordre.filter(m => m.joueur).map((m, i) => ({ id: "match-competition", duree: Math.round(35 * (j.depenses?.[i]?.effort ?? 1)), discipline: disc(m.code) })));
 }
+
+/** une perte de moral, adoucie par le talent « Bonne humeur » */
+const pertesAdoucies = (p: Partie, delta: number) => (delta < 0 ? delta * (1 - atout(p, "bonne-humeur")) : delta);
 
 /** variation de motivation d'une journée de compétition : victoires, défaites (une série pèse plus), finale, titre */
 function motivationDeLaJournee(victoires: boolean[], stade?: string): number {
@@ -3425,15 +3444,15 @@ function motivationDuJour(p: Partie, date: string, forme: number, niveauxGagnes:
   let m = p.motivation ?? MOTIVATION_DEPART;
   m += (MOTIVATION_HABITUELLE - m) * RETOUR_PAR_JOUR;
   m += niveauxGagnes * MOTIVATION.niveau;
-  if (forme < 45) m += MOTIVATION.epuise;
+  if (forme < 45) m += pertesAdoucies(p, MOTIVATION.epuise);
   // le soir d'un troisième week-end de compétition d'affilée : la lassitude
   const samedi = jourSemaine(date) === 0 ? plusJours(date, -1) : jourSemaine(date) === 6 ? date : null;
   if (samedi && jourSemaine(date) === 0) {
     const competition = (s: string) => p.resultats.some(r => r.date === s || r.date === plusJours(s, 1));
-    if ([0, 7, 14].every(k => competition(plusJours(samedi, -k)))) m += MOTIVATION.enchainement;
+    if ([0, 7, 14].every(k => competition(plusJours(samedi, -k)))) m += pertesAdoucies(p, MOTIVATION.enchainement);
   }
   const derniere = [...p.resultats.map(r => r.date), debutSaison(p.saison ?? 0)].sort().at(-1)!;
-  if (plusJours(derniere, SEUIL_ROUTINE) < date && !enVacances(date, p.saison ?? 0)) m += MOTIVATION.routine;
+  if (plusJours(derniere, SEUIL_ROUTINE) < date && !enVacances(date, p.saison ?? 0)) m += pertesAdoucies(p, MOTIVATION.routine);
   return borneMotivation(m);
 }
 
@@ -3614,7 +3633,7 @@ function blessuresDuJour(p: Partie, date: string, charge: number, matin: Lecture
       [messageRetourBlessure(p.joueur.nom, date)]);
   }
   if (p.blessure && date >= p.blessure.debut) return p;
-  if (aleaDeCle(`${p.graine}|${date}|blessure`) >= risqueDuJour(charge, matin, match)) return p;
+  if (aleaDeCle(`${p.graine}|${date}|blessure`) >= risqueDuJour(charge, matin, match) * (1 - atout(p, "solide"))) return p;
   const b = tirerBlessure(aleaDeCle(`${p.graine}|${date}|blessure-type`), aleaDeCle(`${p.graine}|${date}|blessure-duree`), lendemain);
   const fourchette = `entre le ${Number(b.estimation[0].slice(8))}/${b.estimation[0].slice(5, 7)} et le ${Number(b.estimation[1].slice(8))}/${b.estimation[1].slice(5, 7)}`;
   return recevoir({
@@ -3999,7 +4018,8 @@ export function connaissanceDe(p: Partie, nom: string): number {
   // le partenaire du jour joue habituellement avec lui : il raconte tout de son jeu
   // (un adversaire d'un autre club n'est le partenaire habituel de personne au club)
   const parLePartenaire = partenairesDuJour(p).some(x => jouentEnsemble(x, nom) || (!!membre && p.effectif.some(m => m.nom === x && m.partenaireHabituel === membre.id))) ? SEUILS_REPERAGE.complet : 0;
-  return Math.max(propre + Math.min(2, reservoir + Math.min(1, deja)) + club, parLePartenaire);
+  const lynx = aleaDeCle(`${p.graine}|${nom}|lynx`) < atout(p, "lynx") ? SEUILS_REPERAGE.forces : 0;
+  return Math.max(propre + Math.min(2, reservoir + Math.min(1, deja)) + club, parLePartenaire, lynx);
 }
 
 /** le repérage d'un adversaire mis à jour : un match de plus, et un attribut révélé par un coéquipier */
@@ -4089,7 +4109,8 @@ export function contexteMatch(p: Partie): ContexteMatch | null {
   const d = disciplineDuCode(x.m.code);
   const moy = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
   // le joueur joue à son niveau du jour (forme, stress, verre de la veille) ; son partenaire et ses adversaires à leur cote
-  const niveauMoi = alignementJoueur(p, j.date, formeApresCharge(p, chargeDesMatchs(p))).niveau[d];
+  const niveauMoi = alignementJoueur(p, j.date, formeApresCharge(p, chargeDesMatchs(p))).niveau[d]
+    + (moy(x.m.cotes[1 - x.k]) > moy(x.m.cotes[x.k]) ? atout(p, "tombeur") : 0);
   const nous = moy(x.m.joueurs[x.k].map((id, n) => (id === ID_JOUEUR ? niveauMoi : x.m.cotes[x.k][n])));
   const adversaires = adversairesIC(x, p.joueur.genre);
   // en double, la complémentarité des styles : la nôtre, et celle de la paire adverse
@@ -4107,7 +4128,8 @@ function contexteMatchEquipes(p: Partie): ContexteMatch | null {
   const m = x.mien.match, d = m.discipline, [nous, eux] = m.joueurs;
   const moy = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
   // le joueur à son niveau du moment (forme, verre de la veille, moral, pression du tour) ; les autres à leur niveau du jour
-  const niveauMoi = alignementJoueur(p, j.date, formeDuMoment(p)).niveau[d] + stressEnEquipe(p, x.rencontre);
+  const niveauMoi = alignementJoueur(p, j.date, formeDuMoment(p)).niveau[d] + stressEnEquipe(p, x.rencontre) + atout(p, "maillot")
+    + (moy(eux.map(a => a.cotes[d])) > moy(nous.map(a => a.cotes[d])) ? atout(p, "tombeur") : 0);
   const camp = moy(nous.map(a => (a.id === ID_JOUEUR ? niveauMoi : a.niveau[d]))) + bonusPaire(nous);
   const surLeTerrain = new Set(nous.map(a => a.id));
   // au bord du terrain : les coéquipiers qui ne jouent pas ce match ; si personne n'y lit bien le jeu, son partenaire
@@ -4141,7 +4163,7 @@ function chargeDesMatchs(p: Partie): number {
   return faits.reduce((s, m) => s + m.minutes * m.effort * INTENSITE_MATCH, 0);
 }
 /** sa forme du matin, entamée par cette charge ; une bonne récupération l'atténue */
-const formeApresCharge = (p: Partie, charge: number) => lireForme(ajouterCharge(p.etat.forme, charge * facteurRecuperation(p.etat.attributs.recuperation))).forme;
+const formeApresCharge = (p: Partie, charge: number) => lireForme(ajouterCharge(p.etat.forme, charge * facteurRecuperation(p.etat.attributs.recuperation) * (1 - atout(p, "endurant")))).forme;
 /** sa forme maintenant, entre deux matchs de la journée */
 export const formeDuMoment = (p: Partie) => formeApresCharge(p, chargeDesMatchs(p));
 
@@ -4167,7 +4189,8 @@ function habitudesDuMatch(c: ContexteMatch, plans: readonly PlanDeJeu[]): Habitu
 }
 
 /** la confiance du joueur dans le match en cours, de -1 à 1 */
-export const confianceDuJoueur = (p: Partie) => confianceDuMatch(contexteMatch(p)?.enCours ?? {}, p.etat.attributs.sangFroid);
+export const confianceDuJoueur = (p: Partie) => confianceDuMatch(contexteMatch(p)?.enCours ?? {}, sangFroidEnMatch(p));
+const sangFroidEnMatch = (p: Partie) => sangFroidRenforce(p.etat.attributs.sangFroid, atout(p, "tete-froide"));
 
 /** pour chaque jeu qui rapporte (« zone+ » : au filet), à quel point les adversaires s'y sont habitués */
 export function jeuxLus(p: Partie): Habitudes {
@@ -4186,7 +4209,7 @@ function jouerEtapeDuMatch(p: Partie, c: ContexteMatch, m: MatchEnCours, plan: P
   const n = m.plans.length + 1;
   const h = creerHasard(Math.floor(aleaDeCle(`${c.cle}|etape${n}|${CURSEURS_PLAN.map(x => plan[x]).join("")}${plan.cible ?? 0}${plan.effort ? `e${plan.effort}` : ""}`) * 2 ** 31));
   const suite = jouerEtape(h, m, avecBonus(c.proba, effetDuPlan(p, plan, c.adversaires, c.d, habitudesDuMatch(c, m.plans)), c.d), plan,
-    { d: c.d, sangFroid: p.etat.attributs.sangFroid, pointsCles: avantagePointsCles(attributsEnMatch(p, c.d), visee.lui) * (c.d === "simple" ? 1 : POIDS_PLAN_DOUBLE) });
+    { d: c.d, sangFroid: sangFroidEnMatch(p), pointsCles: (avantagePointsCles(attributsEnMatch(p, c.d), visee.lui) + atout(p, "tueur")) * (c.d === "simple" ? 1 : POIDS_PLAN_DOUBLE) });
   const q: Partie = { ...p, planDeJeu: { ...plan } };
   if (matchFini(suite)) return terminerMatch(q, suite);
   const habitudes = habitudesDuMatch(c, suite.plans);
@@ -4199,7 +4222,7 @@ function jouerEtapeDuMatch(p: Partie, c: ContexteMatch, m: MatchEnCours, plan: P
   // entre deux sets : on lui dit ce qu'on a vu de l'un des adversaires
   const cible = c.adversaires[Math.floor(aleaDeCle(`${c.cle}|cible${n}`) * c.adversaires.length)];
   const info = ficheAdversaireIC(p, cible.nom, cible.cote, cible.genre, c.d);
-  const coaching = { ...coacher(c.coach, info.fiche, attributsEnMatch(p, c.d), plan, info.connus, `${c.cle}|coaching${n}`, cible.genre, c.adversaires.length > 1 ? cible.nom : undefined, habitudes), adversaire: cible.nom };
+  const coaching = { ...coacher(c.coach && { ...c.coach, vision: Math.min(0.97, (c.coach.vision ?? visionDe(c.coach.cote)) + atout(p, "vestiaire")) }, info.fiche, attributsEnMatch(p, c.d), plan, info.connus, `${c.cle}|coaching${n}`, cible.genre, c.adversaires.length > 1 ? cible.nom : undefined, habitudes), adversaire: cible.nom };
   return avecMatchEnCours(reperer(q, [], { nom: cible.nom, attribut: coaching.revele }), { ...suite, coaching });
 }
 

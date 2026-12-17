@@ -2,7 +2,7 @@
 import { ANCIENS_CRENEAUX } from "../moteur/club.ts";
 import { debutSaison } from "../moteur/calendrier.ts";
 import { avancerParcours, completerCalendrier, tirerTalents, type Partie } from "../moteur/partie.ts";
-import { POINTS_PAR_NIVEAU } from "../moteur/progression.ts";
+import { COUT_POINT, POINTS_PAR_NIVEAU } from "../moteur/progression.ts";
 import { SUCCES } from "../moteur/succes.ts";
 
 /**
@@ -55,6 +55,8 @@ function lire(brut: string): Partie {
   p.etat.talents ??= tirerTalents(p.graine);
   migrerPoints(p);
   migrerAgenda(p);
+  // les premiers paliers du parcours donnaient 2 à 6 points : tout se compte par 5, on arrondit au-dessus
+  if (p.etat.points) p.etat.points = Math.ceil(p.etat.points / COUT_POINT) * COUT_POINT;
   // une partie d'avant le parcours : les paliers déjà mérités sont acquis
   return completerCalendrier(p.paliers ? p : avancerParcours(p));
 }

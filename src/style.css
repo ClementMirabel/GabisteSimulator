@@ -1081,10 +1081,22 @@ button.placer:disabled { background: var(--surface-2); color: var(--discret); }
 .succes-theme li { display: flex; gap: 0.6rem; padding: 0.4rem 0; border-bottom: 1px solid var(--bordure); font-size: 0.88rem; }
 .succes-theme .medaille { color: var(--discret); font-size: 1.1rem; line-height: 1.2; }
 .succes-theme .obtenu .medaille { color: #e0a000; }
+.talents-theme { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.7rem; margin-bottom: 0.8rem; }
+.carte-talent { display: grid; align-content: start; gap: 0.4rem; padding: 0.7rem 0.8rem; border: 1px solid var(--bordure); border-radius: var(--rayon); font-size: 0.88rem; }
+.carte-talent.actif { border-color: #d4a017; }
+.carte-talent > div { display: flex; align-items: center; gap: 0.5rem; }
+.carte-talent .etapes-palier { flex: 1; justify-content: flex-end; }
+.carte-talent .etapes-palier i { width: 1rem; flex: none; }
+.carte-talent .etapes-palier .fait { background: #d4a017; }
+.carte-talent p { margin: 0; }
+.icone-talent { font-size: 1.3rem; }
+.themes-parcours .talent-attend, .carte-changement .talent-attend { color: var(--accent); font-weight: 700; font-size: 0.75rem; }
 .etagere { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 0.7rem; }
 .trophee { display: grid; justify-items: center; align-content: start; gap: 0.2rem; padding: 0.7rem 0.5rem; text-align: center; font-size: 0.85rem; border: 1px solid var(--bordure); border-bottom: 5px solid #7c4a22; border-radius: 6px 6px 2px 2px; }
-.trophee > span { font-size: 1.8rem; line-height: 1.2; }
-.trophee:not(.gagne) > span { filter: grayscale(1); opacity: 0.4; }
+.trophee .badge-theme { width: 4.6rem; height: 4.6rem; margin-bottom: 0.2rem; }
+.trophee-badge text { font-weight: 900; font-family: inherit; }
+.trophee-badge.niveau-gagne .bord { stroke: #f0c23c; }
+.trophee-badge.niveau-gagne { filter: drop-shadow(0 0 5px rgb(240 194 60 / 0.55)); }
 .trophee.gagne { border-color: #d4a017; background: var(--accent-doux); }
 .trophee small { color: var(--discret); font-size: 0.74rem; }
 @media (max-width: 700px) {

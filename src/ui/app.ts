@@ -20,7 +20,7 @@ import { DISCIPLINES, FORME_DE_REFERENCE, SEUILS_COTE, classementDeCote, formeDe
 import type { Cotes } from "../moteur/cote.ts";
 import {
   avancerJour, avancerJusquAuTournoi, etatSondage, voterSondage, estTournoiDuDeplacement, autresPoules, mouvementsDeDivision, candidatsIC, compositionProposeeIC, coequipiersPossibles, definirCompositionEquipe, definirCompositionIC, prochaineRencontreCapitaine, equipeAuTournoi, joueursDeLEquipe, monterEquipe, quitterEquipe, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
-  lectureForme, lireFil, modifiable, etatSelection, commencerMatch, continuerMatch, finirMatch, contexteMatch, chancesDuMatch, choixEffort, carriereDe, statsEnMatch, compositionAFaire, matchEnCoursDe, dernierMatchDe, rencontreEnCoursEquipes, commencerRencontreEquipes, matchSuivantEquipes, confianceDuJoueur, jeuxLus, formeDuMoment, adversairesDuProchainMatch, complementariteAvec, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
+  lectureForme, lireFil, modifiable, etatSelection, commencerMatch, continuerMatch, finirMatch, contexteMatch, chancesDuMatch, choixEffort, carriereDe, renforcerAtout, talentsAChoisir, statsEnMatch, compositionAFaire, matchEnCoursDe, dernierMatchDe, rencontreEnCoursEquipes, commencerRencontreEquipes, matchSuivantEquipes, confianceDuJoueur, jeuxLus, formeDuMoment, adversairesDuProchainMatch, complementariteAvec, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
   conflitsInterclubs, pressionDuProchainMatch, categorieJeune, placerPointJoueur, incarnerMembre, membresIncarnables, attributsDeDepart, classementCircuitJeunes, ficheAdversaireIC, tableauxDeTournoi, rencontreAVenir,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
@@ -28,16 +28,16 @@ import {
 } from "../moteur/partie.ts";
 import { EXERCICES_PERSO, MAX_SEANCES_PERSO_SEMAINE, chargeDe, typeSeance, type SeanceProgrammee } from "../moteur/seances.ts";
 import { libelleTete, type MatchJoue, type Participant } from "../moteur/tournoi.ts";
-import { SUCCES, nomDuSucces } from "../moteur/succes.ts";
+import { POINTS_SUCCES, SUCCES, nomDuSucces } from "../moteur/succes.ts";
 import { CHANCE_PARTENAIRE_AU_CHOIX, ECART_PAR_POINT_EXIGE, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, libelleCreneau, synergie } from "../moteur/relations.ts";
 import { classementsMembre, type MembreClub } from "../moteur/effectif.ts";
 import { FORMATS_EQUIPE, composerAuto, type Composition, type MatchEquipe, type PlaceCompo, type RencontreTournoiEquipes } from "../moteur/equipes.ts";
 import { CODES_IC, placesIC, pointsDuMatch, type Aligne, type CompositionIC, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
-import { MATIERES, POINTS_PALIERS, THEMES, type Carriere, type Theme, type ThemeParcours } from "../moteur/parcours.ts";
+import { ATOUTS, MATIERES, THEMES, atoutsDuTheme, choixARegler, type Atout, type Carriere, type Theme, type ThemeParcours } from "../moteur/parcours.ts";
 import { jeuxSelonEtat } from "../moteur/statsdumoment.ts";
 import { echangeDuPoint } from "../moteur/echange.ts";
 import { creerTerrain } from "./terrain.ts";
-import { badge, poserMatieres } from "./badges.ts";
+import { badge, badgeTrophee, poserMatieres } from "./badges.ts";
 import { hexagone } from "./hexagone.ts";
 import { animationsReduites, animer, momentsForts } from "./animations.ts";
 import { ressentiConfiance } from "../moteur/mental.ts";
@@ -353,19 +353,37 @@ function blocResultatsSaison(p: Partie): string {
 const niveauAcquis = (p: Partie, t: Theme) => p.paliers?.[t.id]?.length ?? 0;
 const avanceeVers = (t: Theme, niveau: number, c: Carriere) => (niveau >= t.paliers.length ? 1 : Math.min(1, t.paliers[niveau].valeur(c) / t.paliers[niveau].cible));
 
+/** le nombre de talents qui attendent un choix */
+const pastilleTalents = (p: Partie) => (talentsAChoisir(p) ? ` <span class="pastille-nombre" title="Talents à renforcer">${talentsAChoisir(p)}</span>` : "");
+
 /** les six badges, en résumé sur la fiche du joueur */
 function blocParcours(p: Partie): string {
   const c = carriereDe(p), obtenus = (p.succes ?? []).length;
   return `<section class="carte">
     <div class="titre-bloc"><h2>Parcours</h2><span class="discret">${obtenus} / ${SUCCES.length} succès</span></div>
     <div class="badges-resume">${THEMES.map(t => { const n = niveauAcquis(p, t); return `<button data-action="parcours" data-theme="${t.id}" title="${esc(`${t.nom} : ${n ? `badge ${MATIERES[n - 1]}` : "badge à gagner"}`)}">${badge(t.id, n, avanceeVers(t, n, c))}<small>${t.nom}</small></button>`; }).join("")}</div>
-    <button data-action="parcours">Voir mon parcours</button>
+    <button ${talentsAChoisir(p) ? `class="principal"` : ""} data-action="parcours" ${talentsAChoisir(p) ? `data-theme="${THEMES.find(t => choixARegler(p.paliers, p.atouts, t.id))!.id}"` : ""}>${talentsAChoisir(p) ? `${talentsAChoisir(p)} talent${talentsAChoisir(p) > 1 ? "s" : ""} à renforcer` : "Voir mon parcours"}</button>
   </section>`;
 }
 
 function ligneSucces(s: (typeof SUCCES)[number], p: Partie, date?: string): string {
   return `<li class="${date != null ? "obtenu" : ""}"><span class="medaille" aria-hidden="true">${date != null ? "★" : "☆"}</span>
     <span><b>${esc(nomDuSucces(s.nom, p.joueur.genre))}</b> <span class="points-succes">+${s.points} pts</span><br><span class="discret">${esc(s.description)}${date ? ` · ${dateCourte(date)}` : ""}</span></span></li>`;
+}
+
+/** les deux talents d'un thème : leur rang, ce qu'ils donnent, et le choix à faire quand un palier vient d'être gagné */
+function blocTalents(p: Partie, t: Theme): string {
+  const aFaire = choixARegler(p.paliers, p.atouts, t.id);
+  return `<h3 class="titre-section">Tes talents${aFaire ? ` · ${aFaire} à renforcer` : ""}</h3>
+    ${aFaire ? `<p class="a-composer">Palier gagné ! Choisis le talent à renforcer d'un rang. <span class="discret">Ce choix est définitif.</span></p>` : ""}
+    <div class="talents-theme">${atoutsDuTheme(t.id).map(a => {
+      const x = ATOUTS[a], rang = p.atouts?.[a] ?? 0;
+      return `<div class="carte-talent ${rang ? "actif" : ""}">
+        <div><span class="icone-talent" aria-hidden="true">${x.icone}</span><b>${esc(x.nom)}</b><span class="etapes-palier" title="Rang ${rang} sur ${t.paliers.length}">${t.paliers.map((_, i) => `<i class="${i < rang ? "fait" : ""}"></i>`).join("")}</span></div>
+        <p>${rang ? `<b>Rang ${rang}</b> : ${esc(x.effet(rang))}.` : `<span class="discret">Pas encore choisi. Au rang 1 : ${esc(x.effet(1))}.</span>`}</p>
+        ${aFaire ? `<button class="principal" data-action="renforcer-atout" data-atout="${a}">${rang ? `Passer au rang ${rang + 1}` : "Choisir"}</button><small class="discret">${rang ? `${esc(x.effet(rang + 1))}` : ""}</small>` : ""}
+      </div>`;
+    }).join("")}</div>`;
 }
 
 /** la page du parcours : les six thèmes, la frise de celui qui est ouvert, et l'étagère des trophées */
@@ -377,17 +395,18 @@ function ecranParcours(p: Partie): string {
       <h2>Mes six badges</h2>
       <div class="profil-parcours">${hexagone(THEMES.map(x => niveauAcquis(p, x)), [THEMES.indexOf(t)])}
       <div class="themes-parcours" role="tablist">${THEMES.map(x => { const n = niveauAcquis(p, x); return `<button role="tab" aria-selected="${x === t}" class="${x === t ? "actif" : ""}" data-action="parcours" data-theme="${x.id}">
-        ${badge(x.id, n, avanceeVers(x, n, c))}<b>${x.nom}</b><small class="discret">${n ? MATIERES[n - 1] : "à gagner"}</small></button>`; }).join("")}</div></div>
+        ${badge(x.id, n, avanceeVers(x, n, c))}<b>${x.nom}</b><small class="discret">${n ? MATIERES[n - 1] : "à gagner"}</small>${choixARegler(p.paliers, p.atouts, x.id) ? `<small class="talent-attend">talent à choisir</small>` : ""}</button>`; }).join("")}</div></div>
     </section>
     <section class="carte theme-ouvert">
       <h2>${t.icone} ${t.nom}</h2>
-      <p class="discret">${t.description[0].toUpperCase()}${t.description.slice(1)}. Chaque palier change la matière du badge et donne des points à placer.</p>
+      <p class="discret">${t.description[0].toUpperCase()}${t.description.slice(1)}. Chaque palier change la matière du badge et renforce un de tes deux talents, au choix.</p>
       <ol class="frise">${t.paliers.map((q, i) => {
         const fait = i < niveau, suivant = i === niveau, v = Math.min(q.cible, Math.floor(q.valeur(c)));
         return `<li class="${fait ? "fait" : suivant ? "suivant" : "plus-tard"}">${badge(t.id, fait ? i + 1 : 0, suivant ? avanceeVers(t, i, c) : undefined)}
-          <div><b>${MATIERES[i][0].toUpperCase()}${MATIERES[i].slice(1)}</b> <span class="points-succes">+${POINTS_PALIERS[i]} pts</span><br>${esc(q.libelle)}
+          <div><b>${MATIERES[i][0].toUpperCase()}${MATIERES[i].slice(1)}</b><br>${esc(q.libelle)}
           ${fait ? `<div class="discret">${dates[i] ? `gagné le ${dateCourte(dates[i])}` : "déjà acquis"}</div>` : suivant ? `<div class="avancee"><span class="barre"><span style="width:${Math.round(100 * v / q.cible)}%"></span></span><span class="num">${v} / ${q.cible}</span></div>` : ""}</div></li>`;
       }).join("")}</ol>
+      ${blocTalents(p, t)}
       ${duTheme.length ? `<h3 class="titre-section">Succès du thème · ${duTheme.filter(s => obtenus.has(s.id)).length} / ${duTheme.length}</h3>
         <ul class="succes-theme">${[...duTheme].sort((a, b) => Number(obtenus.has(b.id)) - Number(obtenus.has(a.id))).map(s => ligneSucces(s, p, obtenus.get(s.id))).join("")}</ul>` : ""}
     </section>
@@ -395,7 +414,7 @@ function ecranParcours(p: Partie): string {
       <div class="titre-bloc"><h2>L'étagère des trophées</h2><span class="discret">${trophees.filter(s => obtenus.has(s.id)).length} / ${trophees.length}</span></div>
       <p class="discret">Les succès insolites. Certains restent secrets jusqu'au bout.</p>
       <div class="etagere">${trophees.map(s => { const date = obtenus.get(s.id), cache = s.indice && date == null; return `<div class="trophee ${date != null ? "gagne" : ""}">
-        <span aria-hidden="true">${date != null ? "🏆" : cache ? "❔" : "🏆"}</span><b>${cache ? "Trophée secret" : esc(nomDuSucces(s.nom, p.joueur.genre))}</b>
+        ${badgeTrophee(s.id, date != null, s.points > POINTS_SUCCES, !!cache)}<b>${cache ? "Trophée secret" : esc(nomDuSucces(s.nom, p.joueur.genre))}</b>
         <small>${cache ? `« ${esc(s.indice!)} »` : esc(s.description)}</small><small class="points-succes">${date ? dateCourte(date) : `+${s.points} pts`}</small></div>`; }).join("")}</div>
     </section>`;
 }
@@ -691,7 +710,7 @@ function ongletAccueil(p: Partie): string {
 function ongletJoueur(p: Partie): string {
   const vues = `<div class="vues-joueur" role="tablist">
     <button role="tab" aria-selected="${!parcoursOuvert}" class="${parcoursOuvert ? "" : "actif"}" data-action="fiche-joueur">Fiche</button>
-    <button role="tab" aria-selected="${parcoursOuvert}" class="${parcoursOuvert ? "actif" : ""}" data-action="parcours">Parcours et succès</button></div>`;
+    <button role="tab" aria-selected="${parcoursOuvert}" class="${parcoursOuvert ? "actif" : ""}" data-action="parcours">Parcours et succès${pastilleTalents(p)}</button></div>`;
   if (parcoursOuvert) return `${ficheJoueur(p)}${vues}<div class="page-parcours">${ecranParcours(p)}</div>`;
   return `${ficheJoueur(p)}${vues}
   ${blocBlessure(p)}
@@ -2445,7 +2464,7 @@ function ecranPartie(p: Partie): string {
     </div>
     <nav class="navigation">
       ${nav(onglet === "accueil", "onglet", 'data-onglet="accueil"', `Accueil${nonLusTotal(p) ? ` <span class="pastille-nombre">${nonLusTotal(p)}</span>` : ""}`, "✉")}
-      ${nav(onglet === "joueur", "onglet", 'data-onglet="joueur"', "Joueur", "☺")}
+      ${nav(onglet === "joueur", "onglet", 'data-onglet="joueur"', `Joueur${pastilleTalents(p)}`, "☺")}
       ${nav(onglet === "entrainement", "onglet", 'data-onglet="entrainement"', `<span class="libelle-long">Entraînement</span><span class="libelle-court">Entraîn.</span>`, "◷")}
       ${nav(onglet === "tournois", "onglet", 'data-onglet="tournois"', "Tournois", "◎")}
       <div class="titre-nav">Club</div>
@@ -2709,6 +2728,7 @@ function surClic(ev: Event) {
       onglet = "joueur"; parcoursOuvert = true;
       if (el.dataset.theme) themeOuvert = el.dataset.theme as ThemeParcours;
       return rendre();
+    case "renforcer-atout": return agir(() => renforcerAtout(p, el.dataset.atout as Atout));
     case "fiche-joueur": parcoursOuvert = false; return rendre();
     case "onglet": parcoursOuvert = false; onglet = el.dataset.onglet as Onglet; message = null; limiteTournois = PAS_TOURNOIS; return rendre();
     case "plus-tournois": limiteTournois += PAS_TOURNOIS; return rendre();

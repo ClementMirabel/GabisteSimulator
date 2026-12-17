@@ -33,7 +33,9 @@ export const avantagePointsCles = (moi: Attributs, lui: Attributs) =>
   borne(((moi.sangFroid - moyenne(moi)) - (lui.sangFroid - moyenne(lui))) / 25);
 
 /** une baisse de confiance pèse plus ou moins selon le sang-froid (50 : telle quelle) */
-const poidsDesBaisses = (sangFroid: number) => Math.max(0.5, Math.min(1.5, 1.5 - sangFroid / 100));
+const poidsDesBaisses = (sangFroid: number) => Math.max(0.1, Math.min(1.5, 1.5 - sangFroid / 100));
+/** le sang-froid qui donne des baisses plus petites de cette part (talent « Tête froide ») */
+export const sangFroidRenforce = (sangFroid: number, part: number) => 100 * (1.5 - poidsDesBaisses(sangFroid) * (1 - part));
 
 /** ce qu'un point change à la confiance : `points` se termine par ce point */
 export function confianceApres(avant: number, points: string, sangFroid: number): number {

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { attributsUniformes } from "./attributs";
 import { avancerSemaine, definirProgramme, inscriptionConseillee, nouvellePartie } from "./partie";
-import { POINTS_PALIERS } from "./parcours";
 import { PROFIL_D7 } from "./scenarios";
 import { effetDuMatch, succesDebloques, type ContexteSucces, type MatchDuJoueur } from "./succes";
 
@@ -83,7 +82,6 @@ describe("points des succès", () => {
     for (let s = 0; s < 16; s++) { if (s % 2 === 0) p = inscriptionConseillee(p); p = avancerSemaine(p); }
     expect((p.succes ?? []).length).toBeGreaterThan(0);
     const points = (p.succes ?? []).reduce((a, x) => a + SUCCES.find(s => s.id === x.id)!.points, 0);
-    const paliers = Object.values(p.paliers!).flatMap(dates => dates!.map((_, i) => POINTS_PALIERS[i])).reduce((a: number, x) => a + x, 0);
-    expect(p.etat.points).toBe(((p.etat.niveau ?? 1) - 1) * 5 + points + paliers);
+    expect(p.etat.points).toBe(((p.etat.niveau ?? 1) - 1) * 5 + points);
   }, 90000);
 });

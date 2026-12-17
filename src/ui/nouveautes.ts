@@ -5,6 +5,14 @@ export const VERSION = version;
 
 export const NOUVEAUTES: readonly { version: string; date: string; points: readonly string[] }[] = [
   {
+    version: "0.17.0", date: "décembre 2026",
+    points: [
+      "Les talents : chaque palier du parcours renforce un talent à choisir parmi deux (Endurant ou Grands jours, Tueur ou Tête froide…). Douze talents en tout, et les paliers déjà gagnés comptent.",
+      "Les paliers ne donnent donc plus de points à placer. S'il te restait 1 à 4 points, ils sont arrondis à 5.",
+      "L'étagère des trophées prend le style des badges : une icône par exploit, en argent ou en or pour les plus durs.",
+    ],
+  },
+  {
     version: "0.16.0", date: "décembre 2026",
     points: ["Le mini-terrain : pendant tes matchs, chaque point se joue vu de dessus. Le volant voyage selon ton plan de jeu, et les échanges s'allongent en fin de set."],
   },
