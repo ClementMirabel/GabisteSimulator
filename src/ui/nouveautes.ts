@@ -5,6 +5,12 @@ export const VERSION = version;
 
 export const NOUVEAUTES: readonly { version: string; date: string; points: readonly string[] }[] = [
   {
+    version: "0.14.0", date: "décembre 2026",
+    points: [
+      "Plus de vie à l'écran : le score bascule à chaque point, la carte bat sur un volant de set ou de match, la jauge de chances glisse, les victoires se fêtent et un changement de classement se voit. Rien ne bouge si ton appareil demande de réduire les animations.",
+      "Avant un match et aux pauses, tes stats du moment : ce que la fatigue et le moral leur retirent ou leur apportent. La fatigue touche d'abord le physique, puis quelques coups au hasard ; ton plan de jeu et les conseils en tiennent compte."],
+  },
+  {
     version: "0.13.0", date: "décembre 2026",
     points: [
       "Les tournois par équipes se jouent match par match : les tiens point par point, avec plan de jeu, énergie et conseils, comme en tournoi et en interclubs.",

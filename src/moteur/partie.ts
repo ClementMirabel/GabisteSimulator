@@ -82,6 +82,7 @@ import {
 } from "./agenda.ts";
 import { EXPERIENCE_DE_DEPART, effetStress, pressionDuTour, pressionInterclubs, ressentiPression } from "./stress.ts";
 import { volantsDeMatchSauves } from "./recit.ts";
+import { statsDuMoment, type StatsDuMoment } from "./statsdumoment.ts";
 import { avantagePointsCles, confianceDuMatch } from "./mental.ts";
 import { CURSEURS_PLAN, EFFORTS, PLAN_NEUTRE, SEUILS_REPERAGE, attributsConnus, bonusPlan, cibleDuPlan, coacher, conseilDuBanc, effortDuPlan, ficheAdversaire, habitudeDe, habitudesPrises, reactionAdverse, sensationDuPlan, type Habitudes, type PlanDeJeu, type Reperage } from "./coaching.ts";
 import { QUALIFIES_FINALE, pointsDesConcurrents, rangAuCircuit } from "./circuitJeunes.ts";
@@ -3650,10 +3651,17 @@ export function adversairesDuProchainMatch(p: Partie): { nom: string; cote: numb
   return adv.noms.map((nom, n) => ({ nom, cote: adv.cotes[n], genre: adv.noms.length === 1 ? p.joueur.genre : genres[n] }));
 }
 
+/** les stats du joueur en ce moment (forme entamée par les matchs du jour, moral), dans cette discipline */
+export function statsEnMatch(p: Partie, d: Discipline): StatsDuMoment {
+  const date = (p.journee ?? p.journeeIC ?? p.journeeEquipes)?.date ?? p.date;
+  return statsDuMoment(p.etat.attributs, { matin: lireForme(p.etat.forme).forme, forme: formeDuMoment(p), reference: formeDeReference(date), moral: effetMatch(p.motivation ?? MOTIVATION_DEPART), d, cle: `${p.graine}|${date}` });
+}
+const attributsEnMatch = (p: Partie, d: Discipline) => statsEnMatch(p, d).attributs;
+
 /** effet d'un plan de jeu contre des adversaires, en points de cote (en double : le ciblage, et un poids moindre du plan) */
 function effetDuPlan(p: Partie, plan: PlanDeJeu, adv: { nom: string; cote: number; genre: Genre }[], d: Discipline, habitudes: Habitudes = {}): number {
   const visee = cibleDuPlan(plan, adv.map(a => ficheAdversaire(a.nom, a.cote, a.genre, d)), adv.map(a => a.cote));
-  return Math.round((bonusPlan(plan, p.etat.attributs, visee.lui, habitudes) + effortDuPlan(plan).points) * (d === "simple" ? 1 : POIDS_PLAN_DOUBLE)
+  return Math.round((bonusPlan(plan, attributsEnMatch(p, d), visee.lui, habitudes) + effortDuPlan(plan).points) * (d === "simple" ? 1 : POIDS_PLAN_DOUBLE)
     + visee.bonus * (visee.bonus > 0 ? 1 - habitudeDe(habitudes, "cible", plan.cible ?? 0) : 1));
 }
 
@@ -4117,7 +4125,7 @@ export function jeuxLus(p: Partie): Habitudes {
   const lui = cibleDuPlan(PLAN_NEUTRE, c.adversaires.map(a => ficheAdversaire(a.nom, a.cote, a.genre, c.d)), c.adversaires.map(a => a.cote)).lui;
   return Object.fromEntries(Object.entries(habitudesDuMatch(c, c.enCours.plans)).filter(([cle]) => {
     const curseur = CURSEURS_PLAN.find(x => cle.startsWith(x));
-    return curseur && bonusPlan({ ...PLAN_NEUTRE, [curseur]: cle.endsWith("+") ? 2 : -2 }, p.etat.attributs, lui) > 0;
+    return curseur && bonusPlan({ ...PLAN_NEUTRE, [curseur]: cle.endsWith("+") ? 2 : -2 }, attributsEnMatch(p, c.d), lui) > 0;
   }));
 }
 
@@ -4127,20 +4135,20 @@ function jouerEtapeDuMatch(p: Partie, c: ContexteMatch, m: MatchEnCours, plan: P
   const n = m.plans.length + 1;
   const h = creerHasard(Math.floor(aleaDeCle(`${c.cle}|etape${n}|${CURSEURS_PLAN.map(x => plan[x]).join("")}${plan.cible ?? 0}${plan.effort ? `e${plan.effort}` : ""}`) * 2 ** 31));
   const suite = jouerEtape(h, m, avecBonus(c.proba, effetDuPlan(p, plan, c.adversaires, c.d, habitudesDuMatch(c, m.plans)), c.d), plan,
-    { d: c.d, sangFroid: p.etat.attributs.sangFroid, pointsCles: avantagePointsCles(p.etat.attributs, visee.lui) * (c.d === "simple" ? 1 : POIDS_PLAN_DOUBLE) });
+    { d: c.d, sangFroid: p.etat.attributs.sangFroid, pointsCles: avantagePointsCles(attributsEnMatch(p, c.d), visee.lui) * (c.d === "simple" ? 1 : POIDS_PLAN_DOUBLE) });
   const q: Partie = { ...p, planDeJeu: { ...plan } };
   if (matchFini(suite)) return terminerMatch(q, suite);
   const habitudes = habitudesDuMatch(c, suite.plans);
-  suite.reaction = reactionAdverse(plan, habitudes, p.etat.attributs, visee.lui, c.adversaires.length > 1);
+  suite.reaction = reactionAdverse(plan, habitudes, attributsEnMatch(p, c.d), visee.lui, c.adversaires.length > 1);
   // en plein set : le joueur sent si son plan fonctionne
   if (suite.sets.length === m.sets.length) {
-    suite.sensation = sensationDuPlan(plan, p.etat.attributs, visee.lui, `${c.cle}|${n}`, habitudesDuMatch(c, m.plans));
+    suite.sensation = sensationDuPlan(plan, attributsEnMatch(p, c.d), visee.lui, `${c.cle}|${n}`, habitudesDuMatch(c, m.plans));
     if (!c.conseilALaPause) return avecMatchEnCours(q, suite);
   }
   // entre deux sets : on lui dit ce qu'on a vu de l'un des adversaires
   const cible = c.adversaires[Math.floor(aleaDeCle(`${c.cle}|cible${n}`) * c.adversaires.length)];
   const info = ficheAdversaireIC(p, cible.nom, cible.cote, cible.genre, c.d);
-  const coaching = { ...coacher(c.coach, info.fiche, p.etat.attributs, plan, info.connus, `${c.cle}|coaching${n}`, cible.genre, c.adversaires.length > 1 ? cible.nom : undefined, habitudes), adversaire: cible.nom };
+  const coaching = { ...coacher(c.coach, info.fiche, attributsEnMatch(p, c.d), plan, info.connus, `${c.cle}|coaching${n}`, cible.genre, c.adversaires.length > 1 ? cible.nom : undefined, habitudes), adversaire: cible.nom };
   return avecMatchEnCours(reperer(q, [], { nom: cible.nom, attribut: coaching.revele }), { ...suite, coaching });
 }
 

@@ -997,6 +997,42 @@ button.placer:disabled { background: var(--surface-2); color: var(--discret); }
 .confiance.bas::before { background: #d4a017; }
 #a-composer { display: grid; gap: 0.6rem; margin-bottom: 1rem; scroll-margin-top: 4.5rem; }
 .a-composer { margin: 0; padding: 0.6rem 0.8rem; background: var(--accent-doux); border-left: 4px solid var(--accent); border-radius: var(--rayon); }
+/* ---------------------------------------------------------------- animations des moments forts (voir animations.ts) */
+.en-direct .points.bascule { animation: bascule 0.16s ease-out; transform-origin: 50% 0; }
+@keyframes bascule { from { transform: perspective(12rem) rotateX(-80deg); filter: brightness(1.8); } }
+.en-direct.volant-decisif { animation: battement 0.95s ease-in-out infinite; }
+.en-direct.volant-de-match { --battement: 14px; }
+@keyframes battement { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 35% { box-shadow: 0 0 var(--battement, 8px) 2px var(--accent); } }
+.jauge-chances { position: relative; }
+.jauge-chances .ecart-chances { position: absolute; top: 0.1rem; padding: 0 0.4rem; font-style: normal; line-height: 1.1rem; border-radius: 999px; color: #fff; white-space: nowrap; }
+.jauge-chances .ecart-chances.plus { background: #1f7a43; }
+.jauge-chances .ecart-chances.moins { background: #7a4a00; }
+.calque-animation { position: fixed; inset: 0; z-index: 60; overflow: hidden; pointer-events: none; }
+.calque-animation.pluie > span { position: absolute; top: 0; will-change: transform; }
+.calque-animation.pluie .icone-volant { width: 1em; height: 1em; }
+.changement-classement { display: grid; justify-items: center; align-items: start; padding-top: 5rem; }
+.carte-changement { display: grid; gap: 0.5rem; justify-items: center; padding: 0.8rem 1.4rem; background: var(--surface); color: var(--texte); border: 2px solid var(--bordure); border-radius: 10px; box-shadow: 0 12px 40px rgb(0 0 0 / 0.4); animation: carte-passe 3.7s both; }
+.carte-changement.monte { border-color: #d4a017; }
+.carte-changement > div { display: flex; flex-wrap: wrap; gap: 1.2rem; justify-content: center; }
+.change { display: grid; grid-template-columns: auto auto; align-items: center; gap: 0.1rem 0.4rem; }
+.change small { grid-column: 1 / -1; text-align: center; color: var(--discret); }
+.change i { font-style: normal; font-size: 0.8rem; }
+.retournement { display: grid; perspective: 20rem; }
+.retournement > span { grid-area: 1 / 1; backface-visibility: hidden; }
+.retournement .badge-classement { font-size: 1.5rem; min-width: 3.6rem; padding: 0.2rem 0.6rem; }
+.retournement .ancien { animation: part 0.45s 0.7s ease-in both; }
+.retournement .nouveau { animation: vient 0.5s 1.1s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes part { to { transform: rotateY(90deg); } }
+@keyframes vient { from { transform: rotateY(-90deg); } }
+@keyframes carte-passe { 0% { opacity: 0; transform: translateY(-1rem); } 8%, 88% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-0.5rem); } }
+@media (prefers-reduced-motion: reduce) { .calque-animation { display: none; } .en-direct, .en-direct * { animation: none !important; } }
+.stats-moment { margin: 0.5rem 0; padding: 0.4rem 0.6rem; border: 1px solid var(--bordure); border-radius: var(--rayon); font-size: 0.85rem; }
+.stats-moment summary { cursor: pointer; }
+.stats-moment .attributs-reperage { margin-top: 0.4rem; }
+.stats-moment small { min-height: 0.9rem; font-size: 0.68rem; font-weight: 700; line-height: 0.9rem; }
+.stats-moment small.baisse { color: var(--ko); }
+.stats-moment small.hausse { color: var(--ok); }
+.stats-moment ul { margin: 0.3rem 0 0; padding-left: 1rem; font-size: 0.78rem; }
 .jeu-lu { display: block; font-size: 0.66rem; font-weight: 700; color: var(--accent); }
 .reaction-adverse { margin: 0.4rem 0; padding: 0.4rem 0.6rem; font-size: 0.85rem; background: var(--surface-2); border-left: 3px solid var(--accent); border-radius: var(--rayon); }
 .conseil { display: block; font-size: 0.66rem; color: var(--accent); }
