@@ -89,4 +89,24 @@ describe("brûlage dans une partie", () => {
       .filter(r => r.jouee && r.matchs?.some(m => m.joueurs.some(c => c.includes("joueur"))));
     expect(p.compteurIC?.rencontres[poule.equipeGab] ?? 0).toBe(jouees.length);
   }, 60000);
+
+  it("la veille d'une rencontre, le temps n'avance pas tant que la composition n'est pas validée", async () => {
+    const { avancerJour, avancerJusquAuLundi, compositionAFaire } = await import("./partie");
+    let p = partie();
+    p = { ...p, capitanat: p.equipe };
+    const { rencontre } = prochaineRencontreCapitaine(p)!;
+    const veille = plusJours(rencontre.date, -1);
+    p = jusquA(p, veille);
+    expect(compositionAFaire(p)).toMatchObject({ type: "interclubs", aRefaire: false });
+    expect(avancerJour(p)).toBe(p);
+    expect(avancerJusquAuLundi(p).date).toBe(veille);
+    const compo = compositionProposeeIC(p, rencontre.id);
+    const q = definirCompositionIC(p, rencontre.id, compo);
+    expect(compositionAFaire(q)).toBeNull();
+    expect(avancerJour(q).date).toBe(rencontre.date);
+    // un joueur aligné se blesse entre-temps : la composition est à refaire, et celle proposée tient
+    const blesse = Object.values(compo).flat().find(id => id && id !== "joueur")!;
+    const r = { ...q, blessuresMembres: [{ id: blesse, debut: p.date, fin: plusJours(p.date, 20), nom: "entorse" }] } as unknown as Partie;
+    if (!candidatsIC(r, rencontre.id).some(x => x.id === blesse)) expect(compositionAFaire(r)).toMatchObject({ aRefaire: true });
+  }, 60000);
 });

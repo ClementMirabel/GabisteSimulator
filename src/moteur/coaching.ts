@@ -215,6 +215,18 @@ export function attributsConnus(fiche: FicheAdversaire, connaissance: number, re
 /** la vision du jeu d'un coéquipier (0-1), d'après son niveau : un N lit mieux le jeu qu'un D */
 export const visionDe = (cote: number) => Math.max(0.35, Math.min(0.95, 0.35 + (cote - 1000) / 3000));
 
+/** en dessous de cette vision du jeu, un coéquipier encourage mais ne conseille pas */
+export const VISION_POUR_CONSEILLER = 0.5;
+/**
+ * le banc d'une équipe : celui qui lit le mieux le jeu parle, et les autres l'aident à voir juste ;
+ * null si personne n'a une assez bonne vision du jeu
+ */
+export function conseilDuBanc(banc: readonly { nom: string; cote: number }[]): { nom: string; cote: number; vision: number } | null {
+  const lucides = banc.filter(x => visionDe(x.cote) >= VISION_POUR_CONSEILLER).sort((a, b) => b.cote - a.cote);
+  if (!lucides.length) return null;
+  return { ...lucides[0], vision: Math.min(0.95, 1 - lucides.reduce((r, x) => r * (1 - visionDe(x.cote)), 1)) };
+}
+
 /** ce que le joueur voit tout seul, d'après sa lecture du jeu */
 export const visionPropre = (moi: Attributs) => Math.max(0.25, Math.min(0.9, moi.lectureJeu / 100));
 
@@ -249,14 +261,14 @@ export interface Coaching {
  * utile), et conseille le changement de curseur qui rapporterait le plus
  */
 export function coacher(
-  coach: { nom: string; cote: number } | null, fiche: FicheAdversaire, moi: Attributs, plan: PlanDeJeu, dejaConnus: Set<Attribut>, cle: string, genre: Genre = "homme",
+  coach: { nom: string; cote: number; vision?: number } | null, fiche: FicheAdversaire, moi: Attributs, plan: PlanDeJeu, dejaConnus: Set<Attribut>, cle: string, genre: Genre = "homme",
   /** en double : de qui l'on parle */
   nomVise?: string,
   /** ce à quoi l'adversaire s'est habitué : le coéquipier en tient compte */
   habitudes: Habitudes = {},
 ): Coaching {
   // personne au bord du terrain : c'est au joueur de lire le jeu
-  const vision = coach ? visionDe(coach.cote) : visionPropre(moi);
+  const vision = coach ? coach.vision ?? visionDe(coach.cote) : visionPropre(moi);
   const juste = aleaDeCle(`${cle}|lecture`) < vision;
   const inconnus = ATTRIBUTS.filter(x => !dejaConnus.has(x));
   const parFaiblesse = [...(inconnus.length ? inconnus : ATTRIBUTS)].sort((x, y) => fiche.attributs[x] - fiche.attributs[y]);

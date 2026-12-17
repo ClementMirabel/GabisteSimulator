@@ -1,5 +1,6 @@
 /** Sauvegarde de la partie dans le navigateur (localStorage). */
 import { ANCIENS_CRENEAUX } from "../moteur/club.ts";
+import { debutSaison } from "../moteur/calendrier.ts";
 import { completerCalendrier, tirerTalents, type Partie } from "../moteur/partie.ts";
 import { POINTS_PAR_NIVEAU } from "../moteur/progression.ts";
 import { SUCCES } from "../moteur/succes.ts";
@@ -26,6 +27,17 @@ function migrerCreneaux(p: Partie): void {
   for (const m of p.effectif) m.creneaux = maj(m.creneaux);
 }
 
+/**
+ * jusqu'à la 0.12.0, les soirées et stages acceptés une saison restaient acceptés la suivante : on ne
+ * garde que ceux que le joueur a acceptés cette saison
+ */
+function migrerAgenda(p: Partie): void {
+  if (!p.agenda || !(p.saison ?? 0)) return;
+  const acceptes = new Set((p.messages ?? []).flatMap(m => (m.date >= debutSaison(p.saison) && m.reponse === "oui"
+    && (m.action?.type === "evenement" || m.action?.type === "stage") ? [m.action.id] : [])));
+  p.agenda = { evenements: p.agenda.evenements.filter(id => acceptes.has(id)), stages: p.agenda.stages.filter(id => acceptes.has(id)) };
+}
+
 const CLE = "gabiste-simulateur:partie";
 /** la sauvegarde telle qu'elle était au dernier chargement réussi : de quoi revenir en arrière */
 const CLE_SECOURS = "gabiste-simulateur:partie:secours";
@@ -42,6 +54,7 @@ function lire(brut: string): Partie {
   // les parties commencées avant les talents en reçoivent, tirés de leur graine
   p.etat.talents ??= tirerTalents(p.graine);
   migrerPoints(p);
+  migrerAgenda(p);
   return completerCalendrier(p);
 }
 

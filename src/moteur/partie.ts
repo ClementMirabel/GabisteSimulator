@@ -31,7 +31,7 @@ import { ajusterCotes, pointsMatchDouble, pointsMatchSimple, type Cotes } from "
 import { ETAT_FORME_REPOS, ajouterCharge, avancerJour as avancerJourForme, chargeSeance, lireForme, type LectureForme } from "./forme.ts";
 import {
   FORMATS_EQUIPE, MATCHS_PAR_RENCONTRE, rencontresParJour, surDeuxJours, composerAuto, compositionConforme, equipeAdverse as equipeAdverseEquipes, equipeReelle, erreurComposition, genresManquants, simulerTournoiEquipes,
-  type BilanTournoiEquipes, type Composition, type EquipeTournoi, type FormatEquipe, type RencontreTournoiEquipes,
+  type BilanTournoiEquipes, type Composition, type EquipeTournoi, type FormatEquipe, type MatchEquipe, type RencontreTournoiEquipes,
 } from "./equipes.ts";
 import { creerHasard, entier, gaussienne, type Hasard } from "./hasard.ts";
 import { DISCIPLINES, POIDS_DISCIPLINES, classementDeCote, coteDeNote, formeDeReference, niveauJoueur, noteDiscipline, probaVictoire, type Discipline } from "./niveau.ts";
@@ -83,13 +83,14 @@ import {
 import { EXPERIENCE_DE_DEPART, effetStress, pressionDuTour, pressionInterclubs, ressentiPression } from "./stress.ts";
 import { volantsDeMatchSauves } from "./recit.ts";
 import { avantagePointsCles, confianceDuMatch } from "./mental.ts";
-import { CURSEURS_PLAN, EFFORTS, PLAN_NEUTRE, SEUILS_REPERAGE, attributsConnus, bonusPlan, cibleDuPlan, coacher, effortDuPlan, ficheAdversaire, habitudeDe, habitudesPrises, reactionAdverse, sensationDuPlan, type Habitudes, type PlanDeJeu, type Reperage } from "./coaching.ts";
+import { CURSEURS_PLAN, EFFORTS, PLAN_NEUTRE, SEUILS_REPERAGE, attributsConnus, bonusPlan, cibleDuPlan, coacher, conseilDuBanc, effortDuPlan, ficheAdversaire, habitudeDe, habitudesPrises, reactionAdverse, sensationDuPlan, type Habitudes, type PlanDeJeu, type Reperage } from "./coaching.ts";
 import { QUALIFIES_FINALE, pointsDesConcurrents, rangAuCircuit } from "./circuitJeunes.ts";
 import { ageDeDepart, attributsDuProfil, enPartiels, parametresDuJoueur, periodesPartiels, type Profil } from "./profils.ts";
 import {
   CODES_IC, ID_JOUEUR, alignerComposition, bilanInterclubs, erreurCompositionIC, suiteDuCalendrier, type CompositionIC, composer, composerPourGagner, pointsDuMatch, sansMutesEnTrop, tempsDeJeuDansLaPoule, genererInterclubs, jouerRencontres, nomEquipe, type Aligne, type MatchIC, type BilanEquipeIC, type CodeMatch, type CodeMatchIC, type Interclubs,
   type PouleIC, type RencontreIC, weekendsInterclubsRegionaux,
   classementPoule as classementPouleIC,
+  bonusPaire,
 } from "./interclubs.ts";
 import { DEPARTEMENTS_AURA, INTENSITE_MATCH, SECONDES_PAR_POINT, TAILLES_SOIREE, composerTableau, facteurRecuperation, genererInscrit, simulerTableau, type ConfigTableau, type Inscrit, type JoueurInscrit, type MatchJoue, type ResultatTournoi } from "./tournoi.ts";
 
@@ -269,6 +270,13 @@ export interface JourneeEquipes {
   revele: number;
   /** jour du tournoi en cours : 0 les poules, 1 le tableau final du lendemain */
   jour?: 0 | 1;
+  /** la rencontre en cours : nombre de ses matchs déjà joués (absent : elle n'a pas commencé) */
+  matchsReveles?: number;
+  /** les matchs que le joueur a joués point par point (« rencontre|code ») : ses sets, et l'énergie mise */
+  matchsJoues?: Record<string, { sets: [number, number][]; effort: number }>;
+  /** le match du joueur en train de se jouer, et le dernier qu'il a joué point par point (« rencontre|code ») */
+  matchEnCours?: MatchEnCours;
+  dernierMatch?: MatchEnCours & { cle: string };
 }
 
 /** une journée de compétition est en cours (tournoi, interclubs, tournoi par équipes) : le temps ne file pas */
@@ -1396,7 +1404,44 @@ function preparerJourneeEquipes(p: Partie): { partie: Partie; seances: SeancePro
 export function bilanJourneeEquipes(p: Partie): BilanTournoiEquipes | null {
   const j = p.journeeEquipes, t = j && tournoiDe(p, j.tournoiId);
   if (!j || !t?.parEquipes) return null;
-  return simulerTournoiEquipes(creerHasard(j.hasard), j.equipes, t.parEquipes.format, k => j.compositions[k] ?? undefined);
+  return simulerTournoiEquipes(creerHasard(j.hasard), j.equipes, t.parEquipes.format, k => j.compositions[k] ?? undefined, (k, code) => j.matchsJoues?.[`${k}|${code}`]?.sets);
+}
+
+const matchDuJoueurEquipes = (m: MatchEquipe) => m.joueurs[0].some(x => x.id === ID_JOUEUR);
+
+/** la rencontre de l'équipe du joueur en cours : ses matchs dans l'ordre, ceux déjà joués, et le prochain du joueur */
+export function rencontreEnCoursEquipes(p: Partie): { index: number; rencontre: RencontreTournoiEquipes; reveles: number; mien: { index: number; match: MatchEquipe } | null } | null {
+  const j = p.journeeEquipes;
+  if (!j || j.matchsReveles == null) return null;
+  const rencontre = bilanJourneeEquipes(p)?.rencontres[j.revele];
+  if (!rencontre) return null;
+  const i = rencontre.matchs.findIndex((m, k) => k >= j.matchsReveles! && matchDuJoueurEquipes(m) && m.joueurs[1].length > 0);
+  return { index: j.revele, rencontre, reveles: j.matchsReveles, mien: i >= 0 ? { index: i, match: rencontre.matchs[i] } : null };
+}
+
+/** l'équipe entre sur le terrain, avec la composition du joueur s'il est capitaine : les matchs se jouent un par un */
+export function commencerRencontreEquipes(p: Partie, composition?: Composition): Partie {
+  const j = p.journeeEquipes, prochaine = prochaineRencontreEquipes(p);
+  if (!j || !prochaine || j.matchsReveles != null) return p;
+  verifierCompositionDuJour(p, prochaine, composition);
+  const compositions = [...j.compositions];
+  compositions[j.revele] = composition ?? null;
+  return { ...p, journeeEquipes: { ...j, compositions, matchsReveles: 0 } };
+}
+
+function verifierCompositionDuJour(p: Partie, prochaine: NonNullable<ReturnType<typeof prochaineRencontreEquipes>>, composition?: Composition): void {
+  if (!composition) return;
+  if (!prochaine.capitaine) throw new Error("Seul le capitaine fixe la composition.");
+  const erreur = erreurComposition(tournoiDe(p, p.journeeEquipes!.tournoiId)!.parEquipes!.format, prochaine.nous, composition);
+  if (erreur) throw new Error(erreur);
+}
+
+/** le match suivant de la rencontre (celui d'un coéquipier) ; `jusquAuMien` : tous ceux qui précèdent le prochain match du joueur */
+export function matchSuivantEquipes(p: Partie, jusquAuMien = false): Partie {
+  const x = rencontreEnCoursEquipes(p);
+  if (!x || p.journeeEquipes!.matchEnCours) return p;
+  const fin = x.mien?.index ?? x.rencontre.matchs.length;
+  return { ...p, journeeEquipes: { ...p.journeeEquipes!, matchsReveles: jusquAuMien ? fin : Math.min(fin, x.reveles + 1) } };
 }
 
 /** la prochaine rencontre de l'équipe du joueur (adversaire connu), ou null si la journée est finie */
@@ -1411,18 +1456,22 @@ export function prochaineRencontreEquipes(p: Partie): { index: number; rencontre
   return { index: j.revele, rencontre: b.rencontres[j.revele], nous, capitaine: e?.capitaine === "joueur", composition };
 }
 
-/** la rencontre suivante se joue, avec la composition du joueur s'il est capitaine ; la dernière termine la journée */
+/**
+ * la rencontre suivante se joue (ou se termine, si elle a commencé), avec la composition du joueur s'il
+ * est capitaine ; la dernière termine la journée
+ */
 export function jouerRencontreDuJourEquipes(p: Partie, composition?: Composition): Partie {
+  // un match commencé va au bout
+  if (p.journeeEquipes?.matchEnCours) p = finirMatch(p);
   const j = p.journeeEquipes, t = j && tournoiDe(p, j.tournoiId), prochaine = prochaineRencontreEquipes(p);
   if (!j || !t?.parEquipes || !prochaine) return p;
-  if (composition) {
-    if (!prochaine.capitaine) throw new Error("Seul le capitaine fixe la composition.");
-    const erreur = erreurComposition(t.parEquipes.format, prochaine.nous, composition);
-    if (erreur) throw new Error(erreur);
-  }
   const compositions = [...j.compositions];
-  compositions[j.revele] = composition ?? null;
-  const q = { ...p, journeeEquipes: { ...j, compositions, revele: j.revele + 1 } };
+  // la rencontre commencée garde sa composition
+  if (j.matchsReveles == null) {
+    verifierCompositionDuJour(p, prochaine, composition);
+    compositions[j.revele] = composition ?? null;
+  }
+  const q = { ...p, journeeEquipes: { ...j, compositions, revele: j.revele + 1, matchsReveles: undefined } };
   const b = bilanJourneeEquipes(q)!;
   if (q.journeeEquipes.revele >= b.rencontres.length) return terminerJourneeEquipes(q);
   // fin des poules, qualifiée pour le tableau final du lendemain : la journée s'arrête là
@@ -1433,10 +1482,10 @@ export function jouerRencontreDuJourEquipes(p: Partie, composition?: Composition
 function finirPremierJourEquipes(p: Partie): Partie {
   const j = p.journeeEquipes!, b = bilanJourneeEquipes(p)!, t = tournoiDe(p, j.tournoiId)!;
   const poules = b.rencontres.filter(r => r.jour === 0);
-  const seances = poules.flatMap(r => r.matchs.filter(m => m.joueurs[0].some(x => x.id === ID_JOUEUR)).map(m => ({ id: "match-competition", duree: 35, discipline: m.discipline })));
+  const seances = poules.flatMap((r, k) => r.matchs.filter(matchDuJoueurEquipes).map(m => ({ id: "match-competition", duree: Math.round(35 * (j.matchsJoues?.[`${k}|${m.libelle}`]?.effort ?? 1)), discipline: m.discipline })));
   const gagnees = poules.filter(r => r.victoire).length;
   const q: Partie = {
-    ...p, journeeEquipes: { ...j, revele: poules.length, jour: 1, date: plusJours(j.date, 1) },
+    ...p, journeeEquipes: { ...j, revele: poules.length, matchsReveles: undefined, dernierMatch: undefined, jour: 1, date: plusJours(j.date, 1) },
     journal: [...p.journal, { date: p.date, type: "tournoi", texte: `${libelleTournoi(t)} : fin des poules (${gagnees} rencontre${gagnees > 1 ? "s" : ""} gagnée${gagnees > 1 ? "s" : ""} sur ${poules.length}), l'équipe est qualifiée pour le tableau final de demain.` }],
   };
   return finirJour(q, seances);
@@ -1444,13 +1493,14 @@ function finirPremierJourEquipes(p: Partie): Partie {
 
 /** la fin de la journée par équipes : les rencontres restantes se jouent avec la composition de la journée */
 export function terminerJourneeEquipes(p: Partie): Partie {
+  if (p.journeeEquipes?.matchEnCours) p = finirMatch(p);
   const j = p.journeeEquipes, b = bilanJourneeEquipes(p), t = j && tournoiDe(p, j.tournoiId);
   if (!j || !b || !t?.parEquipes) return p;
   // le premier jour d'un tournoi sur deux jours, qualifiée : on s'arrête à la fin des poules
   if ((j.jour ?? 0) === 0 && b.rencontres.some(r => r.jour === 1)) return finirPremierJourEquipes(p);
   const e = (p.equipesTournoi ?? []).find(x => x.tournoiId === j.tournoiId);
   const coequipiers = (e?.coequipiers ?? []).map(id => membreDe(p, id)).filter((m): m is MembreClub => !!m);
-  const { partie, seances } = appliquerTournoiEquipes({ ...p, journeeEquipes: null }, t, t.parEquipes.format, b, coequipiers, j.jour ?? 0);
+  const { partie, seances } = appliquerTournoiEquipes({ ...p, journeeEquipes: null }, t, t.parEquipes.format, b, coequipiers, j.jour ?? 0, j.matchsJoues);
   return finirJour(partie, seances);
 }
 
@@ -1458,9 +1508,9 @@ export function terminerJourneeEquipes(p: Partie): Partie {
  * le bilan d'une journée par équipes : résultats rencontre par rencontre, points de cote des matchs
  * du joueur, liens resserrés avec les coéquipiers
  */
-function appliquerTournoiEquipes(p: Partie, t: Tournoi, format: FormatEquipe, bilan: BilanTournoiEquipes, coequipiers: MembreClub[], jour: 0 | 1 = 0): { partie: Partie; seances: SeanceProgrammee[] } {
+function appliquerTournoiEquipes(p: Partie, t: Tournoi, format: FormatEquipe, bilan: BilanTournoiEquipes, coequipiers: MembreClub[], jour: 0 | 1 = 0, joues: JourneeEquipes["matchsJoues"] = {}): { partie: Partie; seances: SeanceProgrammee[] } {
   // les matchs du joueur, par discipline, avec leurs points de cote
-  const mesMatchs = bilan.rencontres.flatMap(r => r.matchs.filter(m => m.joueurs[0].some(j => j.id === ID_JOUEUR)).map(m => ({ r, m })));
+  const mesMatchs = bilan.rencontres.flatMap((r, k) => r.matchs.filter(matchDuJoueurEquipes).map(m => ({ r, m, effort: joues[`${k}|${m.libelle}`]?.effort ?? 1 })));
   const forme = Math.round(lireForme(p.etat.forme).forme);
   const points: Partial<Cotes> = {};
   const lignes = mesMatchs.map(({ r, m }) => {
@@ -1511,11 +1561,13 @@ function appliquerTournoiEquipes(p: Partie, t: Tournoi, format: FormatEquipe, bi
     matchsSaison: Object.fromEntries(DISCIPLINES.map(d => [d, p.matchsSaison[d] + lignes.filter(l => l.d === d).length])) as Record<Discipline, number>,
     motivation: borneMotivation((p.motivation ?? MOTIVATION_DEPART) + motivationDeLaJournee(lignes.map(l => l.ligne.victoire), bilan.stade)),
   };
+  // les adversaires affrontés se dévoilent un peu plus
+  suite = reperer(suite, mesMatchs.flatMap(({ m }) => m.joueurs[1].map(x => x.nom)));
   // une journée en équipe rapproche
   suite = rapprocher(suite, coequipiers.map(m => ({ id: m.id, gain: 6 })), p.date);
   // la charge du jour : les matchs joués aujourd'hui (ceux de la veille ont pesé sur la veille)
-  const duJour = mesMatchs.map(({ r }, i) => ({ r, l: lignes[i] })).filter(x => x.r.jour === jour);
-  return { partie: suite, seances: duJour.map(({ l }) => ({ id: "match-competition", duree: 35, discipline: l.d })) };
+  const duJour = mesMatchs.map(({ r, effort }, i) => ({ r, effort, l: lignes[i] })).filter(x => x.r.jour === jour);
+  return { partie: suite, seances: duJour.map(({ l, effort }) => ({ id: "match-competition", duree: Math.round(35 * effort), discipline: l.d })) };
 }
 
 export function desinscrire(p: Partie, tournoiId: string): Partie {
@@ -2196,8 +2248,8 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
  * terminerJournee.
  */
 export function avancerJour(p: Partie): Partie {
-  // une invitation d'un entraîneur attend une réponse : on ne continue pas sans
-  if (p.terminee || enJournee(p) || invitationEnAttente(p)) return p;
+  // une invitation d'un entraîneur attend une réponse, ou le capitaine doit sa composition : on ne continue pas sans
+  if (p.terminee || enJournee(p) || enAttente(p)) return p;
   const avecTirages = effectuerTirages(traiterInscriptions(p));
   const blesse = joueurBlesseLe(avecTirages, p.date);
   const forfait = blesse ? planDuJour(avecTirages, p.date).tableau : undefined;
@@ -2227,9 +2279,9 @@ export function avancerJusquAuTournoi(p: Partie): Partie {
   // rien de prévu : on ne bouge pas (sinon on filerait jusqu'à la fin de la saison)
   if (!cible) return p;
   let partie = p;
-  while (partie.date < cible && !partie.terminee && !enJournee(partie) && !invitationEnAttente(partie)) partie = avancerJour(partie);
+  while (partie.date < cible && !partie.terminee && !enJournee(partie) && !enAttente(partie)) partie = avancerJour(partie);
   // le matin du jour de match : la journée commence s'il joue (tableau, ou aligné en interclubs)
-  if (partie.date === cible && !enJournee(partie) && !invitationEnAttente(partie)
+  if (partie.date === cible && !enJournee(partie) && !enAttente(partie)
     && (planDuJour(partie, cible).tableau || planDuJour(partie, cible).equipes || matchsICDuJoueur(partie, cible).length)) partie = avancerJour(partie);
   return partie;
 }
@@ -2844,8 +2896,17 @@ export function pressionDuProchainMatch(p: Partie): { effet: number; texte: stri
     const effet = effetStress({ sangFroid, experience: exp.interclubs, domicile: r.domicile }, pressionInterclubs(r.division), "interclubs");
     return { effet, ...ressentiPression(effet), raison: `interclubs ${r.division}${r.domicile ? ", à domicile" : ""}` };
   }
+  const x = rencontreEnCoursEquipes(p);
+  if (x) {
+    const effet = stressEnEquipe(p, x.rencontre);
+    return { effet, ...ressentiPression(effet), raison: `${x.rencontre.tour.toLowerCase()}, par équipes` };
+  }
   return null;
 }
+
+/** la pression d'une rencontre de tournoi par équipes : celle du même tour en tournoi */
+const stressEnEquipe = (p: Partie, r: RencontreTournoiEquipes) =>
+  effetStress({ sangFroid: p.etat.attributs.sangFroid, experience: experienceDuJoueur(p).tournoi }, pressionDuTour(r.tour.toLowerCase()));
 
 /** malus de niveau le lendemain d'un verre (fatigue, sommeil écourté), en points de cote */
 export const MALUS_VERRE_VEILLE = -30;
@@ -2932,13 +2993,54 @@ export function candidatsIC(p: Partie, rencontreId: string): Aligne[] {
   return [...disponiblesIC(p, r.date).filter(m => m.equipe === equipe), ...joueur];
 }
 
-/** la composition affichée au capitaine : la sienne, ou celle que proposerait un capitaine d'après les cotes */
+/**
+ * ce que le joueur capitaine doit faire avant que le temps n'avance : la composition de la rencontre
+ * d'interclubs ou du tournoi par équipes du lendemain (ou du jour), si elle manque ou ne tient plus
+ * (un joueur blessé entre-temps). Rien si aucune composition n'est possible : l'équipe fera avec.
+ */
+export function compositionAFaire(p: Partie): { type: "interclubs"; rencontre: RencontreIC; compo: CompositionIC; aRefaire: boolean } | { type: "equipes"; tournoi: Tournoi; compo: Composition; aRefaire: boolean } | null {
+  if (p.terminee || enJournee(p)) return null;
+  const demain = plusJours(p.date, 1);
+  const prochaine = prochaineRencontreCapitaine(p);
+  if (prochaine && prochaine.rencontre.date <= demain) {
+    const { poule, rencontre } = prochaine, codes = poule.codes ?? CODES_IC, candidats = candidatsIC(p, rencontre.id);
+    const choisie = p.compositionsIC?.[rencontre.id];
+    if (!choisie || erreurCompositionIC(codes, candidats, choisie)) {
+      const compo = compositionProposeeIC(p, rencontre.id);
+      if (Object.values(compo).some(ids => ids?.length) && !erreurCompositionIC(codes, candidats, compo)) return { type: "interclubs", rencontre, compo, aRefaire: !!choisie };
+    }
+  }
+  for (const e of p.equipesTournoi ?? []) {
+    const t = tournoiDe(p, e.tournoiId);
+    if (e.capitaine !== "joueur" || !t?.parEquipes || t.date < p.date || t.date > demain) continue;
+    const joueurs = joueursDeLEquipe(p, t.id), format = t.parEquipes.format;
+    if (e.composition && !erreurComposition(format, joueurs, e.composition)) continue;
+    const compo = composerAuto(format, joueurs);
+    if (!erreurComposition(format, joueurs, compo)) return { type: "equipes", tournoi: t, compo, aRefaire: !!e.composition };
+  }
+  return null;
+}
+
+/** une action obligatoire attend le joueur : le temps n'avance pas */
+const enAttente = (p: Partie): boolean => !!invitationEnAttente(p) || !!compositionAFaire(p);
+
+/** pour les simulations : le capitaine valide la composition proposée */
+function composerAutomatiquement(p: Partie): Partie {
+  for (let i = 0; i < 4; i++) {
+    const a = compositionAFaire(p);
+    if (!a) return p;
+    p = a.type === "interclubs" ? definirCompositionIC(p, a.rencontre.id, a.compo) : definirCompositionEquipe(p, a.tournoi.id, a.compo);
+  }
+  return p;
+}
+
+/** la composition affichée au capitaine : la sienne si elle tient toujours, ou celle que proposerait un capitaine d'après les cotes */
 export function compositionProposeeIC(p: Partie, rencontreId: string): CompositionIC {
   const choisie = p.compositionsIC?.[rencontreId];
-  if (choisie) return choisie;
   const poule = p.capitanat != null ? pouleDeLEquipe(p, p.capitanat) : undefined;
   const r = poule?.rencontres.find(x => x.id === rencontreId);
-  if (!poule || !r) return {};
+  if (!poule || !r) return choisie ?? {};
+  if (choisie && !erreurCompositionIC(poule.codes ?? CODES_IC, candidatsIC(p, rencontreId), choisie)) return choisie;
   const nous = sansMutesEnTrop(candidatsIC(p, rencontreId));
   const gab = poule.equipes.find(e => e.gab === p.capitanat)!;
   const adverse = poule.equipes.find(e => e.id === (r.domicile === gab.id ? r.exterieur : r.domicile))!;
@@ -3285,7 +3387,7 @@ function motivationDuJour(p: Partie, date: string, forme: number, niveauxGagnes:
 
 /** un jour de plus, en jouant d'un bloc la journée de tournoi ou d'interclubs en cours (simulations, tests) */
 export const avancerJourAuto = (p: Partie): Partie =>
-  p.journee ? terminerJournee(p) : p.journeeIC ? terminerJourneeIC(p) : p.journeeEquipes ? terminerJourneeEquipes(p) : avancerJour(repondreInvitationAuto(p));
+  p.journee ? terminerJournee(p) : p.journeeIC ? terminerJourneeIC(p) : p.journeeEquipes ? terminerJourneeEquipes(p) : avancerJour(composerAutomatiquement(repondreInvitationAuto(p)));
 
 /** événements qui méritent qu'on s'arrête : sélection, objectif, classement, créneau, fin de saison, tirage */
 const TYPES_MAJEURS: readonly TypeEvenement[] = ["objectif", "classement", "creneau", "saison", "tirage", "blessure"];
@@ -3309,7 +3411,7 @@ export function evenementsMajeurs(avant: Partie, apres: Partie): { journal: Even
 export function avancerJusquAuLundi(p: Partie): Partie {
   let partie = p;
   do {
-    if (partie.terminee || enJournee(partie) || invitationEnAttente(partie)) return partie;
+    if (partie.terminee || enJournee(partie) || enAttente(partie)) return partie;
     const avant = partie;
     partie = avancerJour(partie);
     const majeurs = evenementsMajeurs(avant, partie);
@@ -3897,7 +3999,9 @@ interface ContexteMatch {
   /** en double et en mixte */
   partenaire?: string;
   /** qui conseille entre les sets ; null : personne, le joueur se débrouille */
-  coach: { nom: string; cote: number } | null;
+  coach: { nom: string; cote: number; vision?: number } | null;
+  /** le banc est à fond derrière lui (tournoi par équipes) : on le conseille aussi à la pause, en plein set */
+  conseilALaPause?: boolean;
   /** le match en cours, s'il a commencé */
   enCours?: MatchEnCours;
 }
@@ -3919,6 +4023,7 @@ export function contexteMatch(p: Partie): ContexteMatch | null {
       enCours: j.matchEnCours,
     };
   }
+  if (p.journeeEquipes) return contexteMatchEquipes(p);
   const j = p.journeeIC, mc = j?.matchEnCours, prochain = mc ?? prochainMatchICDuJoueur(p);
   const x = j && prochain ? matchICDuJoueur(j, prochain.rencontre, prochain.code) : null;
   if (!j || !x) return null;
@@ -3936,15 +4041,44 @@ export function contexteMatch(p: Partie): ContexteMatch | null {
   };
 }
 
+/** le match du joueur dans la rencontre en cours d'un tournoi par équipes */
+function contexteMatchEquipes(p: Partie): ContexteMatch | null {
+  const j = p.journeeEquipes!, x = rencontreEnCoursEquipes(p);
+  if (!x?.mien) return null;
+  const m = x.mien.match, d = m.discipline, [nous, eux] = m.joueurs;
+  const moy = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  // le joueur à son niveau du moment (forme, verre de la veille, moral, pression du tour) ; les autres à leur niveau du jour
+  const niveauMoi = alignementJoueur(p, j.date, formeDuMoment(p)).niveau[d] + stressEnEquipe(p, x.rencontre);
+  const camp = moy(nous.map(a => (a.id === ID_JOUEUR ? niveauMoi : a.niveau[d]))) + bonusPaire(nous);
+  const surLeTerrain = new Set(nous.map(a => a.id));
+  // au bord du terrain : les coéquipiers qui ne jouent pas ce match ; si personne n'y lit bien le jeu, son partenaire
+  const meilleure = (a: Aligne) => ({ nom: a.nom, cote: Math.max(...DISCIPLINES.map(y => a.cotes[y])) });
+  const banc = conseilDuBanc(j.equipes[0].joueurs.filter(a => !surLeTerrain.has(a.id)).map(meilleure));
+  const partenaire = nous.find(a => a.id !== ID_JOUEUR);
+  return {
+    cle: `${p.graine}|${j.date}|${j.tournoiId}|${x.index}|${m.libelle}`, d, proba: probaVictoire(camp, moy(eux.map(a => a.niveau[d])) + bonusPaire(eux), d),
+    adversaires: eux.map(a => ({ nom: a.nom, cote: a.cotes[d], genre: a.genre })), partenaire: partenaire?.nom,
+    coach: banc ?? (partenaire ? meilleure(partenaire) : null), conseilALaPause: !!banc, enCours: j.matchEnCours,
+  };
+}
+
 /** les chances de gagner le match en cours (d'après le score) ou le prochain, sans compter l'effet du plan */
 export function chancesDuMatch(p: Partie): number | null {
   const c = contexteMatch(p);
   return c && (c.enCours ? chancesActuelles(c.proba, c.enCours) : c.proba);
 }
 
+/** les matchs du joueur déjà terminés aujourd'hui dans un tournoi par équipes */
+function matchsFaitsEquipes(p: Partie): { minutes: number; effort: number }[] {
+  const j = p.journeeEquipes!;
+  return (bilanJourneeEquipes(p)?.rencontres ?? []).flatMap((r, k) => (r.jour !== (j.jour ?? 0) || k > j.revele ? []
+    : r.matchs.filter((m, i) => matchDuJoueurEquipes(m) && (k < j.revele || i < (j.matchsReveles ?? 0)))
+      .map(m => ({ minutes: (m.sets.reduce((s, x) => s + x.a + x.b, 0) * SECONDES_PAR_POINT) / 60, effort: j.matchsJoues?.[`${k}|${m.libelle}`]?.effort ?? 1 }))));
+}
+
 /** la charge des matchs que le joueur a déjà terminés aujourd'hui (UA) */
 function chargeDesMatchs(p: Partie): number {
-  const faits = p.journee ? p.journee.resultat.matchs.slice(0, p.journee.revele).filter(estMatchDuJoueur).map(m => ({ minutes: m.duree, effort: m.effort ?? 1 })) : p.journeeIC?.depenses ?? [];
+  const faits = p.journeeEquipes ? matchsFaitsEquipes(p) : p.journee ? p.journee.resultat.matchs.slice(0, p.journee.revele).filter(estMatchDuJoueur).map(m => ({ minutes: m.duree, effort: m.effort ?? 1 })) : p.journeeIC?.depenses ?? [];
   return faits.reduce((s, m) => s + m.minutes * m.effort * INTENSITE_MATCH, 0);
 }
 /** sa forme du matin, entamée par cette charge ; une bonne récupération l'atténue */
@@ -3999,7 +4133,10 @@ function jouerEtapeDuMatch(p: Partie, c: ContexteMatch, m: MatchEnCours, plan: P
   const habitudes = habitudesDuMatch(c, suite.plans);
   suite.reaction = reactionAdverse(plan, habitudes, p.etat.attributs, visee.lui, c.adversaires.length > 1);
   // en plein set : le joueur sent si son plan fonctionne
-  if (suite.sets.length === m.sets.length) return avecMatchEnCours(q, { ...suite, sensation: sensationDuPlan(plan, p.etat.attributs, visee.lui, `${c.cle}|${n}`, habitudesDuMatch(c, m.plans)) });
+  if (suite.sets.length === m.sets.length) {
+    suite.sensation = sensationDuPlan(plan, p.etat.attributs, visee.lui, `${c.cle}|${n}`, habitudesDuMatch(c, m.plans));
+    if (!c.conseilALaPause) return avecMatchEnCours(q, suite);
+  }
   // entre deux sets : on lui dit ce qu'on a vu de l'un des adversaires
   const cible = c.adversaires[Math.floor(aleaDeCle(`${c.cle}|cible${n}`) * c.adversaires.length)];
   const info = ficheAdversaireIC(p, cible.nom, cible.cote, cible.genre, c.d);
@@ -4009,6 +4146,7 @@ function jouerEtapeDuMatch(p: Partie, c: ContexteMatch, m: MatchEnCours, plan: P
 
 function avecMatchEnCours(p: Partie, m: MatchEnCours): Partie {
   if (p.journee) return { ...p, journee: { ...p.journee, matchEnCours: m } };
+  if (p.journeeEquipes) return { ...p, journeeEquipes: { ...p.journeeEquipes, matchEnCours: m } };
   return { ...p, journeeIC: { ...p.journeeIC!, matchEnCours: { ...p.journeeIC!.matchEnCours!, ...m } } };
 }
 
@@ -4028,6 +4166,17 @@ function succesDuMatch(p: Partie, m: MatchEnCours): { partie: Partie; match: Mat
 /** le match est fini : son score prend sa place dans le tableau, ou dans la rencontre */
 function terminerMatch(avant: Partie, fini: MatchEnCours): Partie {
   const { partie: p, match: m } = succesDuMatch(avant, fini);
+  if (p.journeeEquipes) {
+    // la rencontre se rejoue à l'identique, avec le score de ce match ; les curseurs reviennent au centre
+    const j = p.journeeEquipes, x = rencontreEnCoursEquipes(p)!, cle = `${x.index}|${x.mien!.match.libelle}`;
+    return {
+      ...p, planDeJeu: undefined,
+      journeeEquipes: {
+        ...j, matchsJoues: { ...(j.matchsJoues ?? {}), [cle]: { sets: m.sets, effort: effortMoyen(m) } },
+        matchsReveles: x.mien!.index + 1, matchEnCours: undefined, dernierMatch: { ...m, cle },
+      },
+    };
+  }
   if (p.journeeIC) {
     const j = p.journeeIC, mc = { ...j.matchEnCours!, ...m };
     const depenses = [...(j.depenses ?? []), { minutes: (pointsJoues(m) * SECONDES_PAR_POINT) / 60, effort: effortMoyen(m) }];
@@ -4042,10 +4191,14 @@ function terminerMatch(avant: Partie, fini: MatchEnCours): Partie {
   return jouerProchainMatch({ ...p, planDeJeu: undefined, journee: { ...j, resultat, rejeu: { ...rejeu, joueur }, matchEnCours: undefined, dernierMatch: m } });
 }
 
+/** le match du joueur en train de se jouer, et le dernier joué point par point, quelle que soit la compétition */
+export const matchEnCoursDe = (p: Partie): MatchEnCours | undefined => p.journee?.matchEnCours ?? p.journeeEquipes?.matchEnCours ?? p.journeeIC?.matchEnCours;
+export const dernierMatchDe = (p: Partie): MatchEnCours | undefined => p.journee?.dernierMatch ?? p.journeeEquipes?.dernierMatch ?? p.journeeIC?.dernierMatch;
+
 /** le joueur entre sur le terrain pour son prochain match, avec son plan de jeu : il joue jusqu'à la première pause */
 export function commencerMatch(p: Partie, plan: PlanDeJeu = p.planDeJeu ?? PLAN_NEUTRE): Partie {
-  if (p.journee?.matchEnCours || p.journeeIC?.matchEnCours) return p;
-  let q = p;
+  if (matchEnCoursDe(p)) return p;
+  let q = matchSuivantEquipes(p, true);
   const prochain = prochainMatchICDuJoueur(p);
   // les matchs qui le précèdent se jouent d'abord
   if (p.journeeIC && prochain) q = { ...p, journeeIC: { ...p.journeeIC, revele: prochain.index, matchEnCours: { rencontre: prochain.rencontre, code: prochain.code, sets: [], plans: [] } } };
@@ -4063,7 +4216,7 @@ export function continuerMatch(p: Partie, plan: PlanDeJeu): Partie {
 
 /** la fin du match d'un coup, avec le même plan (le match entier s'il n'a pas commencé) */
 export function finirMatch(p: Partie, plan: PlanDeJeu = p.planDeJeu ?? PLAN_NEUTRE): Partie {
-  const enCours = (x: Partie) => x.journee?.matchEnCours ?? x.journeeIC?.matchEnCours;
+  const enCours = matchEnCoursDe;
   let q = enCours(p) ? p : commencerMatch(p, plan);
   // un match dure trois sets au plus, de deux étapes chacun
   for (let i = 0; i < 6 && enCours(q); i++) q = continuerMatch(q, plan);

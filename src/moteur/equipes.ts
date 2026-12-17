@@ -198,10 +198,11 @@ export interface MatchEquipe {
 /**
  * une rencontre entre deux équipes, sur leurs compositions (celle du
  * capitaine, ou la meilleure possible) ; à égalité de matchs, les sets puis
- * les points départagent
+ * les points départagent. `joues` : les sets d'un match déjà joué point par
+ * point par le joueur (ceux de l'équipe a d'abord)
  */
 export function jouerRencontreEquipes(
-  h: Hasard, a: readonly Aligne[], b: readonly Aligne[], format: FormatEquipe, compoA?: Composition, compoB?: Composition,
+  h: Hasard, a: readonly Aligne[], b: readonly Aligne[], format: FormatEquipe, compoA?: Composition, compoB?: Composition, joues?: (code: string) => SetJoue[] | undefined,
 ): { matchs: MatchEquipe[]; score: [number, number]; vainqueur: 0 | 1 } {
   const [ca, cb] = [compoA ?? composerAuto(format, a), compoB ?? composerAuto(format, b)];
   const de = (equipe: readonly Aligne[], ids: string[]) => ids.map(id => equipe.find(j => j.id === id)!).filter(Boolean);
@@ -210,6 +211,8 @@ export function jouerRencontreEquipes(
     // un match qu'une équipe ne peut pas présenter est perdu
     if (!nous.length || !eux.length) return { libelle: place.code, discipline: d, joueurs: [nous, eux], sets: [], vainqueur: nous.length ? 0 : 1 };
     const p = probaVictoire(moyenne(nous.map(j => j.niveau[d])) + bonusPaire(nous) + gaussienne(h, 0, 50), moyenne(eux.map(j => j.niveau[d])) + bonusPaire(eux) + gaussienne(h, 0, 50), d);
+    const deja = joues?.(place.code);
+    if (deja) return { libelle: place.code, discipline: d, joueurs: [nous, eux], sets: deja, vainqueur: deja.filter(s => s.a > s.b).length === 2 ? 0 : 1 };
     const { vainqueur, sets } = tirerMatch(h, p);
     return { libelle: place.code, discipline: d, joueurs: [nous, eux], sets, vainqueur: vainqueur === "a" ? 0 : 1 };
   });
@@ -358,9 +361,10 @@ export function rencontresParJour(equipes: number): [number, number] {
  * `compoNous(k)` : la composition choisie pour la k-ième rencontre de l'équipe
  * du joueur (sinon celle de la journée). Les tirages ne dépendent que de ce qui
  * précède : rejouer avec une composition de plus ne change pas les rencontres
- * déjà jouées.
+ * déjà jouées. `joues(k, code)` : les sets d'un match de cette rencontre que
+ * le joueur a joué point par point (les siens d'abord).
  */
-export function simulerTournoiEquipes(h: Hasard, equipes: readonly EquipeTournoi[], format: FormatEquipe, compoNous?: (k: number) => Composition | undefined): BilanTournoiEquipes {
+export function simulerTournoiEquipes(h: Hasard, equipes: readonly EquipeTournoi[], format: FormatEquipe, compoNous?: (k: number) => Composition | undefined, joues?: (k: number, code: string) => [number, number][] | undefined): BilanTournoiEquipes {
   // une poule unique pour un petit tableau ; sinon un nombre de poules en puissance de 2, pour un tableau final complet (deux qualifiés par poule)
   const unique = !surDeuxJours(equipes.length);
   let nPoules = unique ? 1 : 2;
@@ -372,7 +376,11 @@ export function simulerTournoiEquipes(h: Hasard, equipes: readonly EquipeTournoi
   const compos = new Map(equipes.map(e => [e.id, e.composition ?? composerAuto(format, e.joueurs)]));
   const miennes: RencontreTournoiEquipes[] = [];
   const compoDe = (e: EquipeTournoi) => (e.id === equipes[0].id ? compoNous?.(miennes.length) : undefined) ?? compos.get(e.id);
-  const jouer = (a: EquipeTournoi, b: EquipeTournoi) => jouerRencontreEquipes(h, a.joueurs, b.joueurs, format, compoDe(a), compoDe(b));
+  const jouer = (a: EquipeTournoi, b: EquipeTournoi) => {
+    const enA = a.id === equipes[0].id, k = miennes.length;
+    const imposes = enA || b.id === equipes[0].id ? (code: string) => joues?.(k, code)?.map(([moi, eux]) => (enA ? { a: moi, b: eux } : { a: eux, b: moi })) : undefined;
+    return jouerRencontreEquipes(h, a.joueurs, b.joueurs, format, compoDe(a), compoDe(b), imposes);
+  };
   const noter = (tour: string, a: EquipeTournoi, b: EquipeTournoi, r: ReturnType<typeof jouerRencontreEquipes>) => {
     const jour: 0 | 1 = tour === "Poule" ? 0 : 1;
     if (a.id === equipes[0].id) miennes.push({ tour, jour, adversaire: b.nom, adversaireJoueurs: b.joueurs, matchs: r.matchs, score: r.score, victoire: r.vainqueur === 0 });

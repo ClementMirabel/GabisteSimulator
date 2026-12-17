@@ -163,6 +163,57 @@ describe("tournois par équipes dans une partie", () => {
     expect(p.date > t.date).toBe(true);
   }, 90000);
 
+  it("une rencontre se joue match par match : les siens point par point, la fatigue s'accumule, le score suit", async () => {
+    const { commencerRencontreEquipes, matchSuivantEquipes, rencontreEnCoursEquipes, commencerMatch, continuerMatch, finirMatch, formeDuMoment, matchEnCoursDe, contexteMatch } = await import("./partie");
+    let p = partie();
+    const t = p.calendrier.find(x => x.parEquipes && x.date > "2026-10-20" && x.series.includes("D7") && x.distance < 60)!;
+    p = jusquA(p, ouvertureInscriptions(t));
+    const tous = Object.fromEntries(p.effectif.filter(m => !m.jeune).map(m => [m.id, { affinite: 80, seances: 10, matchs: 0 }]));
+    p = { ...p, relations: { ...p.relations, ...tous } };
+    const libres = coequipiersPossibles(p, t);
+    const amis = genresManquants(t.parEquipes!.format, "homme")[0].reduce<typeof libres>((acc, g) => [...acc, libres.find(m => m.genre === g && !acc.includes(m))!], []);
+    p = avancerJour(jusquA(monterEquipe(p, t.id, amis.map(m => m.id)), t.date));
+    const premiere = prochaineRencontreEquipes(p)!;
+    p = commencerRencontreEquipes(p, premiere.composition);
+    const forme = formeDuMoment(p);
+    while (rencontreEnCoursEquipes(p)!.mien) {
+      const { index } = rencontreEnCoursEquipes(p)!.mien!;
+      p = matchSuivantEquipes(p, true);
+      expect(rencontreEnCoursEquipes(p)!.reveles).toBe(index);
+      const avant = rencontreEnCoursEquipes(p)!.rencontre.matchs.slice(0, index);
+      p = commencerMatch(p);
+      const mc = matchEnCoursDe(p)!;
+      expect(mc.sets).toHaveLength(0);
+      // à la pause, le banc conseille s'il y a quelqu'un pour bien lire le jeu
+      expect(!!mc.coaching).toBe(!!contexteMatch(p)!.conseilALaPause);
+      p = finirMatch(continuerMatch(p, mc.plans[0]));
+      const x = rencontreEnCoursEquipes(p)!;
+      expect(x.reveles).toBe(index + 1);
+      expect(x.rencontre.matchs[index].sets.map(s => [s.a, s.b])).toEqual(p.journeeEquipes!.dernierMatch!.sets);
+      expect(x.rencontre.matchs.slice(0, index)).toEqual(avant);
+    }
+    expect(formeDuMoment(p)).toBeLessThan(forme);
+    while (rencontreEnCoursEquipes(p)!.reveles < rencontreEnCoursEquipes(p)!.rencontre.matchs.length) p = matchSuivantEquipes(p);
+    const finie = rencontreEnCoursEquipes(p)!.rencontre;
+    p = jouerRencontreDuJourEquipes(p);
+    expect(bilanJourneeEquipes(p)!.rencontres[0]).toEqual(finie);
+    // en plein match, finir toute la journée : le match va au bout et les résultats tombent
+    p = commencerMatch(commencerRencontreEquipes(p));
+    while (p.journeeEquipes) p = avancerJourAuto(p);
+    const ligne = p.resultats.find(r => r.date === t.date && r.rencontres?.length)!;
+    expect(ligne.rencontres![0].score).toEqual(finie.score);
+  }, 90000);
+
+  it("le banc conseille s'il lit bien le jeu, et voit plus juste à plusieurs", async () => {
+    const { conseilDuBanc, visionDe } = await import("./coaching");
+    expect(conseilDuBanc([])).toBeNull();
+    expect(conseilDuBanc([{ nom: "A", cote: 1100 }])).toBeNull();
+    const seul = conseilDuBanc([{ nom: "A", cote: 1800 }])!, deux = conseilDuBanc([{ nom: "A", cote: 1800 }, { nom: "B", cote: 1900 }])!;
+    expect(seul.vision).toBeCloseTo(visionDe(1800), 5);
+    expect(deux.nom).toBe("B");
+    expect(deux.vision).toBeGreaterThan(visionDe(1900));
+  });
+
   it("un ami monte son équipe et invite le joueur ; accepter l'inscrit dans l'équipe de l'ami", () => {
     let p = partie();
     // tous les adultes de l'effectif l'apprécient : un ami finit par l'inviter

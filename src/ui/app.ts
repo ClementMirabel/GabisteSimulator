@@ -20,7 +20,7 @@ import { DISCIPLINES, FORME_DE_REFERENCE, SEUILS_COTE, classementDeCote, formeDe
 import type { Cotes } from "../moteur/cote.ts";
 import {
   avancerJour, avancerJusquAuTournoi, etatSondage, voterSondage, estTournoiDuDeplacement, autresPoules, mouvementsDeDivision, candidatsIC, compositionProposeeIC, coequipiersPossibles, definirCompositionEquipe, definirCompositionIC, prochaineRencontreCapitaine, equipeAuTournoi, joueursDeLEquipe, monterEquipe, quitterEquipe, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
-  lectureForme, lireFil, modifiable, etatSelection, commencerMatch, continuerMatch, finirMatch, contexteMatch, chancesDuMatch, choixEffort, confianceDuJoueur, jeuxLus, formeDuMoment, adversairesDuProchainMatch, complementariteAvec, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
+  lectureForme, lireFil, modifiable, etatSelection, commencerMatch, continuerMatch, finirMatch, contexteMatch, chancesDuMatch, choixEffort, compositionAFaire, matchEnCoursDe, dernierMatchDe, rencontreEnCoursEquipes, commencerRencontreEquipes, matchSuivantEquipes, confianceDuJoueur, jeuxLus, formeDuMoment, adversairesDuProchainMatch, complementariteAvec, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
   conflitsInterclubs, pressionDuProchainMatch, categorieJeune, placerPointJoueur, incarnerMembre, membresIncarnables, attributsDeDepart, classementCircuitJeunes, ficheAdversaireIC, tableauxDeTournoi, rencontreAVenir,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
@@ -31,7 +31,7 @@ import { libelleTete, type MatchJoue, type Participant } from "../moteur/tournoi
 import { SUCCES, nomDuSucces } from "../moteur/succes.ts";
 import { CHANCE_PARTENAIRE_AU_CHOIX, ECART_PAR_POINT_EXIGE, SEUIL_PARTENAIRE, SYNERGIE_AU_CHOIX, libelleCreneau, synergie } from "../moteur/relations.ts";
 import { classementsMembre, type MembreClub } from "../moteur/effectif.ts";
-import { FORMATS_EQUIPE, composerAuto, type Composition, type PlaceCompo, type RencontreTournoiEquipes } from "../moteur/equipes.ts";
+import { FORMATS_EQUIPE, composerAuto, type Composition, type MatchEquipe, type PlaceCompo, type RencontreTournoiEquipes } from "../moteur/equipes.ts";
 import { CODES_IC, placesIC, pointsDuMatch, type Aligne, type CompositionIC, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
 import { ressentiConfiance } from "../moteur/mental.ts";
 import { commentaireDuPoint, recitDuMatch } from "../moteur/recit.ts";
@@ -1564,6 +1564,22 @@ function carteCompositionCapitaine(p: Partie): string {
   </section>`;
 }
 
+/** capitaine, la veille d'une compétition : la composition à valider avant de continuer */
+function carteCompositionObligatoire(p: Partie): string {
+  const a = compositionAFaire(p);
+  if (!a) return "";
+  const quand = (date: string) => (date === p.date ? "aujourd'hui" : "demain");
+  const alerte = `<p class="a-composer" role="status"><b>${a.aRefaire ? "Ta composition ne tient plus (un joueur n'est plus disponible, ou l'ordre des cotes a changé)." : "Capitaine, l'équipe attend ta composition."}</b> Valide-la pour continuer.</p>`;
+  if (a.type === "interclubs") return `<div id="a-composer">${alerte}${carteCompositionCapitaine(p)}</div>`;
+  const t = a.tournoi, info = FORMATS_EQUIPE[t.parEquipes!.format];
+  return `<div id="a-composer">${alerte}<section class="carte">
+    <h2>Capitaine · ${esc(libelleTournoi(t))}</h2>
+    <p class="discret">Tournoi par équipes ${quand(t.date)} : ${info.description}. Deux matchs par joueur au plus, pas deux fois la même paire. Tu pourras l'adapter avant chaque rencontre.</p>
+    ${editeurComposition(info.places, joueursDeLEquipe(p, t.id), a.compo, t.id)}
+    <div class="lt-actions"><button class="principal" data-action="composer-equipe" data-tournoi="${t.id}">Valider la composition</button></div>
+  </section></div>`;
+}
+
 /** la phase en cours d'une division en deux phases */
 function phaseIC(poule: PouleIC, gab: string): string {
   if (poule.groupes) return poule.groupes.montee.includes(gab) ? "Phase 2 · poule de montée · " : "Phase 2 · poule de maintien · ";
@@ -1885,8 +1901,8 @@ function jouerEnDirect(p: Partie, suite: () => Partie) {
     enregistrer(q);
   } catch (e) { return agir(() => { throw e; }); }
   const [moi, eux] = campsDuMatch(p);
-  const avant = p.journee?.matchEnCours ?? p.journeeIC?.matchEnCours;
-  const apres = q.journee?.matchEnCours ?? q.journeeIC?.matchEnCours ?? q.journee?.dernierMatch ?? q.journeeIC?.dernierMatch;
+  const avant = matchEnCoursDe(p);
+  const apres = matchEnCoursDe(q) ?? dernierMatchDe(q);
   const carte = racine.querySelector<HTMLElement>(".prochain-match");
   message = null;
   if (!apres?.deroules || !carte || matchMedia("(prefers-reduced-motion: reduce)").matches) return sauver(q);
@@ -2124,6 +2140,8 @@ function ecranJourneeEquipes(p: Partie): string {
   const bilan = bilanJourneeEquipes(p)!;
   const jouees = bilan.rencontres.slice(0, j.revele);
   const prochaine = prochaineRencontreEquipes(p);
+  const enCours = rencontreEnCoursEquipes(p);
+  if (enCours) return ecranRencontreEquipes(p, enCours, jouees);
   const carte = prochaine ? `<section class="carte prochaine-rencontre">
       <h2>${esc(prochaine.rencontre.tour)} · contre ${esc(prochaine.rencontre.adversaire)}</h2>
       <h3 class="titre-section">L'équipe adverse</h3>
@@ -2135,7 +2153,8 @@ function ecranJourneeEquipes(p: Partie): string {
            <p class="discret">Deux matchs au plus par joueur, jamais la même paire deux fois. Adapte-la à l'équipe d'en face.</p>
            ${editeurComposition(FORMATS_EQUIPE[format].places, prochaine.nous, prochaine.composition, "equipes-jour")}`
         : `<p class="discret">Ton capitaine a fait la composition : ${FORMATS_EQUIPE[format].places.map(pl => `${pl.code} ${(prochaine.composition[pl.code] ?? []).map(id => (id === "joueur" ? "toi" : esc(nomComplet(prochaine.nous.find(x => x.id === id)?.nom ?? "?")))).join(" / ")}`).join(" · ")}.</p>`}
-      <div class="boutons"><button class="principal" data-action="rencontre-equipes">Jouer la rencontre</button>
+      <div class="boutons"><button class="principal" data-action="commencer-rencontre">Commencer la rencontre</button>
+        <button data-action="rencontre-equipes" title="Tous ses matchs d'un coup, sans plan de jeu">Jouer la rencontre d'un coup</button>
         <button data-action="terminer-equipes" title="Les rencontres restantes se jouent avec la composition actuelle">Jouer toute la journée</button></div>
     </section>` : "";
   return `<div class="pile">
@@ -2145,6 +2164,53 @@ function ecranJourneeEquipes(p: Partie): string {
       ${jouees.length ? tableRencontres(jouees.map(r => versRencontreAffichee(p, r))) : `<p class="discret">Première rencontre ci-dessous.</p>`}
     </section>
     ${carte}
+  </div>`;
+}
+
+/** une rencontre par équipes en cours, match par match : les siens se jouent comme en tournoi ou en interclubs */
+function ecranRencontreEquipes(p: Partie, x: NonNullable<ReturnType<typeof rencontreEnCoursEquipes>>, jouees: RencontreTournoiEquipes[]): string {
+  const j = p.journeeEquipes!, t = tournoiDe(p, j.tournoiId)!, { rencontre: r, reveles } = x;
+  const estMien = (m: MatchEquipe) => m.joueurs[0].some(a => a.id === "joueur");
+  const vus = r.matchs.slice(0, reveles), suivant = r.matchs[reveles];
+  const score = [0, 1].map(k => vus.filter(m => m.vainqueur === k).length);
+  // le dernier match qu'il a joué dans cette rencontre
+  const dernier = vus.filter(estMien).at(-1);
+  const resultatDernier = dernier ? bandeauResultat(esc(dernier.libelle), dernier.vainqueur === 0, dernier.sets.map(s => [s.a, s.b] as [number, number]),
+    dernier.joueurs[1].map(a => esc(nomTableau(a.nom))).join(" / "), "", j.dernierMatch?.cle === `${x.index}|${dernier.libelle}` ? j.dernierMatch : undefined) : "";
+  const c = contexteMatch(p);
+  const carte = j.matchEnCours ? carteMatchEnCours(p) : x.mien && c ? (() => {
+    const m = x.mien.match, d = m.discipline;
+    const camp = (k: 0 | 1, detail?: string): CampFace => ({ noms: m.joueurs[k].map(a => a.nom), classements: m.joueurs[k].map(a => classementDeCote(a.cotes[d], a.genre, d)), cotes: m.joueurs[k].map(a => a.cotes[d]), detail });
+    const cEstAMoi = suivant === m;
+    return `<div class="prochain-match">
+      ${faceAFace(`Prochain match · <b>${esc(m.libelle)}</b> · contre ${esc(r.adversaire)}`,
+        { ...camp(0, formeDuJour(p, j.date)), moi: m.joueurs[0].findIndex(a => a.id === "joueur") }, camp(1), Math.round(100 * (chancesDuMatch(p) ?? 0.5)))}
+      ${lignePression(p)}
+      <div class="fiches-reperage">${c.adversaires.map(a => ficheReperage(ficheAdversaireIC(p, a.nom, a.cote, a.genre, d))).join("")}</div>
+      ${cEstAMoi ? `${panneauEffort(p, p.planDeJeu ?? PLAN_NEUTRE)}${panneauPlan(p.planDeJeu ?? PLAN_NEUTRE, m.joueurs[1].map(a => a.nom))}${BOUTONS_DEBUT_MATCH}`
+        : `<div class="boutons"><button class="principal" data-action="match-equipes">Match suivant · ${esc(suivant.libelle)}</button><button data-action="mon-match-equipes">Passer à mon match</button></div>`}
+    </div>`;
+  })() : `<div class="prochain-match fini">
+      <div class="stade-grand">${score[0]} - ${score[1]}</div>
+      <div>${suivant ? "Tes matchs de cette rencontre sont joués, à tes coéquipiers de finir." : `Rencontre ${r.victoire ? "gagnée" : "perdue"}${score[0] === score[1] ? ", départagée aux sets et aux points" : ""}.`}</div>
+      <div class="boutons">${suivant ? `<button class="principal" data-action="match-equipes">Match suivant · ${esc(suivant.libelle)}</button><button data-action="mon-match-equipes">Voir la fin de la rencontre</button>`
+        : `<button class="principal" data-action="rencontre-equipes">Continuer</button>`}</div>
+    </div>`;
+  const noms = (m: MatchEquipe, k: 0 | 1, vu: boolean) => `<span class="${vu && m.vainqueur === k ? "gagnant" : ""} ${k === 0 && estMien(m) ? "moi" : ""}">${m.joueurs[k].map(a => esc(nomTableau(a.nom))).join(" / ")}</span>`;
+  return `<div class="journee">
+    <section class="carte entete-journee">
+      <div class="discret">${dateLongue(j.date)} · tournoi par équipes · forme du matin ${Math.round(lectureForme(p).forme)}</div>
+      <h2 class="titre-journee">${esc(libelleTournoi(t))} · ${esc(r.tour.toLowerCase())}</h2>
+    </section>
+    <div class="grille-journee">
+      <div>${resultatDernier}${carte}</div>
+      <div><section class="carte rencontre-ic">
+        <div class="tete-rencontre-ic"><span class="moi">Ton équipe</span><span class="score-rencontre">${score[0]} - ${score[1]}</span><span>${esc(r.adversaire)}</span></div>
+        <table class="matchs detail-rencontre">${r.matchs.map((m, i) => { const vu = i < reveles; return `<tr class="${estMien(m) ? "du-joueur" : ""} ${vu ? "" : "a-jouer"}"><td><b>${esc(m.libelle)}</b></td><td>${noms(m, 0, vu)}</td>
+          <td class="score-match">${vu ? (m.sets.length ? m.sets.map(s => `${s.a}-${s.b}`).join(" ") : "forfait") : "à jouer"}</td><td>${noms(m, 1, vu)}</td><td></td></tr>`; }).join("")}</table>
+      </section>
+      ${jouees.length ? `<section class="carte"><h3 class="titre-section">Rencontres déjà jouées</h3>${tableRencontres(jouees.map(y => versRencontreAffichee(p, y)))}</section>` : ""}</div>
+    </div>
   </div>`;
 }
 
@@ -2261,11 +2327,13 @@ function ecranPartie(p: Partie): string {
   // repère rapide (calculé à chaque affichage) : un tournoi inscrit ou une rencontre de son équipe à venir
   const aVenir = p.inscriptions.some(i => (tournoiDe(p, i.tournoiId)?.date ?? "") >= plusJours(p.date, -1)) || rencontreAVenir(p);
   const invitation = invitationEnAttente(p);
+  const aComposer = compositionAFaire(p);
   // le bouton Continuer, façon jeu de gestion : il avance jusqu'au prochain événement ; les autres pas dans son menu
   const continuer = fin ? "" : p.journee ? `<span class="etat-jour">Jour de tournoi</span>` : p.journeeIC ? `<span class="etat-jour">Jour d'interclubs</span>`
     : p.journeeEquipes ? `<span class="etat-jour">Tournoi par équipes</span>`
     : invitation ? `<button class="continuer" data-action="tel-ouvrir" data-canal="${invitation.canal}" data-fil="${esc(invitation.fil)}"
-        title="Une réponse est attendue avant de continuer">Répondre à ${esc(invitation.titreFil.split(" · ")[0])}</button>` : `<div class="groupe-continuer">
+        title="Une réponse est attendue avant de continuer">Répondre à ${esc(invitation.titreFil.split(" · ")[0])}</button>`
+    : aComposer ? `<button class="continuer" data-action="aller-composer" title="Capitaine, ta composition est attendue avant de continuer">Faire ma composition</button>` : `<div class="groupe-continuer">
       <button class="continuer" data-action="suivante" title="Avancer jusqu'à lundi prochain (arrêt le matin d'un jour de match ou sur un événement important)">Continuer</button>
       <details class="menu-continuer"><summary aria-label="Autres façons d'avancer">▾</summary><div>
         <button data-action="jour">Jour suivant</button>
@@ -2319,7 +2387,7 @@ function ecranPartie(p: Partie): string {
     </header>
     ${message ? `<div class="message">${esc(message)}</div>` : ""}
     ${fin ? bandeauFinDeSaison(p) : ""}
-    <main class="contenu">${contenu}</main>
+    <main class="contenu">${aComposer && onglet === "accueil" ? carteCompositionObligatoire(p) : ""}${contenu}</main>
   </div>
   </div>
   ${panneauTelephone(telephone, p.messages ?? [], p.date, actionsTelephone(p))}
@@ -2629,7 +2697,14 @@ function surClic(ev: Event) {
     case "notif-fermer": nouveauxMessages = []; return rendre();
     case "tel-repondre": return agir(() => repondre(p, el.dataset.id!, el.dataset.choix!));
     case "tel-sondage": return agir(() => voterSondage(p, el.dataset.id!, el.dataset.date!));
+    case "commencer-rencontre": {
+      const compo = prochaineRencontreEquipes(p)?.capitaine ? lireComposition("equipes-jour") : undefined;
+      return agir(() => commencerRencontreEquipes(p, compo));
+    }
+    case "match-equipes": return agir(() => matchSuivantEquipes(p));
+    case "mon-match-equipes": return agir(() => matchSuivantEquipes(p, true));
     case "rencontre-equipes": {
+      if (rencontreEnCoursEquipes(p)) return avancer(p, q => jouerRencontreDuJourEquipes(q), false);
       const prochaine = prochaineRencontreEquipes(p);
       const compo = prochaine?.capitaine ? lireComposition("equipes-jour") : undefined;
       return avancer(p, q => jouerRencontreDuJourEquipes(q, compo));
@@ -2663,6 +2738,7 @@ function surClic(ev: Event) {
       return agir(() => monterEquipe(p, t, ids));
     }
     case "quitter-equipe": return agir(() => quitterEquipe(p, t));
+    case "aller-composer": onglet = "accueil"; telephone.ouvert = false; rendre(); racine.querySelector("#a-composer")?.scrollIntoView({ block: "start" }); return;
     case "composer-equipe": return agir(() => definirCompositionEquipe(p, t, lireComposition(t)));
     case "composer-ic": {
       const rid = el.dataset.rencontre!;

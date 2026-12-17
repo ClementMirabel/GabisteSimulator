@@ -5,6 +5,15 @@ export const VERSION = version;
 
 export const NOUVEAUTES: readonly { version: string; date: string; points: readonly string[] }[] = [
   {
+    version: "0.13.0", date: "décembre 2026",
+    points: [
+      "Les tournois par équipes se jouent match par match : les tiens point par point, avec plan de jeu, énergie et conseils, comme en tournoi et en interclubs.",
+      "En équipe, le banc est à fond derrière toi : les coéquipiers qui lisent bien le jeu te conseillent aussi à la pause, en plein set.",
+      "Capitaine, le temps s'arrête la veille d'une rencontre d'interclubs ou d'un tournoi par équipes tant que ta composition n'est pas validée.",
+      "Corrigé aussi dans les parties en cours : les soirées et les stages acceptés une saison ne valent plus pour la suivante.",
+    ],
+  },
+  {
     version: "0.12.1", date: "décembre 2026",
     points: [
       "Nouveau succès, « Miraculé » : sauver au moins 3 volants de match et s'imposer, en tournoi ou en interclubs.",

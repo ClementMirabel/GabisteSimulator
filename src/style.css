@@ -995,6 +995,8 @@ button.placer:disabled { background: var(--surface-2); color: var(--discret); }
 .confiance::before { content: ""; display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-right: 0.4rem; background: var(--discret); }
 .confiance.haut::before { background: #2e9e57; }
 .confiance.bas::before { background: #d4a017; }
+#a-composer { display: grid; gap: 0.6rem; margin-bottom: 1rem; scroll-margin-top: 4.5rem; }
+.a-composer { margin: 0; padding: 0.6rem 0.8rem; background: var(--accent-doux); border-left: 4px solid var(--accent); border-radius: var(--rayon); }
 .jeu-lu { display: block; font-size: 0.66rem; font-weight: 700; color: var(--accent); }
 .reaction-adverse { margin: 0.4rem 0; padding: 0.4rem 0.6rem; font-size: 0.85rem; background: var(--surface-2); border-left: 3px solid var(--accent); border-radius: var(--rayon); }
 .conseil { display: block; font-size: 0.66rem; color: var(--accent); }
@@ -1028,6 +1030,15 @@ button.placer:disabled { background: var(--surface-2); color: var(--discret); }
 .editeur-compo tr.hierarchie-ko td { background: color-mix(in srgb, var(--ko) 12%, transparent); }
 .editeur-compo tr.hierarchie-ko .moyenne-compo { color: var(--ko); font-weight: 700; }
 .editeur-compo tr.hierarchie-ko .moyenne-compo::after { content: " ⚠ hiérarchie"; font-weight: 400; }
+/* sur téléphone : les joueurs d'une paire l'un sous l'autre, la moyenne à côté du nom du match */
+@media (max-width: 600px) {
+  .editeur-compo, .editeur-compo tbody { display: block; width: 100%; }
+  .editeur-compo tr { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem; padding: 0.45rem 0; border-bottom: 1px solid var(--bordure); }
+  .editeur-compo td { border: 0; padding: 0; grid-column: 1 / -1; }
+  .editeur-compo td:first-child { grid-column: 1; }
+  .editeur-compo td.moyenne-compo { grid-column: 2; grid-row: 1; padding: 0; }
+  .editeur-compo select { width: 100%; min-width: 0; }
+}
 
 
 .grille-poules { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.6rem; }

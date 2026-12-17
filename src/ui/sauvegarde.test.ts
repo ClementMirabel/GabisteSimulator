@@ -52,4 +52,13 @@ describe("sauvegarde à toute épreuve", () => {
     (globalThis as { localStorage?: unknown }).localStorage = stockage(10);
     expect(() => enregistrer(p)).toThrow(/plus de place/);
   });
+
+  it("les soirées et stages restés acceptés d'une saison passée sont oubliés au chargement", async () => {
+    const { chargerPartie } = await import("./sauvegarde");
+    const action = { type: "evenement" as const, id: "badnoel", date: "2027-12-16" };
+    const p = { ...partie(), saison: 1, date: "2027-12-10", agenda: { evenements: ["integration", "badnoel"], stages: ["stage-toussaint-progression"] },
+      messages: [{ id: "x", date: "2027-12-01", canal: "mail", fil: "club", titreFil: "Club", de: "Club", texte: "", heure: "10:00", reponse: "oui", action }] };
+    localStorage.setItem("gabiste-simulateur:partie", JSON.stringify(p));
+    expect(chargerPartie().partie!.agenda).toEqual({ evenements: ["badnoel"], stages: [] });
+  });
 });
