@@ -5,6 +5,10 @@ export const VERSION = version;
 
 export const NOUVEAUTES: readonly { version: string; date: string; points: readonly string[] }[] = [
   {
+    version: "0.16.0", date: "décembre 2026",
+    points: ["Le mini-terrain : pendant tes matchs, chaque point se joue vu de dessus. Le volant voyage selon ton plan de jeu, et les échanges s'allongent en fin de set."],
+  },
+  {
     version: "0.15.0", date: "décembre 2026",
     points: [
       "Le parcours, dans l'onglet Joueur : six thèmes (compétiteur, chasseur de têtes, mental d'acier, bosseur, esprit d'équipe, vie du club) et un badge par thème, dont l'icône passe du plastique au bronze, à l'argent, à l'or puis à la plume d'oie.",

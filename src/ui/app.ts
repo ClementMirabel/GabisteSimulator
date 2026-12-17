@@ -35,6 +35,8 @@ import { FORMATS_EQUIPE, composerAuto, type Composition, type MatchEquipe, type 
 import { CODES_IC, placesIC, pointsDuMatch, type Aligne, type CompositionIC, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
 import { MATIERES, POINTS_PALIERS, THEMES, type Carriere, type Theme, type ThemeParcours } from "../moteur/parcours.ts";
 import { jeuxSelonEtat } from "../moteur/statsdumoment.ts";
+import { echangeDuPoint } from "../moteur/echange.ts";
+import { creerTerrain } from "./terrain.ts";
 import { badge, poserMatieres } from "./badges.ts";
 import { hexagone } from "./hexagone.ts";
 import { animationsReduites, animer, momentsForts } from "./animations.ts";
@@ -1898,14 +1900,14 @@ function courbesDuSet(deroule: string, petit = false): string {
 const VOLANT = `<svg class="icone-volant" viewBox="0 0 20 20" aria-hidden="true"><path class="plumes" d="M2 2 L7.5 13 L12.5 13 L18 2 L14 3.5 L10 2 L6 3.5 Z"/><path class="nervures" d="M6 3.5 L9 13 M10 2 V13 M14 3.5 L11 13 M4.6 7.5 H15.4"/><path class="bouchon" d="M7 13.5 H13 V15 A3 3 0 0 1 7 15 Z"/></svg>`;
 
 /** le tableau de score : les sets terminés, puis les points du set en cours */
-function tableauScore(moi: string[], eux: string[], m: Pick<MatchEnCours, "sets" | "deroules">): string {
+function tableauScore(moi: string[], eux: string[], m: Pick<MatchEnCours, "sets" | "deroules">, courbes = true): string {
   const enCours = m.deroules?.[m.sets.length];
   const points = enCours != null ? scoreDe(enCours) : null;
   const dernier = enCours?.at(-1), change = enCours && enCours.length > 1 && enCours.at(-2) !== dernier;
   const volant = (k: 0 | 1) => (points ? `<span class="volant ${change ? "passe" : "reste"}">${dernier === (k ? "0" : "1") ? VOLANT : ""}</span>` : "");
   const ligne = (noms: string[], k: 0 | 1) => `<div class="ligne-score ${k ? "" : "moi"}"><span class="noms">${noms.map(n => esc(nomTableau(n))).join(" / ")}</span>${volant(k)}
     ${m.sets.map(s => `<span class="set-fini ${s[k] > s[1 - k] ? "gagne" : ""}">${s[k]}</span>`).join("")}${points ? `<b class="points ${dernier === (k ? "0" : "1") ? "bascule" : ""}">${points[k]}</b>` : ""}</div>`;
-  return `<div class="score-direct">${ligne(moi, 0)}${ligne(eux, 1)}</div>${courbesDuSet(enCours ?? m.deroules?.at(-1) ?? "")}`;
+  return `<div class="score-direct">${ligne(moi, 0)}${ligne(eux, 1)}</div>${courbes ? courbesDuSet(enCours ?? m.deroules?.at(-1) ?? "") : ""}`;
 }
 
 const campsDuMatch = (p: Partie): [string[], string[]] => {
@@ -1961,11 +1963,12 @@ function jouerEnDirect(p: Partie, suite: () => Partie) {
   const deroules = apres.deroules;
   let set = avant?.sets.length ?? 0, n = avant?.deroules?.[set]?.length ?? 0;
   const total = deroules.slice(set).reduce((s, d) => s + d.length, 0) - n;
-  const pas = Math.max(45, Math.min(170, 4500 / Math.max(1, total)));
+  const pas = Math.max(60, Math.min(250, 4800 / Math.max(1, total)));
   carte.classList.add("en-cours", "en-direct");
-  carte.innerHTML = `<div class="tete-face"><span class="pastille-direct"></span>Set <span class="numero-set"></span><span class="volant-set"></span></div><div class="zone-score"></div><p class="commentaire" aria-live="off">&nbsp;</p><div class="boutons"><button data-action="passer-direct">Passer</button></div>`;
+  carte.innerHTML = `<div class="tete-face"><span class="pastille-direct"></span>Set <span class="numero-set"></span><span class="volant-set"></span></div><div class="zone-score"></div><div class="zone-terrain"></div><p class="commentaire" aria-live="off">&nbsp;</p><div class="zone-courbes"></div><div class="boutons"><button data-action="passer-direct">Passer</button></div>`;
   const zone = carte.querySelector<HTMLElement>(".zone-score")!, numero = carte.querySelector<HTMLElement>(".numero-set")!, volant = carte.querySelector<HTMLElement>(".volant-set")!;
-  const commentaire = carte.querySelector<HTMLElement>(".commentaire")!;
+  const commentaire = carte.querySelector<HTMLElement>(".commentaire")!, courbes = carte.querySelector<HTMLElement>(".zone-courbes")!;
+  const double = moi.length > 1, terrain = creerTerrain(carte.querySelector<HTMLElement>(".zone-terrain")!, double, VOLANT);
   const dessiner = () => {
     numero.textContent = String(set + 1);
     const [a, b] = scoreDe(deroules[set].slice(0, n)), pour = setFini(a, b) ? "" : volantDeSet(a, b);
@@ -1978,22 +1981,29 @@ function jouerEnDirect(p: Partie, suite: () => Partie) {
     carte.classList.toggle("volant-decisif", !!pour);
     carte.classList.toggle("volant-de-match", !!pour && match);
     volant.textContent = pour ? ` · volant de ${match ? "match" : "set"} ${pour === "moi" ? "pour toi" : pour === "eux" ? "pour en face" : "des deux côtés"}` : "";
-    zone.innerHTML = tableauScore(moi, eux, { sets: apres.sets.slice(0, set), deroules: [...deroules.slice(0, set), deroules[set].slice(0, n)] });
+    zone.innerHTML = tableauScore(moi, eux, { sets: apres.sets.slice(0, set), deroules: [...deroules.slice(0, set), deroules[set].slice(0, n)] }, false);
+    courbes.innerHTML = courbesDuSet(deroules[set].slice(0, n));
   };
   let minuteur = 0;
   // la fin du set ralentit, pour le suspense ; une fois le set (ou l'étape) fini, plus rien à attendre
   const delai = () => (n < deroules[set].length ? delaiDuPoint(...scoreDe(deroules[set].slice(0, n)), pas) : pas);
-  const finir = () => { clearTimeout(minuteur); direct = null; sauver(q); racine.querySelector(".bandeau-resultat, .prochain-match")?.scrollIntoView({ block: "start" }); };
+  // l'échange du point suivant se joue sur le terrain, puis le score change
+  const prochainPoint = () => {
+    const d = delai();
+    if (n < deroules[set].length) terrain.jouer(echangeDuPoint(deroules[set].slice(0, n + 1), apres.plans.at(-1), p.joueur.nom, Math.max(1, Math.min(7, d / 140)), double), d * 0.94);
+    minuteur = window.setTimeout(avancer, d);
+  };
+  const finir = () => { clearTimeout(minuteur); terrain.arreter(); direct = null; sauver(q); racine.querySelector(".bandeau-resultat, .prochain-match")?.scrollIntoView({ block: "start" }); };
   const avancer = () => {
-    if (n < deroules[set].length) { n++; dessiner(); minuteur = window.setTimeout(avancer, delai()); }
+    if (n < deroules[set].length) { n++; dessiner(); prochainPoint(); }
     // la fin d'un set se savoure un instant
-    else if (set + 1 < deroules.length && apres.sets.length > set) { set++; n = 0; minuteur = window.setTimeout(avancer, 700); }
+    else if (set + 1 < deroules.length && apres.sets.length > set) { set++; n = 0; dessiner(); minuteur = window.setTimeout(prochainPoint, 700); }
     else minuteur = window.setTimeout(finir, 900);
   };
   direct = { finir };
   dessiner();
   carte.scrollIntoView({ block: "start" });
-  minuteur = window.setTimeout(avancer, Math.max(350, delai()));
+  minuteur = window.setTimeout(prochainPoint, 350);
 }
 
 /** comment le joueur aborde son prochain match : pression, expérience, sang-froid, public */

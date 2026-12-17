@@ -7,28 +7,39 @@ import { aleaDeCle } from "./club.ts";
 import type { PlanDeJeu } from "./coaching.ts";
 import { FIN_DE_SET, scoreDe, volantDeSet } from "./match.ts";
 
+/** comment le point se termine : le dernier à frapper, et ce que devient le volant (pour le mini-terrain, echange.ts) */
+export interface FinDePoint {
+  par: "moi" | "eux";
+  type: "smash" | "kill" | "amorti" | "contrepied" | "ligne" | "dehors" | "filet";
+  /** dans le filet : sur un smash, plutôt que sur un amorti */
+  smash?: boolean;
+}
+interface Coup { texte: string; fin: FinDePoint }
+const coupDe = (par: FinDePoint["par"], type: FinDePoint["type"], texte: string, smash?: boolean): Coup => ({ texte, fin: { par, type, ...(smash ? { smash } : {}) } });
+
 const COUPS_GAGNANTS = {
-  tous: ["Contre-pied parfait, personne sur le volant.", "Long échange, et c'est toi qui conclus !", "Ton dégagement tombe pile sur la ligne.", "Faute en face, le volant sort d'un rien."],
-  filet: ["Ton contre-amorti roule sur la bande !", "Tu montes au filet et tu tues le volant."],
-  attaque: ["Smash gagnant !", "Tu smashes dans l'espace, imparable."],
-  defense: ["Tu remontes tout, et en face ça craque.", "Quelle défense ! Le point te revient."],
+  tous: [coupDe("moi", "contrepied", "Contre-pied parfait, personne sur le volant."), coupDe("moi", "amorti", "Long échange, et c'est toi qui conclus !"), coupDe("moi", "ligne", "Ton dégagement tombe pile sur la ligne."), coupDe("eux", "dehors", "Faute en face, le volant sort d'un rien.")],
+  filet: [coupDe("moi", "amorti", "Ton contre-amorti roule sur la bande !"), coupDe("moi", "kill", "Tu montes au filet et tu tues le volant.")],
+  attaque: [coupDe("moi", "smash", "Smash gagnant !"), coupDe("moi", "smash", "Tu smashes dans l'espace, imparable.")],
+  defense: [coupDe("eux", "filet", "Tu remontes tout, et en face ça craque.", true), coupDe("eux", "dehors", "Quelle défense ! Le point te revient.")],
 } as const;
 const COUPS_PERDUS = {
-  tous: ["Ton dégagement sort de peu.", "En face, l'amorti te prend de court.", "Le smash d'en face est trop rapide.", "Long échange, mais le point t'échappe."],
-  filet: ["Ton amorti reste dans le filet."],
-  attaque: ["Ton smash finit dans le filet."],
-  defense: ["Tu défends bien, mais le dernier smash passe."],
+  tous: [coupDe("moi", "dehors", "Ton dégagement sort de peu."), coupDe("eux", "amorti", "En face, l'amorti te prend de court."), coupDe("eux", "smash", "Le smash d'en face est trop rapide."), coupDe("eux", "contrepied", "Long échange, mais le point t'échappe.")],
+  filet: [coupDe("moi", "filet", "Ton amorti reste dans le filet.")],
+  attaque: [coupDe("moi", "filet", "Ton smash finit dans le filet.", true)],
+  defense: [coupDe("eux", "smash", "Tu défends bien, mais le dernier smash passe.")],
 } as const;
 
-/** le coup qui a fait le point, selon le jeu du joueur */
-function coup(points: string, plan: Pick<PlanDeJeu, "zone" | "risque"> | undefined, cle: string): string {
+/** le coup qui a fait le dernier point, selon le jeu du joueur */
+export function coupDuPoint(points: string, plan: Pick<PlanDeJeu, "zone" | "risque"> | undefined, cle: string): Coup {
   const liste = points.at(-1) === "1" ? COUPS_GAGNANTS : COUPS_PERDUS;
-  const choix: string[] = [...liste.tous];
+  const choix: Coup[] = [...liste.tous];
   if ((plan?.zone ?? 0) > 0) choix.push(...liste.filet, ...liste.filet);
   if ((plan?.risque ?? 0) > 0) choix.push(...liste.attaque, ...liste.attaque);
   if ((plan?.risque ?? 0) < 0) choix.push(...liste.defense, ...liste.defense);
   return choix[Math.floor(aleaDeCle(`${cle}|${points}`) * choix.length)];
 }
+const coup = (points: string, plan: Pick<PlanDeJeu, "zone" | "risque"> | undefined, cle: string) => coupDuPoint(points, plan, cle).texte;
 
 const serieEnCours = (points: string) => {
   let n = 0;

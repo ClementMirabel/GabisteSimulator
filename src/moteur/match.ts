@@ -53,7 +53,9 @@ export const FIN_DE_SET = 13;
 /** le temps (ms) avant d'afficher le point suivant, à ce score : `pas` d'ordinaire, de plus en plus long en fin de set */
 export function delaiDuPoint(a: number, b: number, pas: number): number {
   if (Math.max(a, b) < FIN_DE_SET) return pas;
-  return volantDeSet(a, b) ? 950 : Math.min(a, b) >= FIN_DE_SET ? 750 : 550;
+  // le pas d'un match joué d'un trait est court : ses fins de set aussi
+  const lent = volantDeSet(a, b) ? 1150 : Math.min(a, b) >= FIN_DE_SET ? 900 : 720;
+  return Math.max(pas, Math.min(lent, lent * Math.max(0.6, pas / 250)));
 }
 
 /** le score d'un set d'après ses points */
