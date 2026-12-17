@@ -10,6 +10,7 @@ import type { Attribut, Attributs } from "./attributs.ts";
 import { rangClassement, type Classement } from "./classements.ts";
 import type { Genre } from "./club.ts";
 import { classementDeCote, type Discipline } from "./niveau.ts";
+import type { ThemeParcours } from "./parcours.ts";
 import { rendement } from "./progression.ts";
 import type { MatchJoue } from "./tournoi.ts";
 
@@ -82,12 +83,16 @@ export interface Succes {
   points: number;
   /** un succès de la vie du club, en dehors des matchs */
   social?: boolean;
+  /** le thème du parcours où il est rangé ; un succès insolite va sur l'étagère des trophées */
+  theme: ThemeParcours | "trophee";
+  /** un trophée secret : seul cet indice s'affiche tant qu'il n'est pas gagné */
+  indice?: string;
 }
 
 /** points d'un succès ordinaire, et d'un succès difficile */
 export const POINTS_SUCCES = 5;
 export const POINTS_SUCCES_DIFFICILE = 10;
-const DIFFICILES = new Set(["battre-N2", "battre-N1", "exploit-10", "titre", "champion-departemental", "champion-regional", "trente-tableaux", "classe-N3", "sans-set-perdu", "miracule", "quinze-zero", "habitue-buvette", "carnet-adresses", "paire-en-or", "inseparables"]);
+const DIFFICILES = new Set(["battre-N2", "battre-N1", "exploit-10", "titre", "champion-departemental", "champion-regional", "trente-tableaux", "classe-N3", "sans-set-perdu", "miracule", "quinze-zero", "marathon", "phenix", "fetard", "habitue-buvette", "carnet-adresses", "paire-en-or", "inseparables"]);
 
 /** ce que l'on sait au moment de vérifier les succès */
 export interface ContexteSucces {
@@ -105,6 +110,8 @@ export interface ContexteSucces {
   volantsSauves?: number;
   /** les sets du match qui vient de se terminer, joué point par point */
   setsDuMatch?: [number, number][];
+  /** il a bu un verre avec le club la veille */
+  lendemainDeVerre?: boolean;
   /** la vie du joueur au club */
   vie?: VieAuClub;
 }
@@ -128,12 +135,18 @@ export interface VieAuClub {
   capitaine: boolean;
 }
 
+/** les sets de chaque match à regarder : ceux de la journée de tournoi, et le match qui vient de finir */
+const setsDesMatchs = (c: ContexteSucces) => [...c.matchsDuJour.map(m => m.sets), ...(c.setsDuMatch ? [c.setsDuMatch] : [])];
+const matchGagne = (sets: [number, number][]) => sets.filter(([a, b]) => a > b).length === 2;
+/** points joués dans un match pour le trophée « Marathon » */
+export const POINTS_MARATHON = 95;
+
 /** volants de match à sauver pour le succès « Miraculé » */
 export const VOLANTS_A_SAUVER = 3;
 
 const SERIES_A_BATTRE: Classement[] = ["R6", "R5", "R4", "N3", "N2", "N1"];
 
-const SUCCES_SANS_POINTS: readonly (Omit<Succes, "points"> & { test: (c: ContexteSucces) => boolean })[] = [
+const SUCCES_SANS_POINTS: readonly (Omit<Succes, "points" | "theme"> & { test: (c: ContexteSucces) => boolean })[] = [
   { id: "premiere-victoire", nom: "Première victoire", description: "Gagner un match en tournoi", test: c => c.matchsDuJour.some(m => m.victoire) },
   ...SERIES_A_BATTRE.map(serie => ({
     id: `battre-${serie}`, nom: `Battre mon premier ${serie}`, description: `Gagner un match contre un joueur classé ${serie} ou mieux`,
@@ -152,6 +165,15 @@ const SUCCES_SANS_POINTS: readonly (Omit<Succes, "points"> & { test: (c: Context
     test: c => [...c.matchsDuJour.map(m => m.sets), c.setsDuMatch ?? []].some(sets => sets.some(([a, b]) => a === 15 && b === 0)),
   },
   { id: "point-decisif", nom: "Nerfs d'acier", description: "Gagner un set au point décisif, à 20-20", test: c => c.matchsDuJour.some(m => m.sets.some(([a, b]) => a === 21 && b === 20)) },
+  {
+    id: "marathon", nom: "Marathon", description: `Gagner un match d'au moins ${POINTS_MARATHON} points`, indice: "Prévois une deuxième bouteille d'eau…",
+    test: c => setsDesMatchs(c).some(s => matchGagne(s) && s.reduce((t, [a, b]) => t + a + b, 0) >= POINTS_MARATHON),
+  },
+  {
+    id: "phenix", nom: "Phénix", description: "Perdre un set en marquant 5 points au plus, et gagner le match", indice: "Tout semblait perdu…",
+    test: c => setsDesMatchs(c).some(s => matchGagne(s) && s.some(([a, b]) => a <= 5 && b > a)),
+  },
+  { id: "fetard", nom: "Frais comme un gardon", description: "Remporter un tableau au lendemain d'un verre", indice: "Qui a dit qu'il fallait se coucher tôt la veille ?", test: c => c.stade === "vainqueur" && !!c.lendemainDeVerre },
   { id: "sortie-poule", nom: "Sortie de poule", description: "Se qualifier pour le tableau final", test: c => !!c.stade && c.stade !== "poule" },
   { id: "finale", nom: "Première finale", description: "Atteindre une finale", test: c => c.stade === "finale" || c.stade === "vainqueur" },
   { id: "titre", nom: "Premier titre", description: "Remporter un tableau", test: c => c.stade === "vainqueur" },
@@ -184,8 +206,18 @@ const SUCCES_SANS_POINTS: readonly (Omit<Succes, "points"> & { test: (c: Context
   ] as [string, string, string, (v: VieAuClub) => boolean][]).map(([id, nom, description, ok]) => ({ id, nom, description, social: true, test: (c: ContexteSucces) => !!c.vie && ok(c.vie) })),
 ];
 
+const TROPHEES = new Set(["miracule", "quinze-zero", "rouleau", "sans-set-perdu", "point-decisif", "tournee-generale", "marathon", "phenix", "fetard"]);
+function themeDuSucces(id: string, social?: boolean): Succes["theme"] {
+  if (TROPHEES.has(id)) return "trophee";
+  if (id.startsWith("battre-") || id.startsWith("exploit-")) return "chasseur";
+  if (id.startsWith("classe-")) return "bosseur";
+  if (id === "remontada" || id === "serie-5") return "mental";
+  if (id === "brassard") return "equipe";
+  return social ? "club" : "competiteur";
+}
+
 export const SUCCES: readonly (Succes & { test: (c: ContexteSucces) => boolean })[] =
-  SUCCES_SANS_POINTS.map(s => ({ ...s, points: DIFFICILES.has(s.id) ? POINTS_SUCCES_DIFFICILE : POINTS_SUCCES }));
+  SUCCES_SANS_POINTS.map(s => ({ ...s, theme: themeDuSucces(s.id, s.social), points: DIFFICILES.has(s.id) ? POINTS_SUCCES_DIFFICILE : POINTS_SUCCES }));
 
 /** le nom d'un succès accordé au féminin pour une joueuse (« Classée R6 », « Championne départementale ») */
 export const nomDuSucces = (nom: string, genre: "homme" | "femme") => genre !== "femme" ? nom
@@ -193,6 +225,6 @@ export const nomDuSucces = (nom: string, genre: "homme" | "femme") => genre !== 
 
 /** succès nouvellement débloqués */
 export function succesDebloques(dejaObtenus: readonly string[], c: ContexteSucces): Succes[] {
-  return SUCCES.filter(s => !dejaObtenus.includes(s.id) && s.test(c)).map(({ id, nom, description, points }) => ({ id, nom, description, points }));
+  return SUCCES.filter(s => !dejaObtenus.includes(s.id) && s.test(c)).map(({ id, nom, description, points, theme }) => ({ id, nom, description, points, theme }));
 }
 

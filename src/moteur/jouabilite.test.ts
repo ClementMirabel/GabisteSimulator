@@ -141,3 +141,14 @@ describe("la reprise de septembre", () => {
     }
   });
 });
+
+describe("la progression des membres du club", () => {
+  it("ceux qui jouent en équipe progressent, moins avec l'âge et le niveau ; les autres s'érodent un peu", async () => {
+    const { progressionAdulte } = await import("./effectif");
+    const p = (categorie: string, equipe: number | null, cote: number) => progressionAdulte({ categorie, equipe, cotes: { simple: cote, double: cote, mixte: cote } }).moyenne;
+    expect(p("Senior", 6, 1300)).toBeGreaterThan(p("Senior", 2, 2400));
+    expect(p("Senior", 2, 2400)).toBeGreaterThan(p("Veteran 2", 4, 2000));
+    expect(p("Veteran 2", 4, 2000)).toBeGreaterThan(p("Veteran 4", 4, 2000));
+    expect(p("Senior", null, 1300)).toBeLessThan(0);
+  });
+});

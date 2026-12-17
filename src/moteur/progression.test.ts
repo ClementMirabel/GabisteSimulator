@@ -153,7 +153,11 @@ describe("choix de progression", () => {
     expect(apres.attributs.revers).toBe(56);
     expect(apres.points).toBe(5);
     const proche = { ...e, attributs: { ...e.attributs, revers: PARAMETRES_PROGRESSION.potentiel - 3 } };
-    expect(coutPoint(proche, "revers")).toBe(15);
+    expect(coutPoint(proche, "revers")).toBe(20);
+    // plus l'attribut est haut, plus il coûte ; un joueur déjà fort paie aussi ses points faibles plus cher
+    const a = (revers: number, base = 50) => coutPoint({ ...e, attributs: { ...attributsUniformes(base), revers } }, "revers");
+    expect([a(55), a(62), a(68)]).toEqual([5, 10, 15]);
+    expect(a(55, 68)).toBeGreaterThan(a(55)!);
     expect(() => placerPoint(proche, "revers")).toThrow(/points/);
     expect(coutPoint({ ...e, attributs: { ...e.attributs, revers: PARAMETRES_PROGRESSION.potentiel } }, "revers")).toBeNull();
   });

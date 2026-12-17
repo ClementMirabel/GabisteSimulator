@@ -6,8 +6,10 @@
  * sont en CSS (classes `bascule` et `volant-decisif`).
  */
 import { rangClassement, type Classement } from "../moteur/classements.ts";
+import { MATIERES, THEMES, type Theme, type ThemeParcours } from "../moteur/parcours.ts";
 import { DISCIPLINES, type Discipline } from "../moteur/niveau.ts";
-import { chancesDuMatch, dernierMatchDe, matchEnCoursDe, type Partie } from "../moteur/partie.ts";
+import { agrandirHexagone, hexagone } from "./hexagone.ts";
+import { carriereDe, chancesDuMatch, dernierMatchDe, matchEnCoursDe, type Partie } from "../moteur/partie.ts";
 
 export const animationsReduites = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -17,6 +19,8 @@ export interface Moments {
   /** volants à faire pleuvoir : un match gagné, ou bien plus pour un tableau remporté */
   volants: number;
   classements: { discipline: Discipline; de: Classement; a: Classement; monte: boolean }[];
+  /** badges du parcours qui changent de matière (rang du palier atteint, nombre de paliers avant) */
+  paliers: { theme: Theme; rang: number; avant: number }[];
 }
 
 const VOLANTS_VICTOIRE = 14, VOLANTS_TITRE = 44;
@@ -24,7 +28,7 @@ const VOLANTS_VICTOIRE = 14, VOLANTS_TITRE = 44;
 /** ce qui vient de se passer de remarquable entre deux états d'une même partie */
 export function momentsForts(avant: Partie | null, apres: Partie): Moments {
   // une autre partie (nouvelle, importée) : rien à fêter
-  if (!avant || avant === apres || avant.graine !== apres.graine || avant.joueur.nom !== apres.joueur.nom || apres.date < avant.date) return { volants: 0, classements: [] };
+  if (!avant || avant === apres || avant.graine !== apres.graine || avant.joueur.nom !== apres.joueur.nom || apres.date < avant.date) return { volants: 0, classements: [], paliers: [] };
   const fini = dernierMatchDe(apres);
   const matchGagne = !!fini && fini !== dernierMatchDe(avant) && fini.sets.filter(([a, b]) => a > b).length === 2;
   const tableauGagne = apres.resultats.length > avant.resultats.length && apres.resultats.slice(avant.resultats.length).some(r => !r.interclubs && r.stade === "vainqueur");
@@ -37,6 +41,10 @@ export function momentsForts(avant: Partie | null, apres: Partie): Moments {
     classements: DISCIPLINES.filter(d => avant.classements[d] !== apres.classements[d]).map(d => ({
       discipline: d, de: avant.classements[d], a: apres.classements[d], monte: rangClassement(apres.classements[d]) > rangClassement(avant.classements[d]),
     })),
+    paliers: avant.paliers ? THEMES.flatMap(theme => {
+      const n = apres.paliers?.[theme.id]?.length ?? 0, deja = avant.paliers![theme.id]?.length ?? 0;
+      return n > deja ? [{ theme, rang: n - 1, avant: deja }] : [];
+    }) : [],
   };
 }
 
@@ -92,10 +100,31 @@ function montrerClassements(xs: Moments["classements"], badge: (c: Classement) =
   </div>`;
 }
 
+/** un badge change de matière : le profil s'agrandit de ce côté, et la suite du thème s'affiche */
+function montrerPaliers(xs: Moments["paliers"], p: Partie, badge: (theme: ThemeParcours, niveau: number) => string) {
+  const c = carriereDe(p), niveaux = THEMES.map(t => p.paliers?.[t.id]?.length ?? 0);
+  const avant = niveaux.map((n, i) => xs.find(x => x.theme === THEMES[i])?.avant ?? n);
+  const el = calque("changement-palier", 5600);
+  el.innerHTML = `<div class="carte-changement monte longue"><b>${xs.length > 1 ? "Nouveaux paliers !" : `${xs[0].theme.nom} : badge ${MATIERES[xs[0].rang]} !`}</b>
+    <div class="palier-resume">
+      ${hexagone(niveaux, xs.map(x => THEMES.indexOf(x.theme)))}
+      <div>${xs.slice(0, 3).map(({ theme, rang }) => {
+        const suivant = theme.paliers[rang + 1];
+        return `<div class="palier-gagne"><span class="retournement"><span class="ancien">${badge(theme.id, rang)}</span><span class="nouveau">${badge(theme.id, rang + 1)}</span></span>
+          <span><b>${theme.nom}</b><span class="etapes-palier">${MATIERES.map((_, k) => `<i class="${k < rang ? "fait" : k === rang ? "fait neuf" : ""}"></i>`).join("")}</span>
+          <small>${suivant ? `Ensuite : ${suivant.libelle[0].toLowerCase()}${suivant.libelle.slice(1)} (${Math.min(suivant.cible, Math.floor(suivant.valeur(c)))} / ${suivant.cible})` : "Le sommet du thème !"}</small></span></div>`;
+      }).join("")}${xs.length > 3 ? `<small>et ${xs.length - 3} autre${xs.length > 4 ? "s" : ""}</small>` : ""}</div>
+    </div>
+  </div>`;
+  agrandirHexagone(el.querySelector(".hexagone")!, avant, niveaux);
+}
+
 /** joue les animations de ces moments, une fois la page affichée */
-export function animer(racine: HTMLElement, m: Moments, aides: { volant: string; badge: (c: Classement) => string; nomDe: (d: Discipline) => string }) {
+export function animer(racine: HTMLElement, p: Partie, m: Moments, aides: { volant: string; badgeClassement: (c: Classement) => string; nomDe: (d: Discipline) => string; badge: (theme: ThemeParcours, niveau: number) => string }) {
   if (animationsReduites()) return;
   if (m.jauge) glisserJauge(racine, m.jauge);
   if (m.volants) pluieDeVolants(m.volants, aides.volant);
-  if (m.classements.length) montrerClassements(m.classements, aides.badge, aides.nomDe);
+  if (m.classements.length) montrerClassements(m.classements, aides.badgeClassement, aides.nomDe);
+  // pas deux cartes l'une sur l'autre : le classement passe d'abord
+  if (m.paliers.length) setTimeout(() => montrerPaliers(m.paliers, p, aides.badge), m.classements.length ? 3800 : 0);
 }

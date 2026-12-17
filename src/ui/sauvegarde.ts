@@ -1,7 +1,7 @@
 /** Sauvegarde de la partie dans le navigateur (localStorage). */
 import { ANCIENS_CRENEAUX } from "../moteur/club.ts";
 import { debutSaison } from "../moteur/calendrier.ts";
-import { completerCalendrier, tirerTalents, type Partie } from "../moteur/partie.ts";
+import { avancerParcours, completerCalendrier, tirerTalents, type Partie } from "../moteur/partie.ts";
 import { POINTS_PAR_NIVEAU } from "../moteur/progression.ts";
 import { SUCCES } from "../moteur/succes.ts";
 
@@ -55,7 +55,8 @@ function lire(brut: string): Partie {
   p.etat.talents ??= tirerTalents(p.graine);
   migrerPoints(p);
   migrerAgenda(p);
-  return completerCalendrier(p);
+  // une partie d'avant le parcours : les paliers déjà mérités sont acquis
+  return completerCalendrier(p.paliers ? p : avancerParcours(p));
 }
 
 /** le résultat du chargement : la partie, ou le problème rencontré et la sauvegarde brute (jamais effacée en silence) */

@@ -20,7 +20,7 @@ import { DISCIPLINES, FORME_DE_REFERENCE, SEUILS_COTE, classementDeCote, formeDe
 import type { Cotes } from "../moteur/cote.ts";
 import {
   avancerJour, avancerJusquAuTournoi, etatSondage, voterSondage, estTournoiDuDeplacement, autresPoules, mouvementsDeDivision, candidatsIC, compositionProposeeIC, coequipiersPossibles, definirCompositionEquipe, definirCompositionIC, prochaineRencontreCapitaine, equipeAuTournoi, joueursDeLEquipe, monterEquipe, quitterEquipe, jouerProchainMatch, prochainMatchDuJoueur, terminerJournee, definirJour, definirProgramme, desinscrire, etatInscription, inscriptionA, inscrire,
-  lectureForme, lireFil, modifiable, etatSelection, commencerMatch, continuerMatch, finirMatch, contexteMatch, chancesDuMatch, choixEffort, statsEnMatch, compositionAFaire, matchEnCoursDe, dernierMatchDe, rencontreEnCoursEquipes, commencerRencontreEquipes, matchSuivantEquipes, confianceDuJoueur, jeuxLus, formeDuMoment, adversairesDuProchainMatch, complementariteAvec, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
+  lectureForme, lireFil, modifiable, etatSelection, commencerMatch, continuerMatch, finirMatch, contexteMatch, chancesDuMatch, choixEffort, carriereDe, statsEnMatch, compositionAFaire, matchEnCoursDe, dernierMatchDe, rencontreEnCoursEquipes, commencerRencontreEquipes, matchSuivantEquipes, confianceDuJoueur, jeuxLus, formeDuMoment, adversairesDuProchainMatch, complementariteAvec, joueurBlesseLe, blessureDuMembre, saisonSuivante, bilanDeSaison, avancerJusquAuLundi, estMajeur, evenementsMajeurs, jouerMatchSuivantIC, allerAMonMatchIC, jouerProchainMatchIC, prochainMatchICDuJoueur, terminerJourneeIC, type JourneeIC, repondre, reponseExpiree, proposerVerre, peutProposerVerre, demanderPlan, nouvellePartie, planDuJour, profilAcces, programmeDuJour, semaineAVenir, tournoiDe, tournoisAVenir,
   divisionsDuClub, interditEnEquipe, joueurMute, valeurEquipeDuClub,
   conflitsInterclubs, pressionDuProchainMatch, categorieJeune, placerPointJoueur, incarnerMembre, membresIncarnables, attributsDeDepart, classementCircuitJeunes, ficheAdversaireIC, tableauxDeTournoi, rencontreAVenir,
   creneauxAttribues, creneauxDisponibles, creneauxOuverts, demandeEnCours, demanderChangementCreneaux, invitationEnAttente,
@@ -33,7 +33,10 @@ import { CHANCE_PARTENAIRE_AU_CHOIX, ECART_PAR_POINT_EXIGE, SEUIL_PARTENAIRE, SY
 import { classementsMembre, type MembreClub } from "../moteur/effectif.ts";
 import { FORMATS_EQUIPE, composerAuto, type Composition, type MatchEquipe, type PlaceCompo, type RencontreTournoiEquipes } from "../moteur/equipes.ts";
 import { CODES_IC, placesIC, pointsDuMatch, type Aligne, type CompositionIC, classementPoule as classementPouleIC, nomEquipe, type MatchIC, type PouleIC, type RencontreIC } from "../moteur/interclubs.ts";
+import { MATIERES, POINTS_PALIERS, THEMES, type Carriere, type Theme, type ThemeParcours } from "../moteur/parcours.ts";
 import { jeuxSelonEtat } from "../moteur/statsdumoment.ts";
+import { badge, poserMatieres } from "./badges.ts";
+import { hexagone } from "./hexagone.ts";
 import { animationsReduites, animer, momentsForts } from "./animations.ts";
 import { ressentiConfiance } from "../moteur/mental.ts";
 import { commentaireDuPoint, recitDuMatch } from "../moteur/recit.ts";
@@ -44,7 +47,7 @@ import { PROFILS, parametresDuJoueur, type Profil } from "../moteur/profils.ts";
 import { STYLES, STYLES_JEU, styleDeNom, type StyleJeu } from "../moteur/styles.ts";
 import { MOTIVATION_DEPART, humeur } from "../moteur/motivation.ts";
 import { CURSEURS, CURSEURS_PLAN, PLAN_NEUTRE, SEUILS_HABITUDE, SEUILS_REPERAGE, type Curseur, type Habitudes, type PlanDeJeu } from "../moteur/coaching.ts";
-import { COUT_POINT, POINTS_PAR_NIVEAU, coutPoint, xpPourNiveau } from "../moteur/progression.ts";
+import { COUT_POINT, POINTS_PAR_NIVEAU, SEUILS_COUT, coutPoint, xpPourNiveau } from "../moteur/progression.ts";
 import { boutonTelephone, carteSondage, notifications, panneauTelephone, type EtatTelephone } from "./telephone.ts";
 import { SEUIL_PLAN, peutDemanderPlan, tauxPresence, SUIVI_INITIAL, DELAI_PLAN } from "../moteur/entraineur.ts";
 import { AFFINITE_SOUTIEN, CONFIANCE_SOUTIEN, MARGE_NIVEAU, MATCHS_SOUTIEN, PRESENCE_SOUTIEN, SEMAINES_TRIMESTRE, TAUX_VICTOIRES_SOUTIEN } from "../moteur/selection.ts";
@@ -61,6 +64,9 @@ let partie: Partie | null = chargement.partie;
 let recuperation: Chargement | null = chargement.probleme ? chargement : null;
 let racine: HTMLElement;
 let onglet: Onglet = "accueil";
+/** l'onglet Joueur montre le parcours (et quel thème), ou la fiche */
+let parcoursOuvert = false;
+let themeOuvert: ThemeParcours = "competiteur";
 /** mois affiché dans les calendriers (AAAA-MM) */
 let mois: string | null = null;
 /** jour sélectionné dans le calendrier de l'onglet Entraînement */
@@ -148,7 +154,7 @@ function sauver(p: Partie) {
   partie = p;
   enregistrer(p);
   rendre();
-  animer(racine, moments, { volant: VOLANT, badge: c => `<span class="badge-classement niveau-${niveauClassement(c)}">${c}</span>`, nomDe: d => NOMS_DISCIPLINES[d] });
+  animer(racine, p, moments, { volant: VOLANT, badgeClassement: c => `<span class="badge-classement niveau-${niveauClassement(c)}">${c}</span>`, nomDe: d => NOMS_DISCIPLINES[d], badge });
 }
 
 function agir(f: () => Partie) {
@@ -340,18 +346,56 @@ function blocResultatsSaison(p: Partie): string {
   </section>`;
 }
 
-/** succès débloqués et à débloquer */
-function blocSucces(p: Partie): string {
-  const obtenus = new Map((p.succes ?? []).map(x => [x.id, x.date]));
-  // ceux qui restent à débloquer d'abord, les obtenus en bas de liste
-  const liste = [...SUCCES].sort((a, b) => Number(obtenus.has(a.id)) - Number(obtenus.has(b.id)));
-  return `<section class="carte succes">
-    <div class="titre-bloc"><h2>Succès</h2><span class="discret">${obtenus.size} / ${SUCCES.length}</span></div>
-    ${([["Sur le terrain", false], ["Au club", true]] as const).map(([titre, social]) => `<h3 class="titre-section">${titre}</h3><ul>${liste.filter(s => !!s.social === social).map(s => `<li class="${obtenus.has(s.id) ? "obtenu" : ""}" title="${esc(s.description)}">
-      <span class="medaille" aria-hidden="true">${obtenus.has(s.id) ? "★" : "☆"}</span>
-      <span><b>${esc(nomDuSucces(s.nom, p.joueur.genre))}</b> <span class="points-succes">+${s.points} pts</span><br><span class="discret">${esc(s.description)}${obtenus.has(s.id) ? ` · ${dateCourte(obtenus.get(s.id)!)}` : ""}</span></span>
-    </li>`).join("")}</ul>`).join("")}
+// ---------------------------------------------------------------- parcours et succès
+
+const niveauAcquis = (p: Partie, t: Theme) => p.paliers?.[t.id]?.length ?? 0;
+const avanceeVers = (t: Theme, niveau: number, c: Carriere) => (niveau >= t.paliers.length ? 1 : Math.min(1, t.paliers[niveau].valeur(c) / t.paliers[niveau].cible));
+
+/** les six badges, en résumé sur la fiche du joueur */
+function blocParcours(p: Partie): string {
+  const c = carriereDe(p), obtenus = (p.succes ?? []).length;
+  return `<section class="carte">
+    <div class="titre-bloc"><h2>Parcours</h2><span class="discret">${obtenus} / ${SUCCES.length} succès</span></div>
+    <div class="badges-resume">${THEMES.map(t => { const n = niveauAcquis(p, t); return `<button data-action="parcours" data-theme="${t.id}" title="${esc(`${t.nom} : ${n ? `badge ${MATIERES[n - 1]}` : "badge à gagner"}`)}">${badge(t.id, n, avanceeVers(t, n, c))}<small>${t.nom}</small></button>`; }).join("")}</div>
+    <button data-action="parcours">Voir mon parcours</button>
   </section>`;
+}
+
+function ligneSucces(s: (typeof SUCCES)[number], p: Partie, date?: string): string {
+  return `<li class="${date != null ? "obtenu" : ""}"><span class="medaille" aria-hidden="true">${date != null ? "★" : "☆"}</span>
+    <span><b>${esc(nomDuSucces(s.nom, p.joueur.genre))}</b> <span class="points-succes">+${s.points} pts</span><br><span class="discret">${esc(s.description)}${date ? ` · ${dateCourte(date)}` : ""}</span></span></li>`;
+}
+
+/** la page du parcours : les six thèmes, la frise de celui qui est ouvert, et l'étagère des trophées */
+function ecranParcours(p: Partie): string {
+  const c = carriereDe(p), obtenus = new Map((p.succes ?? []).map(x => [x.id, x.date]));
+  const t = THEMES.find(x => x.id === themeOuvert) ?? THEMES[0], dates = p.paliers?.[t.id] ?? [], niveau = dates.length;
+  const duTheme = SUCCES.filter(s => s.theme === t.id), trophees = SUCCES.filter(s => s.theme === "trophee");
+  return `<section class="carte">
+      <h2>Mes six badges</h2>
+      <div class="profil-parcours">${hexagone(THEMES.map(x => niveauAcquis(p, x)), [THEMES.indexOf(t)])}
+      <div class="themes-parcours" role="tablist">${THEMES.map(x => { const n = niveauAcquis(p, x); return `<button role="tab" aria-selected="${x === t}" class="${x === t ? "actif" : ""}" data-action="parcours" data-theme="${x.id}">
+        ${badge(x.id, n, avanceeVers(x, n, c))}<b>${x.nom}</b><small class="discret">${n ? MATIERES[n - 1] : "à gagner"}</small></button>`; }).join("")}</div></div>
+    </section>
+    <section class="carte theme-ouvert">
+      <h2>${t.icone} ${t.nom}</h2>
+      <p class="discret">${t.description[0].toUpperCase()}${t.description.slice(1)}. Chaque palier change la matière du badge et donne des points à placer.</p>
+      <ol class="frise">${t.paliers.map((q, i) => {
+        const fait = i < niveau, suivant = i === niveau, v = Math.min(q.cible, Math.floor(q.valeur(c)));
+        return `<li class="${fait ? "fait" : suivant ? "suivant" : "plus-tard"}">${badge(t.id, fait ? i + 1 : 0, suivant ? avanceeVers(t, i, c) : undefined)}
+          <div><b>${MATIERES[i][0].toUpperCase()}${MATIERES[i].slice(1)}</b> <span class="points-succes">+${POINTS_PALIERS[i]} pts</span><br>${esc(q.libelle)}
+          ${fait ? `<div class="discret">${dates[i] ? `gagné le ${dateCourte(dates[i])}` : "déjà acquis"}</div>` : suivant ? `<div class="avancee"><span class="barre"><span style="width:${Math.round(100 * v / q.cible)}%"></span></span><span class="num">${v} / ${q.cible}</span></div>` : ""}</div></li>`;
+      }).join("")}</ol>
+      ${duTheme.length ? `<h3 class="titre-section">Succès du thème · ${duTheme.filter(s => obtenus.has(s.id)).length} / ${duTheme.length}</h3>
+        <ul class="succes-theme">${[...duTheme].sort((a, b) => Number(obtenus.has(b.id)) - Number(obtenus.has(a.id))).map(s => ligneSucces(s, p, obtenus.get(s.id))).join("")}</ul>` : ""}
+    </section>
+    <section class="carte">
+      <div class="titre-bloc"><h2>L'étagère des trophées</h2><span class="discret">${trophees.filter(s => obtenus.has(s.id)).length} / ${trophees.length}</span></div>
+      <p class="discret">Les succès insolites. Certains restent secrets jusqu'au bout.</p>
+      <div class="etagere">${trophees.map(s => { const date = obtenus.get(s.id), cache = s.indice && date == null; return `<div class="trophee ${date != null ? "gagne" : ""}">
+        <span aria-hidden="true">${date != null ? "🏆" : cache ? "❔" : "🏆"}</span><b>${cache ? "Trophée secret" : esc(nomDuSucces(s.nom, p.joueur.genre))}</b>
+        <small>${cache ? `« ${esc(s.indice!)} »` : esc(s.description)}</small><small class="points-succes">${date ? dateCourte(date) : `+${s.points} pts`}</small></div>`; }).join("")}</div>
+    </section>`;
 }
 
 /** ratio victoires / défaites par discipline */
@@ -450,7 +494,7 @@ function blocAttributs(p: Partie): string {
         <span class="tri">${TRIGRAMMES[a]}</span><span class="nom-attr">${INFOS_ATTRIBUTS[a].nom}${marque}</span>${tendance}<span class="val nv-${niveauAttribut(v)}">${Math.round(v)}</span>${plus}</div>`;
     }).join("")}</div>`).join("")}</div>
     <p class="discret legende-attributs"><span class="val nv-1">40</span><span class="val nv-2">50</span><span class="val nv-3">60</span><span class="val nv-4">70</span><span class="val nv-5">80</span><span class="val nv-6">90</span>
-      ★ point fort · ▼ point faible · ▲▼ tendance de la saison · + : +1 pour ${COUT_POINT} points (${2 * COUT_POINT} puis ${3 * COUT_POINT} près du plafond)</p>
+      ★ point fort · ▼ point faible · ▲▼ tendance de la saison · + : +1 pour ${COUT_POINT} points, puis de plus en plus cher quand l'attribut est déjà haut ou proche de son plafond</p>
   </section>`;
 }
 
@@ -643,7 +687,11 @@ function ongletAccueil(p: Partie): string {
 
 /** la page du joueur : classements, suivi, résultats, attributs (refonte à venir) */
 function ongletJoueur(p: Partie): string {
-  return `${ficheJoueur(p)}
+  const vues = `<div class="vues-joueur" role="tablist">
+    <button role="tab" aria-selected="${!parcoursOuvert}" class="${parcoursOuvert ? "" : "actif"}" data-action="fiche-joueur">Fiche</button>
+    <button role="tab" aria-selected="${parcoursOuvert}" class="${parcoursOuvert ? "actif" : ""}" data-action="parcours">Parcours et succès</button></div>`;
+  if (parcoursOuvert) return `${ficheJoueur(p)}${vues}<div class="page-parcours">${ecranParcours(p)}</div>`;
+  return `${ficheJoueur(p)}${vues}
   ${blocBlessure(p)}
   <div class="grille-joueur">
     <div class="colonne large">
@@ -656,7 +704,7 @@ function ongletJoueur(p: Partie): string {
       ${blocForme(p)}
       ${blocObjectif(p)}
       ${blocRatio(p)}
-      ${blocSucces(p)}
+      ${blocParcours(p)}
       ${blocJournal(p)}
     </div>
   </div>`;
@@ -2454,7 +2502,7 @@ function blocNiveau(p: Partie): string {
     <div class="ligne-niveau"><span class="niveau-grand">Niv. ${niveau}</span>${barre(xp, seuil, "xp")}<span class="discret">${Math.floor(xp)} / ${seuil} XP</span></div>
     ${points ? `<p><b>${points} point${points > 1 ? "s" : ""} à placer</b> dans tes attributs. <button class="lien-bouton" data-action="onglet" data-onglet="joueur">Les placer</button></p>`
       : `<p class="discret">Aucun point à placer pour l'instant.</p>`}
-    <details class="aide"><summary>Comment gagner de l'expérience ?</summary><p class="discret">Chaque séance et chaque match rapportent de l'expérience selon leur charge (durée × intensité), et davantage s'ils sont de qualité : encadrés par un coach, variés, et pas joués épuisé. Un match de compétition compte plus. Chaque niveau donne ${POINTS_PAR_NIVEAU} points, et chaque succès débloqué en donne autant (le double pour les plus durs). Un +1 sur l'attribut de ton choix coûte ${COUT_POINT} points, ${2 * COUT_POINT} puis ${3 * COUT_POINT} en approchant de ton plafond. Les séances font aussi progresser un peu, d'elles-mêmes, ce qu'elles travaillent.</p></details>
+    <details class="aide"><summary>Comment gagner de l'expérience ?</summary><p class="discret">Chaque séance et chaque match rapportent de l'expérience selon leur charge (durée × intensité), et davantage s'ils sont de qualité : encadrés par un coach, variés, et pas joués épuisé. Un match de compétition compte plus. Chaque niveau donne ${POINTS_PAR_NIVEAU} points, et chaque succès débloqué en donne autant (le double pour les plus durs). Un +1 sur l'attribut de ton choix coûte ${COUT_POINT} points, puis de plus en plus cher : à partir de ${SEUILS_COUT[0]}, ${SEUILS_COUT[1]} et ${SEUILS_COUT[2]}, et en approchant de ton plafond. Les séances font aussi progresser un peu, d'elles-mêmes, ce qu'elles travaillent.</p></details>
   </section>`;
 }
 
@@ -2548,6 +2596,7 @@ function ecranRecuperation(c: Chargement): string {
 }
 
 function rendre() {
+  poserMatieres();
   const actif = document.activeElement as HTMLInputElement | null;
   const idActif = actif?.id, curseur = actif?.selectionStart ?? null;
   try {
@@ -2646,7 +2695,12 @@ function surClic(ev: Event) {
   if (!p) return;
   const t = el.dataset.tournoi!;
   switch (el.dataset.action) {
-    case "onglet": onglet = el.dataset.onglet as Onglet; message = null; limiteTournois = PAS_TOURNOIS; return rendre();
+    case "parcours":
+      onglet = "joueur"; parcoursOuvert = true;
+      if (el.dataset.theme) themeOuvert = el.dataset.theme as ThemeParcours;
+      return rendre();
+    case "fiche-joueur": parcoursOuvert = false; return rendre();
+    case "onglet": parcoursOuvert = false; onglet = el.dataset.onglet as Onglet; message = null; limiteTournois = PAS_TOURNOIS; return rendre();
     case "plus-tournois": limiteTournois += PAS_TOURNOIS; return rendre();
     case "boite-fil": filChoisi = el.dataset.fil!; return agir(() => lireFil(p, el.dataset.fil!));
     case "boite-filtre": filtreBoite = el.dataset.valeur as typeof filtreBoite; return rendre();

@@ -1033,6 +1033,76 @@ button.placer:disabled { background: var(--surface-2); color: var(--discret); }
 .stats-moment small.baisse { color: var(--ko); }
 .stats-moment small.hausse { color: var(--ok); }
 .stats-moment ul { margin: 0.3rem 0 0; padding-left: 1rem; font-size: 0.78rem; }
+/* ---------------------------------------------------------------- parcours : badges, frise, trophées */
+.badge-theme { width: 3.6rem; height: 3.6rem; flex: none; overflow: visible; }
+.badge-theme .fond { fill: var(--theme); }
+.badge-theme .bord { fill: none; stroke: color-mix(in srgb, var(--theme) 55%, #fff); stroke-width: 3; stroke-linejoin: round; }
+.badge-theme .avance { fill: none; stroke: #ffd24a; stroke-width: 5; stroke-linejoin: round; }
+.badge-theme .icone { filter: drop-shadow(0 2px 1.5px rgb(0 0 0 / 0.5)); }
+.badge-theme.niveau-0 .fond { fill: color-mix(in srgb, var(--theme) 45%, #6b7588); }
+.badge-theme.niveau-0 .icone { opacity: 0.38; filter: none; }
+.badge-theme.niveau-5 .bord { stroke: #f0c23c; }
+.badge-theme.niveau-5 { filter: drop-shadow(0 0 5px rgb(240 194 60 / 0.75)); }
+.badges-resume .badge-theme { width: 4rem; height: 4rem; }
+.themes-parcours .badge-theme { width: 4.4rem; height: 4.4rem; }
+.frise .badge-theme { width: 4.2rem; height: 4.2rem; }
+.badges-resume { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin-bottom: 0.7rem; }
+.badges-resume button { display: grid; justify-items: center; gap: 0.2rem; padding: 0.4rem 0.2rem; border-color: transparent; background: none; }
+.badges-resume small { font-size: 0.7rem; color: var(--discret); text-align: center; }
+.vues-joueur { display: flex; gap: 0.4rem; margin: 0 0 0.9rem; }
+.vues-joueur .actif { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+.themes-parcours { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.5rem; }
+.themes-parcours button { display: grid; justify-items: center; gap: 0.2rem; padding: 0.6rem 0.3rem; text-align: center; font-size: 0.85rem; }
+.themes-parcours button.actif { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-doux); }
+.frise { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.6rem; }
+.frise li { position: relative; display: grid; justify-items: center; align-content: start; gap: 0.3rem; text-align: center; font-size: 0.82rem; }
+.frise li:not(:last-child)::after { content: ""; position: absolute; top: 2.05rem; left: calc(50% + 2.3rem); width: calc(100% - 4rem); height: 3px; background: var(--bordure); }
+.frise li.fait:not(:last-child)::after { background: var(--accent); }
+.frise li.plus-tard { opacity: 0.6; }
+.avancee { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.3rem; font-size: 0.78rem; }
+.avancee .barre { flex: 1; min-width: 4rem; }
+.succes-theme { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0 1.2rem; }
+.succes-theme li { display: flex; gap: 0.6rem; padding: 0.4rem 0; border-bottom: 1px solid var(--bordure); font-size: 0.88rem; }
+.succes-theme .medaille { color: var(--discret); font-size: 1.1rem; line-height: 1.2; }
+.succes-theme .obtenu .medaille { color: #e0a000; }
+.etagere { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 0.7rem; }
+.trophee { display: grid; justify-items: center; align-content: start; gap: 0.2rem; padding: 0.7rem 0.5rem; text-align: center; font-size: 0.85rem; border: 1px solid var(--bordure); border-bottom: 5px solid #7c4a22; border-radius: 6px 6px 2px 2px; }
+.trophee > span { font-size: 1.8rem; line-height: 1.2; }
+.trophee:not(.gagne) > span { filter: grayscale(1); opacity: 0.4; }
+.trophee.gagne { border-color: #d4a017; background: var(--accent-doux); }
+.trophee small { color: var(--discret); font-size: 0.74rem; }
+@media (max-width: 700px) {
+  .themes-parcours { grid-template-columns: repeat(3, 1fr); }
+  .frise { grid-template-columns: 1fr; gap: 0; }
+  .frise li { grid-template-columns: auto 1fr; justify-items: start; align-items: center; text-align: left; gap: 0.8rem; padding: 0.5rem 0; }
+  .frise li > div { width: 100%; }
+  .frise li:not(:last-child)::after { top: auto; bottom: -0.6rem; left: calc(2.1rem - 1px); width: 3px; height: 1.2rem; }
+  .etagere { grid-template-columns: repeat(2, 1fr); }
+}
+.hexagone { display: block; width: 100%; max-width: 250px; height: auto; margin: 0 auto; }
+.hexagone .grille { fill: none; stroke: var(--bordure); stroke-width: 1; }
+.hexagone .profil { fill: color-mix(in srgb, var(--accent) 28%, transparent); stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.hexagone circle { stroke: var(--surface); stroke-width: 1; }
+.hexagone circle.accent { stroke: #f0c23c; stroke-width: 2; }
+.hexagone text { font-size: 10px; fill: var(--discret); }
+.hexagone text.accent { fill: var(--texte); font-weight: 700; }
+.profil-parcours { display: grid; grid-template-columns: 260px 1fr; gap: 1rem; align-items: center; }
+.profil-parcours .themes-parcours { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 700px) { .profil-parcours { grid-template-columns: 1fr; } }
+.carte-changement.longue { animation-duration: 5.5s; max-width: min(34rem, calc(100vw - 1.2rem)); }
+.carte-changement > .palier-resume { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 0.8rem; align-items: center; }
+.palier-resume > div { display: grid; gap: 0.7rem; }
+.palier-gagne { display: flex; gap: 0.6rem; align-items: center; }
+.palier-gagne > span:last-child { display: grid; gap: 0.25rem; }
+.palier-resume small { color: var(--discret); font-size: 0.78rem; }
+.etapes-palier { display: flex; gap: 3px; }
+.etapes-palier i { flex: 1; max-width: 1.8rem; height: 6px; border-radius: 3px; background: var(--bordure); }
+.etapes-palier .fait { background: var(--accent); }
+.etapes-palier .neuf { background: #f0c23c; transform-origin: 0 50%; animation: remplit 0.6s 1s ease-out both; }
+@keyframes remplit { from { transform: scaleX(0); } }
+@media (max-width: 480px) { .carte-changement > .palier-resume { grid-template-columns: 1fr; } .palier-resume .hexagone { max-width: 190px; } }
+.changement-palier { display: grid; justify-items: center; align-items: start; padding-top: 5rem; }
+.changement-palier .badge-theme { width: 4.6rem; height: 4.6rem; }
 .jeu-lu { display: block; font-size: 0.66rem; font-weight: 700; color: var(--accent); }
 .reaction-adverse { margin: 0.4rem 0; padding: 0.4rem 0.6rem; font-size: 0.85rem; background: var(--surface-2); border-left: 3px solid var(--accent); border-radius: var(--rayon); }
 .conseil { display: block; font-size: 0.66rem; color: var(--accent); }

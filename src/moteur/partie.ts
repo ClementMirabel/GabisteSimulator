@@ -82,6 +82,7 @@ import {
 } from "./agenda.ts";
 import { EXPERIENCE_DE_DEPART, effetStress, pressionDuTour, pressionInterclubs, ressentiPression } from "./stress.ts";
 import { volantsDeMatchSauves } from "./recit.ts";
+import { MATIERES, POINTS_PALIERS, nouveauxPaliers, type Carriere, type Paliers } from "./parcours.ts";
 import { statsDuMoment, type StatsDuMoment } from "./statsdumoment.ts";
 import { avantagePointsCles, confianceDuMatch } from "./mental.ts";
 import { CURSEURS_PLAN, EFFORTS, PLAN_NEUTRE, SEUILS_REPERAGE, attributsConnus, bonusPlan, cibleDuPlan, coacher, conseilDuBanc, effortDuPlan, ficheAdversaire, habitudeDe, habitudesPrises, reactionAdverse, sensationDuPlan, type Habitudes, type PlanDeJeu, type Reperage } from "./coaching.ts";
@@ -336,6 +337,8 @@ export interface Partie {
   /** matchs de la carrière vus du joueur (pour les succès) et succès débloqués */
   historiqueMatchs?: MatchDuJoueur[];
   succes?: { id: string; date: string }[];
+  /** paliers gagnés dans chaque thème du parcours (absent : une partie d'avant le parcours) */
+  paliers?: Paliers;
   /** ce que le joueur sait de ses adversaires (par nom) */
   reperage?: Record<string, Reperage>;
   /** motivation du joueur (0-100) : voir motivation.ts */
@@ -692,7 +695,7 @@ export function nouvellePartie(options: OptionsPartie, graine: number): Partie {
       ...messagesBienvenue(options.nom, options.genre, DEBUT_SAISON, formatClassements(classements), effectif),
       ...connaissances.map(m => messageConnaissance(m, options.genre, options.nom, DEBUT_SAISON)),
     ],
-    entraineur: SUIVI_INITIAL, social: VIE_INITIALE,
+    entraineur: SUIVI_INITIAL, social: VIE_INITIALE, paliers: {},
     // les blessures des membres, tirées à part pour ne pas changer le reste de la partie
     blessuresMembres: blessuresDesMembres(creerHasard(graine ^ 0x5eed), effectif, DEBUT_SAISON, 300),
     // à son arrivée, le joueur a déjà joué toute la saison passée à ce niveau : les capitaines en tiennent compte
@@ -1900,7 +1903,7 @@ function appliquerJournee(p: Partie, j: JourneeTournoi): { partie: Partie; match
   const nouveaux = succesDebloques((p.succes ?? []).map(x => x.id), {
     tousLesMatchs: historiqueMatchs, matchsDuJour: vus, stade: r.stade, teteDeSerie: tirage.teteDeSerie,
     tableauxJoues: tableauxDeTournoi(p.resultats).length + 1, meilleurClassement: meilleurClassement(p),
-    ...(niveauTitre ? { titre: niveauTitre } : {}),
+    ...(niveauTitre ? { titre: niveauTitre } : {}), lendemainDeVerre: verreLaVeille(p, j.date),
   });
   const bilan = r.stade === "vainqueur" ? "remporte le tableau" : r.stade === "poule" ? "sort en poule" : /^\d/.test(r.stade) ? `termine ${r.stade}` : `s'arrête en ${r.stade}`;
   // jouer ensemble : les victoires rapprochent, les séries de défaites éloignent
@@ -2176,6 +2179,54 @@ export function vieAuClub(p: Partie, date: string): VieAuClub {
   };
 }
 
+/** les lignes du journal qui racontent un moment partagé avec le club : verre, soirée entre amis, sortie d'un groupe, événement */
+const MOMENT_PARTAGE = /^Verre (après la séance )?avec |^Soirée entre amis |: sortie avec |: tu as passé la soirée avec /;
+
+/** toute la carrière du joueur, pour les paliers du parcours */
+export function carriereDe(p: Partie): Carriere {
+  const c: Carriere = {
+    tableaux: 0, finales: 0, tableauxGagnes: 0, titres: p.titres?.length ?? 0, outsider: 0, exploits: 0, troisSets: 0, retours: 0, prolongations: 0, victoiresEquipe: 0,
+    joursEntrainement: (p.historiqueForme ?? []).filter(x => x.charge > 0 && !x.tournoi).length, niveau: p.etat.niveau ?? 1,
+    moments: p.journal.filter(e => e.type === "relation" && MOMENT_PARTAGE.test(e.texte)).length,
+    partenaires: p.effectif.filter(m => (p.relations?.[m.id]?.affinite ?? 0) >= SEUIL_PARTENAIRE).length,
+  };
+  for (const r of p.resultats) {
+    const enEquipe = !!r.interclubs || !!r.groupe;
+    if (!enEquipe) {
+      c.tableaux++;
+      if (r.stade === "finale" || r.stade === "vainqueur") c.finales++;
+      if (r.stade === "vainqueur") c.tableauxGagnes++;
+    }
+    for (const m of r.matchs) {
+      const sets = m.score.split(" ").map(s => s.split("-").map(Number)).filter(s => s.length === 2);
+      c.prolongations += sets.filter(([a, b]) => a > b && a > 15).length;
+      if (!m.victoire) continue;
+      if (enEquipe) c.victoiresEquipe++;
+      if (m.chances != null && m.chances < 50) c.outsider++;
+      if (m.chances != null && m.chances < 25) c.exploits++;
+      if (sets.length === 3) c.troisSets++;
+      if (sets.length && sets[0][0] < sets[0][1]) c.retours++;
+    }
+  }
+  return c;
+}
+
+/**
+ * le soir : les paliers du parcours franchis ce jour-là. Une partie commencée avant le parcours reçoit
+ * d'un coup ceux qu'elle a déjà mérités, sans points (ses succès en ont déjà donné)
+ */
+export function avancerParcours(p: Partie, date = p.date): Partie {
+  const reprise = !p.paliers, nouveaux = nouveauxPaliers(carriereDe(p), p.paliers ?? {});
+  if (!nouveaux.length) return reprise ? { ...p, paliers: {} } : p;
+  const paliers: Paliers = { ...(p.paliers ?? {}) };
+  for (const { theme } of nouveaux) paliers[theme.id] = [...(paliers[theme.id] ?? []), reprise ? "" : date];
+  if (reprise) return { ...p, paliers };
+  return {
+    ...p, paliers, etat: { ...p.etat, points: (p.etat.points ?? 0) + nouveaux.reduce((s, x) => s + POINTS_PALIERS[x.rang], 0) },
+    journal: [...p.journal, ...nouveaux.map(({ theme, rang }) => ({ date, type: "succes" as const, texte: `Parcours ${theme.nom} : badge en ${MATIERES[rang]} ! ${theme.paliers[rang].libelle} · +${POINTS_PALIERS[rang]} points à placer.` }))],
+  };
+}
+
 /** le soir : les succès de la vie du club */
 function succesSociaux(p: Partie, date: string): Partie {
   const nouveaux = succesDebloques((p.succes ?? []).map(x => x.id), { tousLesMatchs: [], matchsDuJour: [], tableauxJoues: 0, meilleurClassement: "NC", vie: vieAuClub(p, date) });
@@ -2228,7 +2279,7 @@ function finirJour(p: Partie, seances: SeanceProgrammee[]): Partie {
   if (jourSemaine(date) === 3) partie = examinerSelection(miseAJourClassement(partie, date), date);
   if (jourSemaine(date) === 0) partie = evoluerCercles(partie, date);
   partie = sonderPresences(gererAgenda(gererCreneaux(annoncerComposition(prevenirAbsencesIC(partie, date), date), date), date), date);
-  partie = succesSociaux(partie, date);
+  partie = avancerParcours(succesSociaux(partie, date), date);
   const lendemain = plusJours(date, 1);
   if (lendemain > finSaison(partie.saison ?? 0)) {
     partie = miseAJourClassement(partie, date);

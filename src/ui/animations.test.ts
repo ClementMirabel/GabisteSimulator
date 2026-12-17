@@ -22,7 +22,9 @@ describe("les moments forts à animer", () => {
 
   it("rien pour une partie qui commence, ou une autre partie chargée", () => {
     const p = partie(), autre = { ...p, graine: 99, classements: { ...p.classements, simple: "N3" } } as Partie;
-    expect(momentsForts(null, p)).toEqual({ volants: 0, classements: [] });
-    expect(momentsForts(p, autre)).toEqual({ volants: 0, classements: [] });
+    expect(momentsForts(null, p)).toEqual({ volants: 0, classements: [], paliers: [] });
+    expect(momentsForts(p, autre)).toEqual({ volants: 0, classements: [], paliers: [] });
+    // un palier du parcours
+    expect(momentsForts(p, { ...p, paliers: { club: ["2026-10-01"] } }).paliers.map(x => [x.theme.id, x.rang, x.avant])).toEqual([["club", 0, 0]]);
   });
 });

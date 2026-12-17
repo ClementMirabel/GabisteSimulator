@@ -44,7 +44,7 @@ export const BONUS_XP_COACH = 1.25;
 export const BONUS_XP_MATCH = 1.5;
 /** points gagnés à chaque niveau (un succès en donne autant, ou le double s'il est difficile) */
 export const POINTS_PAR_NIVEAU = 5;
-/** coût d'un +1 sur un attribut, loin du plafond (le double, puis le triple en s'en approchant) */
+/** coût d'un +1 sur un attribut encore bas et loin du plafond (voir coutPoint) */
 export const COUT_POINT = 5;
 /** expérience pour passer du niveau n au suivant */
 export const xpPourNiveau = (n: number) => 25 + 2 * (n - 1);
@@ -192,10 +192,21 @@ export function xpSeance(e: EtatJoueur, sp: SeanceProgrammee, lecture: LectureFo
 /** plafond d'un attribut : le potentiel du joueur, déplacé par ses talents */
 export const plafondDe = (e: EtatJoueur, a: Attribut, p: ParametresProgression = PARAMETRES_PROGRESSION) => p.potentiel + (e.talents?.[a] ?? 0);
 
-/** coût en points d'un +1 sur un attribut : 5, puis 10 et 15 en approchant du plafond ; null au plafond */
+/**
+ * à partir de ces valeurs, un +1 coûte une, deux, trois fois COUT_POINT de plus : plus un attribut est haut,
+ * plus il est dur à améliorer. Réglé sur les vrais joueurs (saison 2025-2026, hommes seniors à 40 matchs et
+ * plus) : la moitié gagne plus de 85 points de cote vers D7, plus de 45 seulement vers N3.
+ */
+export const SEUILS_COUT = [60, 67, 73] as const;
+
+/** coût en points d'un +1 sur un attribut : 5, puis davantage quand il est déjà haut ou proche du plafond ; null au plafond */
 export function coutPoint(e: EtatJoueur, a: Attribut, p: ParametresProgression = PARAMETRES_PROGRESSION): number | null {
   const reste = plafondDe(e, a, p) - e.attributs[a];
-  return reste < 1 ? null : COUT_POINT * (reste <= 4 ? 3 : reste <= 12 ? 2 : 1);
+  if (reste < 1) return null;
+  // un joueur déjà fort ne rattrape pas ses points faibles au rabais : son niveau moyen compte aussi
+  const moyenne = ATTRIBUTS.reduce((t, x) => t + e.attributs[x], 0) / ATTRIBUTS.length;
+  const palier = 1 + SEUILS_COUT.filter(s => Math.max(e.attributs[a], moyenne) >= s).length;
+  return COUT_POINT * Math.max(palier, reste <= 4 ? 3 : reste <= 12 ? 2 : 1);
 }
 
 /** place des points sur un attribut (+1 par achat) */

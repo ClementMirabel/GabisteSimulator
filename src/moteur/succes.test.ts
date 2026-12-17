@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { attributsUniformes } from "./attributs";
 import { avancerSemaine, definirProgramme, inscriptionConseillee, nouvellePartie } from "./partie";
+import { POINTS_PALIERS } from "./parcours";
 import { PROFIL_D7 } from "./scenarios";
 import { effetDuMatch, succesDebloques, type ContexteSucces, type MatchDuJoueur } from "./succes";
 
@@ -63,7 +64,10 @@ describe("succès", () => {
     let p = definirProgramme(nouvellePartie({ nom: "Moi", genre: "homme", attributs: PROFIL_D7 }, 5), { creneaux: ["mardi", "midi-1"], perso: {}, exceptions: {} });
     while (!p.terminee) p = avancerSemaine(inscriptionConseillee(p));
     expect((p.succes ?? []).length).toBeGreaterThan(3);
-    expect(p.journal.filter(e => e.type === "succes").length).toBe(p.succes!.length);
+    const lignes = p.journal.filter(e => e.type === "succes");
+    expect(lignes.filter(e => e.texte.startsWith("Succès débloqué")).length).toBe(p.succes!.length);
+    // les paliers du parcours s'annoncent aussi
+    expect(lignes.filter(e => e.texte.startsWith("Parcours ")).length).toBe(Object.values(p.paliers!).flat().length);
     expect(p.resultats.some(r => r.effets?.length)).toBe(true);
   });
 });
@@ -79,6 +83,7 @@ describe("points des succès", () => {
     for (let s = 0; s < 16; s++) { if (s % 2 === 0) p = inscriptionConseillee(p); p = avancerSemaine(p); }
     expect((p.succes ?? []).length).toBeGreaterThan(0);
     const points = (p.succes ?? []).reduce((a, x) => a + SUCCES.find(s => s.id === x.id)!.points, 0);
-    expect(p.etat.points).toBe(((p.etat.niveau ?? 1) - 1) * 5 + points);
+    const paliers = Object.values(p.paliers!).flatMap(dates => dates!.map((_, i) => POINTS_PALIERS[i])).reduce((a: number, x) => a + x, 0);
+    expect(p.etat.points).toBe(((p.etat.niveau ?? 1) - 1) * 5 + points + paliers);
   }, 90000);
 });

@@ -181,15 +181,34 @@ export function categorieSuivante(categorie: string): string {
 }
 
 /**
+ * ce qu'un adulte gagne en une saison (cote moyenne, écart entre joueurs), d'après les vrais joueurs de la
+ * région entre septembre 2025 et septembre 2026. Ceux qui jouent beaucoup (ici : en équipe) progressent, moins
+ * quand ils sont déjà forts, et de moins en moins avec l'âge ; les autres s'érodent un peu. Les adversaires
+ * des interclubs, eux, gardent leur niveau : la progression est réduite pour que les équipes du club ne
+ * montent pas toutes seules (voir PART_PROGRESSION)
+ */
+export function progressionAdulte(m: Pick<MembreClub, "categorie" | "equipe" | "cotes">): { moyenne: number; ecart: number } {
+  const rang = Number(/^V[ée]t[ée]ran (\d+)/.exec(m.categorie ?? "")?.[1] ?? 0);
+  if (m.equipe == null) return { moyenne: rang >= 3 ? -13 : -8, ecart: 35 };
+  const fort = valeurIC(m) >= 1600;
+  if (rang >= 3) return { moyenne: fort ? -20 : 5, ecart: 70 };
+  if (rang) return { moyenne: 40 * PART_PROGRESSION, ecart: 75 };
+  return { moyenne: (fort ? 65 : 95) * PART_PROGRESSION, ecart: 90 };
+}
+const PART_PROGRESSION = 0.5;
+
+/**
  * une saison passe : chacun prend un an (un junior 2 devient senior), les jeunes progressent nettement,
- * les adultes bougent un peu, les vétérans perdent un peu ; la cote officielle rattrape à moitié le niveau réel
+ * les adultes selon leur âge et leur activité ; la cote officielle rattrape à moitié le niveau réel
  */
 export function evoluerEffectif(h: Hasard, effectif: readonly MembreClub[]): MembreClub[] {
   return effectif.map(m => {
     const niveau = {} as Cotes, cotes = {} as Cotes;
-    const veteran = /^V[ée]t[ée]ran/.test(m.categorie ?? "");
+    // une bonne saison l'est dans les trois tableaux, à peu près
+    const { moyenne, ecart } = progressionAdulte(m);
+    const saison = m.jeune ? 0 : gaussienne(h, moyenne, ecart);
     for (const d of DISCIPLINES) {
-      niveau[d] = Math.max(400, Math.round(m.niveau[d] + (m.jeune ? entier(h, 60, 220) : gaussienne(h, veteran ? -20 : 0, 50))));
+      niveau[d] = Math.max(400, Math.round(m.niveau[d] + (m.jeune ? entier(h, 60, 220) : gaussienne(h, saison, 35))));
       cotes[d] = Math.max(400, Math.round(m.cotes[d] + (niveau[d] - m.cotes[d]) / 2));
     }
     // un jeune dont la catégorie est connue vieillit ; passé junior, il devient adulte
